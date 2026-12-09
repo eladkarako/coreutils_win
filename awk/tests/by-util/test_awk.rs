@@ -1,0 +1,2200 @@
+// This file is part of the uutils awk package.
+//
+// For the full copyright and license information, please view the LICENSE
+// files that was distributed with this source code.
+
+use crate::ucmd;
+
+#[test]
+fn empty_program_succeeds() {
+    ucmd().arg("").succeeds();
+}
+
+// #[test]
+// fn print_first_field() {
+//     ucmd().args(&["{ print $1 }"]).succeeds();
+// }
+
+#[test]
+fn bare_exit_in_end_keeps_status() {
+    ucmd()
+        .arg("{ exit 5 } END { exit }")
+        .pipe_in("line\n")
+        .fails_with_code(5);
+    ucmd()
+        .arg("BEGIN { exit 3 } END { exit }")
+        .fails_with_code(3);
+    ucmd()
+        .arg("BEGIN { exit 3 } END { exit 4 }")
+        .fails_with_code(4);
+    ucmd()
+        .arg("BEGIN { exit } END { exit }")
+        .succeeds();
+}
+
+#[test]
+fn field_separator_option() {
+    for (fs, input, expected) in [
+        (":", "a:b:c\n", "b\n"),
+        (",", "a,b\n", "b\n"),
+        ("|", "a|b\n", "b\n"),
+        (".", "a.b\n", "b\n"),
+        ("\\t", "a b\tc\n", "c\n"),
+        ("[0-9]", "a1b2c\n", "b\n"),
+    ] {
+        ucmd()
+            .args(&["-F", fs, "{ print $2 }"])
+            .pipe_in(input)
+            .succeeds()
+            .stdout_only(expected);
+    }
+    // Attached to the option, and overridden by an assignment in BEGIN.
+    ucmd()
+        .args(&["-F:", "{ print $2 }"])
+        .pipe_in("a:b\n")
+        .succeeds()
+        .stdout_only("b\n");
+    ucmd()
+        .args(&["-F:", "BEGIN { FS = \",\" } { print $2 }"])
+        .pipe_in("a:b,c\n")
+        .succeeds()
+        .stdout_only("c\n");
+    ucmd()
+        .args(&["-F:", "BEGIN { print FS }"])
+        .succeeds()
+        .stdout_only(":\n");
+    // A lone backslash is kept as is and splits on backslashes.
+    ucmd()
+        .args(&["-F", "\\", "{ print NF \":\" $2 }"])
+        .pipe_in("a\\b c\n")
+        .succeeds()
+        .stdout_only("2:b c\n");
+    // An empty FS gives one field per character, but the whole record is one
+    // field with --posix, as in gawk.
+    ucmd()
+        .args(&["-F", "", "{ print NF \":\" $2 }"])
+        .pipe_in("abc\n")
+        .succeeds()
+        .stdout_only("3:b\n");
+    ucmd()
+        .args(&["--posix", "-F", "", "{ print NF \":\" $2 }"])
+        .pipe_in("abc\n")
+        .succeeds()
+        .stdout_only("1:\n");
+    // gawk decodes `\x` escapes with --traditional too, only --posix
+    // keeps them literal.
+    ucmd()
+        .args(&["--traditional", "-F", "\\x41", "{ print $2 }"])
+        .pipe_in("xAy\n")
+        .succeeds()
+        .stdout_only("y\n");
+}
+
+#[test]
+fn slash_in_regex_bracket() {
+    for (program, expected) in [
+        (r#"BEGIN { print ("a/b" ~ /^a[/]b$/) }"#, "1\n"),
+        (r#"BEGIN { print ("a/b" ~ /^a[^/]b$/) }"#, "0\n"),
+        (r#"BEGIN { print ("a]/b" ~ /^a[]/]+b$/) }"#, "1\n"),
+        (r#"BEGIN { print ("a/b" ~ /^a[[:alpha:]/]b$/) }"#, "1\n"),
+        (r#"BEGIN { print ("a/b" ~ /^a[\/]b$/) }"#, "1\n"),
+        (r#"BEGIN { print ("a/b" ~ /^a\/b$/) }"#, "1\n"),
+    ] {
+        ucmd()
+            .arg(program)
+            .succeeds()
+            .stdout_only(expected);
+    }
+    ucmd()
+        .arg("$0 ~ /[/]/")
+        .pipe_in("usr/share\nusr\n")
+        .succeeds()
+        .stdout_only("usr/share\n");
+    // The `/` inside an unclosed `[` does not end the regex either, so these
+    // are unterminated, as gawk reports them.
+    for program in [
+        r#"BEGIN { if ("q" ~ /[q/) print 1 }"#,
+        r#"BEGIN { print "q" !~ /[q/ }"#,
+    ] {
+        ucmd()
+            .arg(program)
+            .fails_with_code(1)
+            .no_stdout()
+            .stderr_contains("Unterminated regex");
+    }
+}
+
+#[test]
+fn regex_class_name_ends_at_newline() {
+    // The `:]` on the second line does not close the `[:` of `/[[:x/`: the
+    // newline ends the regex first, and gawk reports it as unterminated.
+    ucmd()
+        .arg("/[[:x/ { print 1 }\n/:]]/ { print 2 }")
+        .fails_with_code(1)
+        .no_stdout()
+        .stderr_contains("Unterminated regex");
+}
+
+#[test]
+fn else_on_next_line() {
+    for program in [
+        "BEGIN { if (0) {\n  print \"a\"\n}\nelse {\n  print \"b\"\n} }",
+        "BEGIN { if (0) { print \"a\" }\nelse print \"b\" }",
+        "BEGIN { if (0) print \"a\";\nelse print \"b\" }",
+        "BEGIN { if (0) print \"a\"\nelse print \"b\" }",
+        "BEGIN { if (0) { print \"a\" }\n\n\nelse print \"b\" }",
+        "BEGIN { if (0) { print \"a\" }\n# comment\nelse print \"b\" }",
+        "BEGIN { if (0) print \"a\"; else print \"b\" }",
+    ] {
+        ucmd()
+            .arg(program)
+            .succeeds()
+            .stdout_only("b\n");
+    }
+    // Without an `else`, the newline still ends the `if`.
+    ucmd()
+        .arg("BEGIN { if (0) { print \"a\" }\nprint \"b\" }")
+        .succeeds()
+        .stdout_only("b\n");
+    ucmd()
+        .arg(
+            "BEGIN { if (1) if (0) print \"a\";\nelse print \"b\" }",
+        )
+        .succeeds()
+        .stdout_only("b\n");
+}
+
+#[test]
+fn comment_line_between_statements() {
+    ucmd()
+        .arg("BEGIN {\n    x = 1;\n    # set y\n    y = 2\n    print x, y\n}\n")
+        .succeeds()
+        .stdout_only("1 2\n");
+}
+
+#[test]
+fn consecutive_comment_lines() {
+    ucmd()
+        .arg("BEGIN {\n# first comment line\n# second comment line\nprint 1 }\n")
+        .succeeds()
+        .stdout_only("1\n");
+}
+
+#[test]
+fn comment_line_after_if_condition() {
+    ucmd()
+        .arg("BEGIN { if (1)\n    # comment\n    print 2 }\n")
+        .succeeds()
+        .stdout_only("2\n");
+}
+
+#[test]
+fn comment_line_between_arguments() {
+    ucmd()
+        .arg("BEGIN { print substr(\"abc\",\n    # comment\n    2) }\n")
+        .succeeds()
+        .stdout_only("bc\n");
+}
+
+#[test]
+fn comment_after_and_operator() {
+    ucmd()
+        .arg("BEGIN { x = 1 && # comment\n 1; print x }\n")
+        .succeeds()
+        .stdout_only("1\n");
+}
+
+#[test]
+fn comment_line_between_blank_lines() {
+    ucmd()
+        .arg("BEGIN { x = 1\n\n  # comment\n\n  print x }\n")
+        .succeeds()
+        .stdout_only("1\n");
+}
+
+#[test]
+fn comment_lines_between_rules() {
+    ucmd()
+        .arg("# top\nBEGIN { print 1 }\n# c\n# d\nEND { print 2 }\n")
+        .succeeds()
+        .stdout_only("1\n2\n");
+}
+
+#[test]
+fn newlines_after_tokens_that_continue_a_statement() {
+    // `?`, `:`, `||`, `&&`, `,`, `else` and `{` may end a line.
+    ucmd()
+        .arg("BEGIN {\n x = 1 ?\n 2 :\n 3\n if (x ||\n 0 &&\n 1)\n  print x,\n  \"y\"\n else\n  print \"no\"\n}\n")
+        .succeeds()
+        .stdout_only("2 y\n");
+}
+
+#[test]
+fn comment_line_between_blank_lines_after_if_condition() {
+    ucmd()
+        .arg("BEGIN { if (1)\n\n # c\n\n print \"a\"\n}")
+        .succeeds()
+        .stdout_only("a\n");
+}
+
+#[test]
+fn hash_in_string_is_not_a_comment() {
+    ucmd()
+        .arg("BEGIN { print \"#not a comment\" } # comment\n")
+        .succeeds()
+        .stdout_only("#not a comment\n");
+}
+
+#[test]
+fn do_while_single_statement_body() {
+    ucmd()
+        .arg("BEGIN { i = 0; do i++; while (i < 3); print i }")
+        .succeeds()
+        .stdout_only("3\n");
+}
+
+#[test]
+fn do_while_newline_before_while() {
+    ucmd()
+        .arg("BEGIN {\n    do {\n        i++\n    }\n    while (i < 3)\n    print i\n}\n")
+        .succeeds()
+        .stdout_only("3\n");
+}
+
+#[test]
+fn do_while_single_statement_on_own_line() {
+    ucmd()
+        .arg("BEGIN {\n    do\n        i++\n    while (i < 3)\n    print i\n}\n")
+        .succeeds()
+        .stdout_only("3\n");
+}
+
+#[test]
+fn do_while_body_runs_once() {
+    ucmd()
+        .arg("BEGIN { do print \"once\"; while (0) }")
+        .succeeds()
+        .stdout_only("once\n");
+}
+
+// Like gawk, a body that is not ended by `;` or a newline is a syntax error.
+#[test]
+fn do_while_unterminated_body_fails() {
+    ucmd()
+        .arg("BEGIN { do i++ while (i < 3); print i }")
+        .fails()
+        .no_stdout();
+}
+
+#[test]
+fn crlf_program() {
+    ucmd()
+        .arg("BEGIN {\r\n  print \"crlf\"\r\n}\r\n")
+        .succeeds()
+        .stdout_only("crlf\n");
+}
+
+#[test]
+fn bare_carriage_return_is_white_space() {
+    ucmd()
+        .arg("BEGIN {\r\n  print \"foo\"\r\" bar\"}\r\n")
+        .succeeds()
+        .stdout_only("foo bar\n");
+}
+
+#[test]
+fn escaped_newline_with_carriage_return() {
+    ucmd()
+        .arg("BEGIN {\r\n  print \"foo\"\\\r\n\" bar\"}\r\n")
+        .succeeds()
+        .stdout_only("foo bar\n");
+}
+
+#[test]
+fn no_args_fails_code_one() {
+    ucmd().fails_with_code(1);
+}
+
+#[test]
+fn missing_program_file_is_fatal() {
+    ucmd()
+        .args(&["-f", "no-such-prog.awk"])
+        .fails_with_code(2)
+        .stderr_contains(
+            "awk: fatal: cannot open source file `no-such-prog.awk' for reading: No such file or directory",
+        )
+        .stderr_does_not_contain("panicked")
+        .no_stdout();
+}
+
+#[test]
+fn program_file_takes_the_first_operand_as_input() {
+    let ts = uutests::util::TestScenario::new("awk");
+    ts.fixtures
+      .write("prog.awk", "{ print FILENAME, $0 }\n");
+    ts.fixtures.write("in.txt", "one\n");
+    ts.cmd(crate::TESTS_BINARY)
+      .args(&["-f", "prog.awk", "in.txt"])
+      .succeeds()
+      .stdout_only("in.txt one\n");
+}
+
+#[test]
+fn source_option_is_the_program() {
+    ucmd()
+        .args(&["--source", "BEGIN { print \"via --source\" }"])
+        .succeeds()
+        .stdout_only("via --source\n");
+}
+
+#[test]
+fn source_texts_end_with_a_newline() {
+    ucmd()
+        .args(&["-e", "NR == 1", "-e", "{ print \"every\" }"])
+        .pipe_in("first\nsecond\n")
+        .succeeds()
+        .stdout_only("first\nevery\nevery\n");
+}
+
+#[test]
+fn source_texts_are_parsed_one_by_one() {
+    // gawk rejects a rule split across two -e texts too.
+    ucmd()
+        .args(&["-e", "BEGIN {", "-e", "print \"spanned\" }"])
+        .fails_with_code(1)
+        .stderr_contains("Syntax error")
+        .no_stdout();
+}
+
+#[test]
+fn source_text_errors_count_lines_from_their_own_text() {
+    ucmd()
+        .args(&["-e", "BEGIN { print 1 }", "-e", "BEGIN { x = }"])
+        .fails_with_code(1)
+        .stderr_contains("CLI:1:13")
+        .stderr_contains("BEGIN { x = }")
+        .no_stdout();
+}
+
+#[test]
+fn each_source_text_starts_in_the_awk_namespace() {
+    ucmd()
+        .args(&[
+            "-e",
+            "@namespace \"foo\"\nfunction g() { return \"foo\" }",
+            "-e",
+            "function g() { return \"awk\" }\nBEGIN { print g(), foo::g() }",
+        ])
+        .succeeds()
+        .stdout_only("awk foo\n");
+}
+
+#[test]
+fn program_files_and_source_texts_run_in_command_line_order() {
+    let ts = uutests::util::TestScenario::new("awk");
+    ts.fixtures
+      .write("prog.awk", "BEGIN { print \"from -f\" }\n");
+    ts.cmd(crate::TESTS_BINARY)
+      .args(&[
+          "--source",
+          "BEGIN { print \"from --source\" }",
+          "-f",
+          "prog.awk",
+      ])
+      .succeeds()
+      .stdout_only("from --source\nfrom -f\n");
+    ts.cmd(crate::TESTS_BINARY)
+      .args(&[
+          "-f",
+          "prog.awk",
+          "--source",
+          "BEGIN { print \"from --source\" }",
+      ])
+      .succeeds()
+      .stdout_only("from -f\nfrom --source\n");
+}
+
+#[test]
+fn unreadable_include_is_reported_without_a_panic() {
+    let ts = uutests::util::TestScenario::new("awk");
+    ts.fixtures
+      .write("prog.awk", "@include \"no-such-include.awk\"\n");
+    ts.cmd(crate::TESTS_BINARY)
+      .args(&["-f", "prog.awk"])
+      .fails_with_code(1)
+      .stderr_contains(
+          "cannot open source file `no-such-include.awk' for reading: No such file or directory",
+      )
+      .stderr_does_not_contain("panicked")
+      .no_stdout();
+}
+
+#[test]
+fn source_option_takes_the_first_operand_as_input() {
+    let ts = uutests::util::TestScenario::new("awk");
+    ts.fixtures.write("in.txt", "one\n");
+    ts.cmd(crate::TESTS_BINARY)
+      .args(&["--source", "{ print FILENAME, $0 }", "in.txt"])
+      .succeeds()
+      .stdout_only("in.txt one\n");
+}
+
+#[test]
+fn switch_default_in_middle_fallthrough() {
+    ucmd()
+        .arg("BEGIN { x = 1; switch (x) { case 1: print 1; default: print 2; case 3: print 3 } }")
+        .succeeds()
+        .stdout_only("1\n2\n3\n");
+    ucmd()
+        .arg("BEGIN { x = 2; switch (x) { case 1: print 1; default: print 2; case 3: print 3 } }")
+        .succeeds()
+        .stdout_only("2\n3\n");
+}
+
+#[test]
+fn switch_matches_integer_case_with_fallthrough() {
+    ucmd()
+        .arg("BEGIN { x = 1; switch (x) { case 1: print \"one\"; default: print \"def\" } }")
+        .succeeds()
+        .stdout_only("one\ndef\n");
+}
+
+#[test]
+fn switch_falls_through_to_default() {
+    ucmd()
+        .arg("BEGIN { x = 9; switch (x) { case 1: print 1; default: print 2 } }")
+        .succeeds()
+        .stdout_only("2\n");
+}
+
+#[test]
+fn switch_default_first_still_tests_later_cases() {
+    ucmd()
+        .arg("BEGIN { x = 3; switch (x) { default: print 2; case 3: print 3 } }")
+        .succeeds()
+        .stdout_only("3\n");
+    ucmd()
+        .arg("BEGIN { x = 4; switch (x) { default: print 2; case 3: print 3 } }")
+        .succeeds()
+        .stdout_only("2\n3\n");
+}
+
+#[test]
+fn switch_string_case_match_with_fallthrough() {
+    ucmd()
+        .arg("BEGIN { x = \"a\"; switch (x) { case \"a\": print \"match\"; default: print \"no\" } }")
+        .succeeds()
+        .stdout_only("match\nno\n");
+}
+
+#[test]
+fn switch_regex_case_match() {
+    ucmd()
+        .arg("BEGIN { x = \"abc\"; switch (x) { case /bc/: print \"match\" } }")
+        .succeeds()
+        .stdout_only("match\n");
+}
+
+#[test]
+fn switch_no_match_without_default_continues() {
+    ucmd()
+        .arg("BEGIN { x = 2; switch (x) { case 1: print 1 }; print \"done\" }")
+        .succeeds()
+        .stdout_only("done\n");
+}
+
+#[test]
+fn short_circuit_and_or_truth_values() {
+    ucmd()
+        .arg("BEGIN { print (0 && 1); print (1 && 2); print (1 || 0); print (0 || 5) }")
+        .succeeds()
+        .stdout_only("0\n1\n1\n1\n");
+}
+
+#[test]
+fn short_circuit_and_in_if_condition() {
+    ucmd()
+        .arg("BEGIN { if (1 && 0) print 1; else print 0 }")
+        .succeeds()
+        .stdout_only("0\n");
+}
+
+#[test]
+fn short_circuit_or_in_if_condition() {
+    ucmd()
+        .arg("BEGIN { if (1 || 0) print 1; else print 0 }")
+        .succeeds()
+        .stdout_only("1\n");
+}
+
+#[test]
+fn short_circuit_chained_and() {
+    ucmd()
+        .arg("BEGIN { a=1; b=1; c=3; print (a && b && c == 3) }")
+        .succeeds()
+        .stdout_only("1\n");
+    ucmd()
+        .arg("BEGIN { a=1; b=0; c=3; print (a && b && c == 3) }")
+        .succeeds()
+        .stdout_only("0\n");
+}
+
+#[test]
+fn short_circuit_and_skips_rhs_side_effects() {
+    ucmd()
+        .arg("BEGIN { i=0; print (0 && ++i); print i }")
+        .succeeds()
+        .stdout_only("0\n0\n");
+}
+
+#[test]
+fn short_circuit_or_skips_rhs_side_effects() {
+    ucmd()
+        .arg("BEGIN { i=0; print (1 || ++i); print i }")
+        .succeeds()
+        .stdout_only("1\n0\n");
+}
+
+#[test]
+fn break_in_while_exits_loop() {
+    ucmd()
+        .arg("BEGIN { i=0; while (i<5) { i++; if (i==3) break; print i } }")
+        .succeeds()
+        .stdout_only("1\n2\n");
+}
+
+#[test]
+fn break_in_for_exits_loop() {
+    ucmd()
+        .arg("BEGIN { for (i=0; i<=5; i++) { if (i==3) break; print i } }")
+        .succeeds()
+        .stdout_only("0\n1\n2\n");
+}
+
+#[test]
+fn break_in_do_while_exits_loop() {
+    ucmd()
+        .arg("BEGIN { i=0; do { i++; if (i==3) break; print i } while (i<5) }")
+        .succeeds()
+        .stdout_only("1\n2\n");
+}
+
+#[test]
+fn break_targets_innermost_loop() {
+    ucmd()
+        .arg(
+            "BEGIN { for (i=0; i<3; i++) { for (j=0; j<3; j++) { if (j==1) break; print i, j } } }",
+        )
+        .succeeds()
+        .stdout_only("0 0\n1 0\n2 0\n");
+}
+
+#[test]
+fn break_in_switch_stops_fallthrough() {
+    ucmd()
+        .arg("BEGIN { x=1; switch (x) { case 1: print 1; break; case 2: print 2; default: print 3 } }")
+        .succeeds()
+        .stdout_only("1\n");
+}
+
+#[test]
+fn break_in_switch_inside_loop_only_leaves_switch() {
+    ucmd()
+        .arg(
+            "BEGIN { for (i=0; i<2; i++) { switch (i) { case 0: print \"a\"; break; case 1: print \"b\" }; print \"x\" } }",
+        )
+        .succeeds()
+        .stdout_only("a\nx\nb\nx\n");
+}
+
+#[test]
+fn continue_in_while_skips_rest_of_body() {
+    ucmd()
+        .arg("BEGIN { i=0; while (i<5) { i++; if (i==3) continue; print i } }")
+        .succeeds()
+        .stdout_only("1\n2\n4\n5\n");
+}
+
+#[test]
+fn continue_in_for_runs_update_clause() {
+    ucmd()
+        .arg("BEGIN { for (i=0; i<=5; i++) { if (i==3) continue; print i } }")
+        .succeeds()
+        .stdout_only("0\n1\n2\n4\n5\n");
+}
+
+#[test]
+fn continue_in_do_while_skips_rest_of_body() {
+    ucmd()
+        .arg("BEGIN { i=0; do { i++; if (i==2) continue; print i } while (i<4) }")
+        .succeeds()
+        .stdout_only("1\n3\n4\n");
+}
+
+#[test]
+fn continue_targets_innermost_loop() {
+    ucmd()
+        .arg(
+            "BEGIN { for (i=0; i<3; i++) { for (j=0; j<3; j++) { if (j==1) continue; print i, j } } }",
+        )
+        .succeeds()
+        .stdout_only("0 0\n0 2\n1 0\n1 2\n2 0\n2 2\n");
+}
+
+// Regression test for issue #5: writing to /dev/full must not panic.
+#[cfg(target_os = "linux")]
+#[test]
+fn write_to_dev_full_does_not_panic() {
+    use std::{
+        fs::OpenOptions,
+        process::{Command, Stdio},
+    };
+
+    let Ok(dev_full) = OpenOptions::new()
+        .write(true)
+        .open("/dev/full")
+    else {
+        return; // /dev/full not available; skip.
+    };
+    let output = Command::new(super::TESTS_BINARY)
+        .arg("BEGIN { print 1 }")
+        .stdout(Stdio::from(dev_full))
+        .stderr(Stdio::piped())
+        .output()
+        .expect("failed to spawn awk");
+    // A panic also exits with 2, so tell them apart by the message. The write
+    // error must be reported as a fatal error rather than silently dropped.
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        !stderr.contains("panicked"),
+        "awk panicked on write to /dev/full: stderr={stderr}"
+    );
+    assert_eq!(output.status.code(), Some(2), "stderr={stderr}");
+    assert!(
+        stderr.contains("No space left on device"),
+        "write error was not reported: stderr={stderr}"
+    );
+}
+
+// Buffered output must still come out before a fatal runtime error.
+#[test]
+fn output_before_a_fatal_error_is_kept() {
+    ucmd()
+        .arg(
+            "BEGIN { print \"before\"; x = 1 / 0; print \"after\" }",
+        )
+        .fails()
+        .code_is(2)
+        .stdout_is("before\n");
+}
+
+// Chaining non-associative operators must report this help text.
+#[test]
+fn chained_comparison_reports_help_text() {
+    ucmd()
+        .arg("BEGIN { p < q < r }")
+        .run()
+        .stderr_contains("Some operators cannot be chained");
+}
+
+// The report must name the enclosing function, not repeat the argument.
+#[test]
+fn duplicated_parameter_names_the_function() {
+    ucmd()
+        .arg("function shuffle(seed, seed) { } BEGIN { shuffle(1, 2) }")
+        .run()
+        .stderr_contains("Duplicated argument `awk::seed` to function `awk::shuffle`.");
+}
+
+#[test]
+fn incomplete_ternary_reports_help_text() {
+    ucmd()
+        .arg("BEGIN { v = 1 ? 2 }")
+        .run()
+        .stderr_contains("Ternaries select between two expressions");
+}
+
+#[test]
+fn spaced_function_call_reports_the_space() {
+    ucmd()
+        .arg("function foo(x, y) { return x + y } BEGIN { scale (2, 2) }")
+        .run()
+        .stderr_contains("must not have a space between the name and the parenthesis");
+}
+
+#[test]
+fn function_name_as_variable_is_an_error() {
+    ucmd()
+        .arg("BEGIN { g[1] = 1 } function g() { }")
+        .fails_with_code(1)
+        .stderr_contains(
+            "function `g' called with space between name and `(',",
+        )
+        .stderr_contains("used as a variable or an array");
+    ucmd()
+        .arg("function h(h) { } BEGIN { }")
+        .fails_with_code(1)
+        .stderr_contains("function `h': cannot use function name as parameter name");
+    ucmd()
+        .arg("function f() { return 1 } BEGIN { f = 2; print f }")
+        .fails_with_code(1)
+        .stderr_contains("function `f'")
+        .stderr_contains("used as a variable or an array");
+    ucmd()
+        .arg("function f(a) { a() } BEGIN { f(1) }")
+        .fails_with_code(1)
+        .stderr_contains(
+            "attempt to use non-function `a' in function call",
+        );
+}
+
+/// A parameter may shadow another function's name when used as a value (gawk
+/// accepts this); calling that parameter as a function is still an error.
+#[test]
+fn parameter_may_shadow_another_function_name() {
+    ucmd()
+        .arg("function f() { return 1 } function g(f) { return f + 1 } BEGIN { print g(2) }")
+        .succeeds()
+        .stdout_only("3\n");
+    ucmd()
+        .arg("function abc() { return 1 } function X(abc) { print abc } BEGIN { X(2) }")
+        .succeeds()
+        .stdout_only("2\n");
+    ucmd()
+        .arg("function abc() { return 1 } function X(abc) { abc() } BEGIN { X(2) }")
+        .fails_with_code(1)
+        .stderr_contains("attempt to use non-function `abc' in function call");
+}
+
+#[test]
+fn array_single_index_get_set() {
+    ucmd()
+        .arg("BEGIN { a[1] = 42; print a[1] }")
+        .succeeds()
+        .stdout_only("42\n");
+}
+
+#[test]
+fn array_string_index() {
+    ucmd()
+        .arg(r#"BEGIN { a["foo"] = "bar"; print a["foo"] }"#)
+        .succeeds()
+        .stdout_only("bar\n");
+}
+
+#[test]
+fn array_unset_element_prints_empty() {
+    ucmd()
+        .arg("BEGIN { print a[1]; print \"x\" }")
+        .succeeds()
+        .stdout_only("\nx\n");
+}
+
+#[test]
+fn array_prefix_increment() {
+    ucmd()
+        .arg("BEGIN { ++a[1]; print a[1] }")
+        .succeeds()
+        .stdout_only("1\n");
+}
+
+#[test]
+fn array_add_assign() {
+    ucmd()
+        .arg("BEGIN { a[1] = 10; a[1] += 5; print a[1] }")
+        .succeeds()
+        .stdout_only("15\n");
+}
+
+#[test]
+fn array_multi_index_uses_subsep() {
+    // Multidimensional `a[i,j]` is stored under key i SUBSEP j (default SUBSEP = "\034").
+    ucmd()
+        .arg("BEGIN { a[1, 2] = 9; print a[1, 2] }")
+        .succeeds()
+        .stdout_only("9\n");
+}
+
+#[test]
+fn array_independent_keys() {
+    ucmd()
+        .arg("BEGIN { a[1] = 1; a[2] = 2; print a[1], a[2] }")
+        .succeeds()
+        .stdout_only("1 2\n");
+}
+
+#[test]
+fn array_overwrite_element() {
+    ucmd()
+        .arg("BEGIN { a[1] = 1; a[1] = 2; print a[1] }")
+        .succeeds()
+        .stdout_only("2\n");
+}
+
+#[test]
+fn user_functions_fib() {
+    ucmd()
+        .arg(
+            "function fib(n) { if (n <= 1) return n; return fib(n - 1) + fib(n - 2) } \
+             BEGIN { for (i = 0; i < 10; i++) print fib(i) }",
+        )
+        .succeeds()
+        .stdout_only("0\n1\n1\n2\n3\n5\n8\n13\n21\n34\n");
+}
+
+#[test]
+fn builtin_numeric_and_string_functions() {
+    ucmd()
+        .arg(
+            r#"BEGIN {
+                print int(3.7)
+                print int(-3.7)
+                print sqrt(4)
+                print length("abc")
+                print length()
+                print toupper("ab")
+                print tolower("AB")
+                print index("foobar", "bar")
+                print substr("abcdef", 2, 3)
+                print substr("orange", 2)
+                print and(7, 3)
+                print or(1, 2, 4)
+                print xor(7, 3)
+                print compl(0)
+                print lshift(1, 3)
+                print rshift(8, 2)
+                print strtonum("0x10")
+                print strtonum("010")
+                print typeof(1)
+                print typeof("")
+            }"#,
+        )
+        .succeeds()
+        .stdout_only(
+            "3\n\
+            -3\n\
+            2\n\
+            3\n\
+            0\n\
+            AB\n\
+            ab\n\
+            4\n\
+            bcd\n\
+            range\n\
+            3\n\
+            7\n\
+            4\n\
+            9007199254740991\n\
+            8\n\
+            2\n\
+            16\n\
+            8\n\
+            number\n\
+            string\n\
+            ",
+        );
+}
+
+#[test]
+fn builtin_math_trig_basics() {
+    ucmd()
+        .arg("BEGIN { print exp(0); print log(1); print sin(0); print cos(0); print atan2(0, 1) }")
+        .succeeds()
+        .stdout_only("1\n0\n0\n1\n0\n");
+}
+
+#[test]
+fn builtin_isarray_with_array_variable() {
+    ucmd()
+        .arg("BEGIN { a[1] = 1; print isarray(a); print length(a) }")
+        .succeeds()
+        .stdout_only("1\n1\n");
+}
+
+#[test]
+fn typeof_basic_usage() {
+    let tests = [
+        ("BEGIN { print typeof(a) }", "untyped\n"),
+        (
+            "BEGIN { print typeof(a+1); print typeof(a) }",
+            "number\nunassigned\n",
+        ),
+        ("BEGIN { print typeof(\"foo\") }", "string\n"),
+        (
+            "BEGIN { print typeof(a[1]); print typeof(a) }",
+            "untyped\narray\n",
+        ),
+    ];
+    for (test, expected) in tests {
+        ucmd()
+            .arg(test)
+            .succeeds()
+            .stdout_only(expected);
+    }
+}
+
+#[test]
+fn array_fn_passing() {
+    ucmd().arg(
+        "function f(x, y) { print isarray(x); x[2]++ } BEGIN { a[2] = 1; f(a); f(a); print a[2]; }",
+    ).succeeds().stdout_only("1\n1\n3\n");
+}
+
+#[test]
+fn mdim_array_basic() {
+    ucmd()
+        .arg(r#"BEGIN { print a[1,4][1,"foo"][2,2,1] = 1; print a[1,4][1,"foo"][2,2,1] }"#)
+        .succeeds()
+        .stdout_only("1\n1\n");
+}
+
+#[test]
+fn mdim_array_passing() {
+    ucmd()
+        .arg(
+            r#"function f(x, y) { print isarray(x); x[1,4][1,"foo"][2,2,1]++; }
+               BEGIN { print a[1,4][1,"foo"][2,2,1] = 1; f(a); print a[1,4][1,"foo"][2,2,1] }"#,
+        )
+        .succeeds()
+        .stdout_only("1\n1\n2\n");
+}
+
+#[test]
+fn inc_dec_fast_path() {
+    ucmd()
+        .arg("BEGIN { print x++, ++x, --x, x-- }")
+        .succeeds()
+        .stdout_only("0 2 1 1\n");
+}
+
+#[test]
+fn inc_dec_slow_path() {
+    ucmd()
+        .arg("BEGIN { print $1++, ++$1, --$1, $1-- }")
+        .succeeds()
+        .stdout_only("0 2 1 1\n");
+}
+
+#[test]
+fn place_opts_side_effects() {
+    ucmd()
+        .arg(
+            "function f(x) { print 1; return 1 } \
+             BEGIN { $f(x) = 1; $f(x)++; $f(x) += 1; a[f(x)] = 1; --a[f(x)]; a[f(x)] *= 1; }",
+        )
+        .succeeds()
+        .stdout_only("1\n1\n1\n1\n1\n1\n");
+}
+
+#[test]
+fn function_parameter_simple_assignment_persists() {
+    ucmd()
+        .arg(
+            "function f(a) { a = 5; return a } BEGIN { print f(1) }",
+        )
+        .succeeds()
+        .stdout_is("5\n");
+}
+
+#[test]
+fn function_parameter_compound_assignment_persists() {
+    ucmd()
+        .arg("function f(a) { a += 5; return a } BEGIN { print f(10) }")
+        .succeeds()
+        .stdout_is("15\n");
+}
+
+#[test]
+fn chained_assignment_through_a_parameter_propagates_value() {
+    ucmd()
+        .arg("function f(   a, b) { b = (a = 5); return a + b } BEGIN { print f() }")
+        .succeeds()
+        .stdout_is("10\n");
+}
+
+#[test]
+fn function_parameter_array_assignment_persists() {
+    ucmd()
+        .arg("function f(a) { a[1][2] = 5; return a[1][2] } BEGIN { print f(x) }")
+        .succeeds()
+        .stdout_is("5\n");
+}
+
+#[test]
+fn function_parameter_compound_array_assignment_persists() {
+    ucmd()
+        .arg("function f(a) { a[1][2] += 5; return a[1][2] } BEGIN { print f(x) }")
+        .succeeds()
+        .stdout_is("5\n");
+}
+
+#[test]
+fn chained_array_assignment_through_a_parameter_propagates_value() {
+    ucmd()
+        .arg(
+            "function f(   a, b) { b[1][2] = (a[1][2] = 5); return a[1][2] + b[1][2] } \
+             BEGIN { print f() }",
+        )
+        .succeeds()
+        .stdout_is("10\n");
+}
+
+#[test]
+fn whitespace_field_split() {
+    ucmd()
+        .arg(r#"BEGIN { $0 = "foo\n bar \n \t baz qux"; print $1 " " $2 " " $3 " " $4 }"#)
+        .succeeds()
+        .stdout_is("foo bar baz qux\n");
+}
+
+#[test]
+fn ere_regex_field_split() {
+    ucmd()
+        .arg(r#"BEGIN { FS = ";+"; $0 = "foo;;;bar;baz;;"; print $1, $2, $3 }"#)
+        .succeeds()
+        .stdout_is("foo bar baz\n");
+}
+
+#[test]
+fn null_match_regex_field_split() {
+    ucmd()
+        .arg(
+            r#"function test(x) { $0 = x; print "$1 = `" $1 "`"; print "$2 = `" $2 "`" }
+               BEGIN { FS = "ab|()"; test("abc def"); test("12 34") }"#,
+        )
+        .succeeds()
+        .stdout_is("$1 = ``\n$2 = `c def`\n$1 = `12 34`\n$2 = ``\n");
+}
+
+#[test]
+fn empty_fs_field_split() {
+    ucmd()
+        .arg(r#"BEGIN { FS = ""; $0 = "foo bar baz"; print $1 $2 $3, NF }"#)
+        .succeeds()
+        .stdout_is("foo 11\n");
+}
+
+#[test]
+fn unicode_char_fs_field_split() {
+    ucmd()
+        .arg(r#"BEGIN { FS = "🤪"; $0 = "foo🤪🤪bar🤪baz"; print $1, $2, $3, $4 }"#)
+        .succeeds()
+        .stdout_is("foo  bar baz\n");
+}
+
+#[test]
+fn ascii_char_fs_field_split() {
+    ucmd()
+        .arg(r#"BEGIN { FS = ";"; $0 = "foo;;bar;baz"; print $1, $2, $3, $4 }"#)
+        .succeeds()
+        .stdout_is("foo  bar baz\n");
+}
+
+/// gawk `rscompat`: under `--traditional`, multi-character `RS` uses only the
+/// first character (not a regexp). Requires `ExecMode::Posix` from `-c`.
+#[test]
+fn traditional_rs_uses_first_character_only() {
+    ucmd()
+        .args(&["-c", r#"BEGIN { RS = "bar" } { print $1, $2 }"#])
+        .pipe_in("0foobar0faz\n1foobar1faz")
+        .succeeds()
+        .stdout_is("0foo \nar0faz 1foo\nar1faz \n");
+}
+
+#[test]
+fn posix_rs_uses_first_character_only() {
+    ucmd()
+        .args(&["-P", r#"BEGIN { RS = "bar" } { print $1, $2 }"#])
+        .pipe_in("0foobar0faz\n1foobar1faz")
+        .succeeds()
+        .stdout_is("0foo \nar0faz 1foo\nar1faz \n");
+}
+
+/// POSIX `FS = ""`: the whole record is `$1` (not per-character fields).
+#[test]
+fn posix_empty_fs_is_whole_record_field() {
+    ucmd()
+        .args(&[
+            "-P",
+            r#"BEGIN { FS = ""; $0 = "abc"; print NF, $1 }"#,
+        ])
+        .succeeds()
+        .stdout_is("1 abc\n");
+}
+
+/// gawk manual "Record Splitting with Standard awk": `RS = "u"`.
+#[test]
+fn rs_single_char_splits_and_sets_rt() {
+    ucmd()
+        .arg(
+            r#"BEGIN { RS = "u" } { print "[" $0 "] RT=[" RT "]" }"#,
+        )
+        .pipe_in("AmeliauAnthonyuBill")
+        .succeeds()
+        .stdout_is(
+            "[Amelia] RT=[u]\n[Anthony] RT=[u]\n[Bill] RT=[]\n",
+        );
+}
+
+/// gawk manual "Record Splitting with gawk": regexp `RS` and `RT`.
+#[test]
+fn rs_regex_manual_example_sets_rt() {
+    ucmd()
+        .arg(r#"BEGIN { RS = "\n|( *[[:upper:]]+ *)" } { print "Record =", $0,"and RT = [" RT "]" }"#)
+        .pipe_in("record 1 AAAA record 2 BBBB record 3\n")
+        .succeeds()
+        .stdout_is(
+            "Record = record 1 and RT = [ AAAA ]\n\
+             Record = record 2 and RT = [ BBBB ]\n\
+             Record = record 3 and RT = [\n\
+             ]\n",
+        );
+}
+
+/// gawk manual "Multiple-Line Records" / empty `RS`: blank-line separated addresses.
+#[test]
+fn rs_empty_blank_line_records_manual_example() {
+    ucmd()
+        .arg(r#"BEGIN { RS = "" ; FS = "\n" } { print "Name is:", $1; print "Address is:", $2; print "City and State are:", $3; print "" }"#)
+        .pipe_in(
+            "Jane Doe\n\
+             123 Main Street\n\
+             Anywhere, SE 12345-6789\n\
+             \n\
+             John Smith\n\
+             456 Tree-lined Avenue\n\
+             Smallville, MW 98765-4321\n",
+        )
+        .succeeds()
+        .stdout_is(
+            "Name is: Jane Doe\n\
+             Address is: 123 Main Street\n\
+             City and State are: Anywhere, SE 12345-6789\n\
+             \n\
+             Name is: John Smith\n\
+             Address is: 456 Tree-lined Avenue\n\
+             City and State are: Smallville, MW 98765-4321\n\
+             \n",
+        );
+}
+
+#[test]
+fn rs_empty_match_does_not_split_characters() {
+    ucmd()
+        .arg(r#"BEGIN { RS = "()" } { print "[" $0 "] RT=[" RT "]" }"#)
+        .pipe_in("abc")
+        .succeeds()
+        .stdout_is("[abc] RT=[]\n");
+}
+
+/// Mid-file switch from regexp `RS` to a single-char `RS` must still consume
+/// bytes left in `rs_leftover` (not re-read past them from the stream).
+#[test]
+fn rs_switch_to_char_consumes_leftover() {
+    ucmd()
+        .arg(
+            r#"BEGIN { RS = "XY" }
+               NR == 1 { print "[" $0 "]"; RS = "\n"; next }
+               { print "[" $0 "]" }"#,
+        )
+        .pipe_in("fooXYbar\nbaz\n")
+        .succeeds()
+        .stdout_is("[foo]\n[bar]\n[baz]\n");
+}
+
+/// `RS = "\n+"` with a separator that straddles the default `BufReader` buffer
+/// (8 KiB) must not emit an extra empty record.
+#[test]
+fn rs_regex_match_at_buffer_end_extends_before_split() {
+    let mut input = vec![b'x'; 8191];
+    input.extend_from_slice(b"\n\ny\n");
+    ucmd()
+        .arg(r#"BEGIN { RS = "\n+" } { print "[" $0 "] RTL=" length(RT) }"#)
+        .pipe_in(input)
+        .succeeds()
+        .stdout_is(format!("[{}] RTL=2\n[y] RTL=1\n", "x".repeat(8191)));
+}
+
+/// `RS = ""`: leading newlines are skipped; RT captures separator / trailing runs.
+#[test]
+fn rs_empty_rt_leading_several_and_trailing_newlines() {
+    ucmd()
+        .arg(r#"BEGIN { RS = "" } { print "[" $0 "] RTL=" length(RT) }"#)
+        .pipe_in("\n\na\n\n\nb\n")
+        .succeeds()
+        .stdout_is("[a] RTL=3\n[b] RTL=1\n");
+
+    ucmd()
+        .arg(r#"BEGIN { RS = "" } { print "[" $0 "] RTL=" length(RT) }"#)
+        .pipe_in("a\n\n\nb\n\n\nc\n")
+        .succeeds()
+        .stdout_is("[a] RTL=3\n[b] RTL=3\n[c] RTL=1\n");
+
+    ucmd()
+        .arg(r#"BEGIN { RS = "" } { print "[" $0 "] RTL=" length(RT) }"#)
+        .pipe_in("a\n\n\n")
+        .succeeds()
+        .stdout_is("[a] RTL=3\n");
+}
+
+/// gawk dark corner: `RS = ""` is not the same as `RS = "\n\n+"`.
+///
+/// Empty `RS` skips leading newlines and treats a final lone newline as `RT`.
+/// Regexp `RS = "\n\n+"` yields an empty first record for a leading blank run,
+/// and keeps a trailing newline inside the last record (`RT` empty).
+#[test]
+fn rs_empty_vs_regexp_newline_run_dark_corner() {
+    ucmd()
+        .arg(r#"BEGIN { RS = "" } { print "[" $0 "] RTL=" length(RT) }"#)
+        .pipe_in("\n\na\n\nb\n")
+        .succeeds()
+        .stdout_is("[a] RTL=2\n[b] RTL=1\n");
+
+    ucmd()
+        .arg(r#"BEGIN { RS = "\n\n+" } { print "[" $0 "] RTL=" length(RT) }"#)
+        .pipe_in("\n\na\n\nb\n")
+        .succeeds()
+        .stdout_is("[] RTL=2\n[a] RTL=2\n[b\n] RTL=0\n");
+
+    ucmd()
+        .arg(r#"BEGIN { RS = "\n\n+" } { print "[" $0 "] RTL=" length(RT) }"#)
+        .pipe_in("a\n\nb\n")
+        .succeeds()
+        .stdout_is("[a] RTL=2\n[b\n] RTL=0\n");
+}
+
+#[test]
+fn fieldwidths_basic_split() {
+    ucmd()
+        .arg(r#"BEGIN { FIELDWIDTHS = "2 3 4"; $0 = "aabbbcccc"; print NF, $1, $2, $3 }"#)
+        .succeeds()
+        .stdout_is("3 aa bbb cccc\n");
+}
+
+#[test]
+fn fieldwidths_partial_and_short_records() {
+    ucmd()
+        .arg(
+            r#"BEGIN {
+                FIELDWIDTHS = "2 3 4"
+                $0 = "aabbb"; print NF, $1, $2
+                $0 = "aab"; print NF, $1, $2
+                $0 = "aabbbccccddd"; print NF, $1, $2, $3
+            }"#,
+        )
+        .succeeds()
+        .stdout_is("2 aa bbb\n2 aa b\n3 aa bbb cccc\n");
+}
+
+#[test]
+fn fieldwidths_trailing_star() {
+    ucmd()
+        .arg(
+            r#"BEGIN {
+                FIELDWIDTHS = "2 3 4 *"
+                $0 = "aabbbccccddd"; print NF, $1, $2, $3, $4
+                $0 = "aabbbcccc"; print NF, $1, $2, $3
+            }"#,
+        )
+        .succeeds()
+        .stdout_is("4 aa bbb cccc ddd\n3 aa bbb cccc\n");
+}
+
+/// gawk manual "Allowing trailing data": `FIELDWIDTHS = "2 2 *"`.
+#[test]
+fn fieldwidths_manual_trailing_star_example() {
+    ucmd()
+        .arg(r#"BEGIN { FIELDWIDTHS = "2 2 *"; $0 = "1234abcdefghi"; print NF, $1, $2, $3 }"#)
+        .succeeds()
+        .stdout_is("3 12 34 abcdefghi\n");
+}
+
+#[test]
+fn fieldwidths_skip_and_star() {
+    ucmd()
+        .arg(
+            r#"BEGIN {
+                FIELDWIDTHS = "3:2 1:2 *"
+                $0 = "1234567890"
+                print NF, $1, $2, $3
+            }"#,
+        )
+        .succeeds()
+        .stdout_is("3 45 78 90\n");
+}
+
+/// gawk manual "Skipping intervening": multi-field `skip:width` list.
+#[test]
+fn fieldwidths_manual_skip_intervening_example() {
+    ucmd()
+        .arg(
+            r#"BEGIN {
+                FIELDWIDTHS = "8 1:5 4:7 6 1:6 1:6 2:33"
+                $0 = "hzang    ttyV3     6:37pm    50                -csh"
+                print $1, $2, $4
+                $0 = "eklye    ttyV5     9:53pm            7      1  em thes.tex"
+                print $1, $2, $4
+            }"#,
+        )
+        .succeeds()
+        .stdout_is("hzang    ttyV3     50\neklye    ttyV5       \n");
+}
+
+/// gawk manual "Processing Fixed-Width Data": `FIELDWIDTHS = "9 6 10 6 7 7 35"`.
+/// Prints fields only (idle conversion uses `sub()`, which is not implemented yet).
+#[test]
+fn fieldwidths_manual_fixed_width_columns_example() {
+    ucmd()
+        .arg(
+            r#"BEGIN {
+                FIELDWIDTHS = "9 6 10 6 7 7 35"
+                $0 = "hzang    ttyV3     6:37pm    50                -csh"
+                print "[" $1 "]", "[" $2 "]", "[" $4 "]"
+                $0 = "eklye    ttyV5     9:53pm            7      1  em thes.tex"
+                print "[" $1 "]", "[" $2 "]", "[" $4 "]"
+            }"#,
+        )
+        .succeeds()
+        .stdout_is("[hzang    ] [ttyV3 ] [    50]\n[eklye    ] [ttyV5 ] [      ]\n");
+}
+
+#[test]
+fn fieldwidths_skip_past_end_yields_empty_field() {
+    ucmd()
+        .arg(r#"BEGIN { FIELDWIDTHS = "5:2"; $0 = "ab"; print NF; print "[" $1 "]" }"#)
+        .succeeds()
+        .stdout_is("1\n[]\n");
+}
+
+/// gawk: a skip past EOF with trailing `*` still yields one empty field.
+#[test]
+fn fieldwidths_skip_star_past_end_yields_empty_field() {
+    ucmd()
+        .arg(r#"BEGIN { FIELDWIDTHS = "5:*"; $0 = "ab"; print NF; print "[" $1 "]" }"#)
+        .succeeds()
+        .stdout_is("1\n[]\n");
+}
+
+#[test]
+fn fieldwidths_invalid_spec_is_fatal() {
+    ucmd()
+        .arg(r#"BEGIN { FIELDWIDTHS = "2 -1"; print "alive" }"#)
+        .fails_with_code(2)
+        .stderr_contains("Invalid FIELDWIDTHS value");
+}
+
+#[test]
+fn fieldwidths_empty_disables_fs_fields() {
+    ucmd()
+        .arg(r#"BEGIN { FIELDWIDTHS = ""; $0 = "a b c"; print NF }"#)
+        .succeeds()
+        .stdout_is("0\n");
+}
+
+#[test]
+fn fieldwidths_overridden_by_fs() {
+    ucmd()
+        .arg(
+            r#"BEGIN {
+                FIELDWIDTHS = "1 1 1"
+                FS = ":"
+                $0 = "a:b:c"
+                print NF, $1, $2, $3
+            }"#,
+        )
+        .succeeds()
+        .stdout_is("3 a b c\n");
+}
+
+#[test]
+fn return_stmnt_sets_typedness_eagerly() {
+    ucmd()
+        .arg("function f(x) { return a } BEGIN { a[f(a)] = 1; }")
+        .fails_with_code(2);
+}
+
+#[test]
+fn stmnt_conditions_set_typedness_eagerly() {
+    ucmd()
+        .arg("BEGIN { a[1] = 1; if(a) print; }")
+        .fails_with_code(2);
+
+    ucmd()
+        .arg("BEGIN { a[1] = 1; while(a) break; }")
+        .fails_with_code(2);
+}
+
+#[test]
+fn default_fs_ignores_leading_and_trailing_blanks() {
+    ucmd()
+        .arg(
+            r#"BEGIN {
+                $0 = " \t foo  bar \n"
+                print NF, $1, $2
+                $1 = $1
+                print "[" $0 "]"
+            }"#,
+        )
+        .succeeds()
+        .stdout_is("2 foo bar\n[foo bar]\n");
+}
+
+#[test]
+fn empty_record_has_no_fields() {
+    ucmd()
+        .arg(
+            r#"BEGIN {
+                $0 = ""; print NF
+                FS = ","; $0 = ""; print NF
+                FS = "[,;]"; $0 = ""; print NF
+                FS = " "; $0 = "   "; print NF
+            }"#,
+        )
+        .succeeds()
+        .stdout_is("0\n0\n0\n0\n");
+}
+
+#[test]
+fn empty_input_line_has_no_fields() {
+    ucmd()
+        .arg(r#"BEGIN { FS = "," } { print NF }"#)
+        .pipe_in("a,b\n\n")
+        .succeeds()
+        .stdout_is("2\n0\n");
+}
+
+#[test]
+fn nf_assign_truncates() {
+    ucmd()
+        .arg(r#"BEGIN { $0 = "foo bar baz"; NF = 1; print }"#)
+        .succeeds()
+        .stdout_is("foo\n");
+}
+
+#[test]
+fn nf_assign_extends_ofs() {
+    ucmd()
+        .arg(r#"BEGIN { $0 = "foo bar baz"; OFS = ";"; NF = 6; print }"#)
+        .succeeds()
+        .stdout_is("foo;bar;baz;;;\n");
+}
+
+#[test]
+fn nf_is_consistent() {
+    ucmd()
+        .arg(r#"BEGIN { $0 = "foo bar baz"; print NF; OFS = ";"; NF = 2; print NF, $NF }"#)
+        .succeeds()
+        .stdout_is("3\n2;bar\n");
+}
+
+#[test]
+fn nf_inc_works() {
+    ucmd()
+        .arg(r#"BEGIN { $0 = "foo bar baz"; NF++; print NF, $NF }"#)
+        .succeeds()
+        .stdout_is("4 \n");
+}
+
+#[test]
+fn fs_empty_non_utf8_split() {
+    ucmd()
+        .arg(r#"BEGIN { FS = ""; $0 = "foo\xFF b🤪ar"; print $1, $2, $3, $4, $5, $6, $7, $8, $9 }"#)
+        .succeeds()
+        .stdout_is_bytes(b"f o o \xFF   b \xF0\x9F\xA4\xAA a r\n");
+}
+
+#[test]
+fn mdim_in_array() {
+    ucmd()
+        .arg(
+            r#"BEGIN { a[1, 2][2 + 1, "4"][5, 6][7] = 3; print (1, 2) in a, (3, "4") in a[1, 2], \
+                            (5, 6) in a[1, 2][3, 4], 7 in a[1, 2][3, 4][5, 6], 2 in a[1, 2] }"#,
+        )
+        .succeeds()
+        .stdout_is("1 1 1 1 0\n");
+}
+
+#[test]
+fn bare_regex_pattern_matches_record() {
+    ucmd()
+        .args(&[
+            "/b/ { print NR \": \" $0 } !/a/ { print \"no a\" }",
+        ])
+        .pipe_in("a b\nc\nab\n")
+        .succeeds()
+        .stdout_is("1: a b\nno a\n3: ab\n");
+}
+
+#[test]
+fn bare_regex_in_expression_matches_record() {
+    ucmd()
+        .arg(r#"{ n += /x/; if (/^y/) print "y", NR } END { print n }"#)
+        .pipe_in("x\ny\nxx\n")
+        .succeeds()
+        .stdout_is("y 2\n2\n");
+}
+
+#[test]
+fn slash_after_special_variable_divides() {
+    ucmd()
+        .arg("{ print NR / 2, NF/NR } END { RSTART = 8; print RSTART / 2 / 2; NR = 6; NR /= 2; print NR }")
+        .pipe_in("a b\nc d\n")
+        .succeeds()
+        .stdout_only("0.5 2\n1 1\n2\n3\n");
+}
+
+#[test]
+fn end_sees_last_record() {
+    ucmd()
+        .arg(r"{ s += $2 } END { print NR, FNR, $0, s / NR }")
+        .pipe_in("a 1\nb 2\nc 6\n")
+        .succeeds()
+        .stdout_is("3 3 c 6 3\n");
+}
+
+#[test]
+fn end_only_program_reads_input() {
+    ucmd()
+        .arg("END { print NR, $1 }")
+        .pipe_in("a\nb\n")
+        .succeeds()
+        .stdout_is("2 b\n");
+}
+
+#[test]
+fn end_after_empty_file() {
+    let ts = uutests::util::TestScenario::new("awk");
+    ts.fixtures.write("a", "x y\nlast z\n");
+    ts.fixtures.write("empty", "");
+    ts.cmd(crate::TESTS_BINARY)
+      .args(&[
+          "END { print NR, FNR, \"[\" $0 \"]\", NF }",
+          "empty",
+      ])
+      .succeeds()
+      .stdout_is("0 0 [] 0\n");
+    ts.cmd(crate::TESTS_BINARY)
+      .args(&[
+          "END { print NR, FNR, \"[\" $0 \"]\", NF }",
+          "a",
+          "empty",
+      ])
+      .succeeds()
+      .stdout_is("2 0 [last z] 2\n");
+}
+
+#[test]
+fn beginfile_does_not_see_previous_record() {
+    let ts = uutests::util::TestScenario::new("awk");
+    ts.fixtures.write("a", "x y\nlast z\n");
+    ts.fixtures.write("b", "w\n");
+    ts.fixtures.write("empty", "");
+    ts.cmd(crate::TESTS_BINARY)
+      .args(&[
+          "BEGINFILE { print FILENAME, \"[\" $0 \"]\", NF }",
+          "a",
+          "b",
+      ])
+      .succeeds()
+      .stdout_is("a [] 0\nb [] 0\n");
+    // gawk clears $0 for BEGINFILE, so END after an empty last file sees it empty
+    ts.cmd(crate::TESTS_BINARY)
+      .args(&[
+          "BEGINFILE { n++ } END { print n, \"[\" $0 \"]\", NF }",
+          "a",
+          "empty",
+      ])
+      .succeeds()
+      .stdout_is("2 [] 0\n");
+}
+
+#[test]
+fn missing_input_file_is_fatal() {
+    ucmd()
+        .args(&["END { print \"after\" }", "absent-input.txt"])
+        .fails_with_code(2)
+        .no_stdout();
+}
+
+#[test]
+fn missing_input_file_stops_after_earlier_files() {
+    let ts = uutests::util::TestScenario::new("awk");
+    ts.fixtures
+      .write("present.txt", "one\ntwo\n");
+    ts.cmd(crate::TESTS_BINARY)
+      .args(&[
+          "{ print } END { print \"after\" }",
+          "present.txt",
+          "absent-input.txt",
+      ])
+      .fails_with_code(2)
+      .stdout_is("one\ntwo\n");
+}
+
+#[test]
+fn beginfile_nextfile_skips_missing_input_file() {
+    let ts = uutests::util::TestScenario::new("awk");
+    ts.fixtures
+      .write("present.txt", "one\ntwo\n");
+    ts.cmd(crate::TESTS_BINARY)
+      .args(&[
+          "BEGINFILE { if (FILENAME == \"absent-input.txt\") nextfile } END { print NR }",
+          "absent-input.txt",
+          "present.txt",
+      ])
+      .succeeds()
+      .stdout_is("2\n");
+}
+
+#[test]
+fn end_after_missing_trailing_newline() {
+    ucmd()
+        .arg(r#"END { print NR, FNR, "[" $0 "]", NF }"#)
+        .pipe_in("p\nq r")
+        .succeeds()
+        .stdout_is("2 2 [q r] 2\n");
+}
+
+#[test]
+fn nr_counts_across_files() {
+    let ts = uutests::util::TestScenario::new("awk");
+    ts.fixtures.write("a", "x\ny\n");
+    ts.fixtures.write("b", "z\n");
+    ts.cmd(crate::TESTS_BINARY)
+      .args(&["{ print NR, FNR }", "a", "b"])
+      .succeeds()
+      .stdout_is("1 1\n2 2\n3 1\n");
+}
+
+#[test]
+fn length_without_parentheses_is_length_of_record() {
+    ucmd()
+        .arg("length > 2 { print length, length / 2 } BEGIN { print length }")
+        .pipe_in("ab\nabcd\nxyz\n")
+        .succeeds()
+        .stdout_only("0\n4 2\n3 1.5\n");
+    ucmd()
+        .arg("{ print length(/b/), length $1 }")
+        .pipe_in("abc def\nxyz\n")
+        .succeeds()
+        .stdout_only("1 7abc\n1 3xyz\n");
+}
+
+#[test]
+fn test_referencing_an_element_creates_it() {
+    // POSIX: a reference to a nonexistent element creates it.
+    ucmd()
+        .arg(r#"BEGIN { x[1]; y = a["k"] a["j"]; print length(x), (1 in x), length(a), ("z" in a) }"#)
+        .succeeds()
+        .stdout_only("1 1 2 0\n");
+}
+
+#[test]
+fn integral_numbers_print_as_integers() {
+    ucmd()
+        .arg("BEGIN { print 2^64, 1e16, -1e16, -0; x = 1e16 \"\"; print x }")
+        .succeeds()
+        .stdout_only(
+            "18446744073709551616 10000000000000000 -10000000000000000 0\n10000000000000000\n",
+        );
+    ucmd()
+        .arg("{ print $1 * 1 }")
+        .pipe_in("5e20\n")
+        .succeeds()
+        .stdout_only("500000000000000000000\n");
+}
+
+#[test]
+fn uninitialized_value_compares_as_zero_with_a_number() {
+    // An uninitialized value is both "" and 0, so it compares numerically with a number.
+    ucmd()
+        .arg(r#"BEGIN { print (x == 0), (0 == x), (x < 1), (x > -1), (x >= 0), (x != 0), ("" == x), (a["k"] == 0) }"#)
+        .succeeds()
+        .stdout_only("1 1 1 1 1 0 1 1\n");
+}
+
+#[test]
+fn string_to_number_uses_leading_numeric_prefix() {
+    ucmd()
+        .arg(
+            r#"BEGIN {
+                print "3x" + 0, " 12 " + 1, "1e5x" + 0, "-.5" + 0, "1.2.3" + 0
+                print "x" + 0, "1e" + 0, "1e+" + 0, "inf" + 0, "0x1A" + 0
+                print ("+inf" + 0 > 1e308), ("-INF" + 0 < -1e308), ("\v\f\r 7" + 0)
+            }"#,
+        )
+        .succeeds()
+        .stdout_only("3 13 100000 -0.5 1.2\n0 1 1 0 0\n1 1 7\n");
+}
+
+#[test]
+fn fields_with_blanks_around_numbers_sum() {
+    ucmd()
+        .arg(r#"BEGIN { FS = "," } { s += $2 } END { print s }"#)
+        .pipe_in("a, 12 \nb,  4\nc,10abc\n")
+        .succeeds()
+        .stdout_only("26\n");
+}
+
+#[test]
+fn strtonum_reads_the_leading_number() {
+    ucmd()
+        .arg(
+            r#"BEGIN {
+                print strtonum("3x"), strtonum(" 12 "), strtonum("-3x"), strtonum(".5x"), strtonum("1e3x")
+                print strtonum("0x1Fz"), strtonum("0X1g"), strtonum("0x"), strtonum(" 0x10"), strtonum("+0x10")
+                print strtonum("017x"), strtonum("0778"), strtonum("0189"), strtonum("01.5"), strtonum("017e1")
+                print strtonum("x"), strtonum(""), strtonum("0"), strtonum("00"), strtonum("0xFFFFFFFF")
+            }"#,
+        )
+        .succeeds()
+        .stdout_only("3 12 -3 0.5 1000\n31 1 0 0 0\n15 778 189 1.5 170\n0 0 0 0 4294967295\n");
+}
+
+#[test]
+fn assigning_a_scalar_to_an_array_is_fatal() {
+    for program in [
+        r#"BEGIN { x[1] = 1; x = 2; print "alive" }"#,
+        r#"BEGIN { x["a"]; x = "s"; print "alive" }"#,
+    ] {
+        ucmd()
+            .arg(program)
+            .fails_with_code(2)
+            .stdout_is("")
+            .stderr_contains(
+                "Attempted to use an array as a scalar value!",
+            );
+    }
+}
+
+#[test]
+fn negative_nf_is_fatal() {
+    // (program, input, reported value)
+    let cases = [
+        ("{ NF -= 4 }", "x y\n", "-2"),
+        (r#"{ NF = -1; print "alive" }"#, "a b c\n", "-1"),
+        ("BEGIN { NF = -3 }", "", "-3"),
+        (r#"{ NF = "-5" }"#, "a\n", "-5"),
+    ];
+    for (program, input, value) in cases {
+        ucmd()
+            .arg(program)
+            .pipe_in(input)
+            .fails_with_code(2)
+            .stdout_is("")
+            .stderr_contains(format!(
+                "NF set to negative value `{value}`"
+            ));
+    }
+}
+
+#[test]
+fn zero_and_fractional_nf_are_not_negative() {
+    ucmd()
+        .arg(r#"{ NF = -0.5; print NF "[" $0 "]"; $0 = "a b"; NF = 0; print NF "[" $0 "]" }"#)
+        .pipe_in("a b c\n")
+        .succeeds()
+        .stdout_is("0[]\n0[]\n");
+}
+
+#[test]
+fn smaller_nf_still_truncates() {
+    ucmd()
+        .arg("{ NF = 2; print; print NF }")
+        .pipe_in("a b c\n")
+        .succeeds()
+        .stdout_is("a b\n2\n");
+}
+
+#[test]
+fn runtime_errors_exit_with_two() {
+    // Fatal errors raised while running the program exit with 2, like gawk.
+    // (program, stderr)
+    let cases = [
+        ("BEGIN { print 1 / 0 }", "divide"),
+        ("BEGIN { print 1 % 0 }", "divide"),
+        ("BEGIN { x[1] = 1; print x }", "array as a scalar"),
+        ("BEGIN { x = 1; x[1] = 2 }", "scalar as an array"),
+        ("BEGIN { f() }", "undefined function"),
+        (
+            "function f(a) { return a } BEGIN { f(1, 2) }",
+            "too many arguments",
+        ),
+    ];
+    for (program, stderr) in cases {
+        ucmd()
+            .arg(program)
+            .fails_with_code(2)
+            .stderr_contains(stderr);
+    }
+}
+
+#[test]
+fn runtime_error_in_a_rule_exits_with_two() {
+    ucmd()
+        .arg("{ print $1 / 0 }")
+        .pipe_in("1\n")
+        .fails_with_code(2)
+        .stdout_is("")
+        .stderr_contains("divide");
+}
+
+#[test]
+fn syntax_error_exits_one() {
+    for program in [
+        "BEGIN { x = ( }",
+        "BEGIN { print ( }",
+        "BEGIN {",
+        "{ print $ }",
+    ] {
+        ucmd()
+            .arg(program)
+            .fails_with_code(1)
+            .no_stdout()
+            .stderr_contains("Syntax error");
+    }
+}
+
+#[test]
+fn syntax_error_in_a_program_file_exits_one() {
+    let ts = uutests::util::TestScenario::new("awk");
+    ts.fixtures
+      .write("bad.awk", "BEGIN { x = ( }\n");
+    ts.cmd(crate::TESTS_BINARY)
+      .args(&["-f", "bad.awk"])
+      .fails_with_code(1)
+      .no_stdout()
+      .stderr_contains("Syntax error");
+}
+
+#[test]
+fn syntax_error_does_not_run_the_program() {
+    // The program must not start, so nothing is printed.
+    ucmd()
+        .arg(r#"BEGIN { print "started" } END { x = ( }"#)
+        .fails_with_code(1)
+        .no_stdout();
+}
+
+#[test]
+fn variables_not_clobbered_by_side_effects() {
+    ucmd()
+        .arg("BEGIN { x = 1; print x + f() } function f() { x = 10; return 1 }")
+        .succeeds()
+        .stdout_is("2\n");
+    ucmd()
+        .arg("BEGIN { x = 1; print (x < f()) } function f() { x = 10; return 5 }")
+        .succeeds()
+        .stdout_is("1\n");
+    ucmd()
+        .arg(r#"BEGIN { x = "a"; print x g() } function g() { x = "z"; return "b" }"#)
+        .succeeds()
+        .stdout_is("ab\n");
+    ucmd()
+        .arg("BEGIN { x = 1; print x + (x = 5) }")
+        .succeeds()
+        .stdout_is("6\n");
+}
+
+#[test]
+fn invalid_regex_literal_is_fatal() {
+    // (program, input, stderr)
+    let cases = [
+        (r#"BEGIN { print "a" ~ /(/ }"#, "", "unbalanced ("),
+        ("/(/ { print }", "a\n", "unbalanced ("),
+    ];
+    for (program, input, stderr) in cases {
+        ucmd()
+            .arg(program)
+            .pipe_in(input)
+            .fails_with_code(2)
+            .stdout_is("")
+            .stderr_contains(stderr)
+            .stderr_does_not_contain("panicked");
+    }
+}
+
+#[test]
+fn next_and_nextfile_from_a_function_in_a_special_rule_are_fatal() {
+    // (rule, statement)
+    let cases = [
+        ("BEGIN", "next"),
+        ("BEGIN", "nextfile"),
+        ("END", "next"),
+        ("END", "nextfile"),
+        ("BEGINFILE", "next"),
+        ("ENDFILE", "next"),
+        ("ENDFILE", "nextfile"),
+    ];
+    for (rule, stmt) in cases {
+        ucmd()
+            .arg(format!(
+                "function g() {{ {stmt} }} {rule} {{ g() }}"
+            ))
+            .pipe_in("x\n")
+            .ignore_stdin_write_error()
+            .fails_with_code(2)
+            .stdout_is("")
+            .stderr_contains(format!(
+                "`{stmt}' cannot be called from a `{rule}' rule"
+            ))
+            .stderr_does_not_contain("panicked");
+    }
+}
+
+#[test]
+fn bracket_range_ending_in_dash() {
+    ucmd()
+        .arg(r#"BEGIN { print ("-" ~ /[!---]/) }"#)
+        .succeeds()
+        .stdout_only("1\n");
+}
+
+#[test]
+fn nextfile_from_a_function_in_beginfile_skips_the_file() {
+    ucmd()
+        .arg("function g() { nextfile } BEGINFILE { g() } { print \"record\" } END { print NR }")
+        .pipe_in("x\n")
+        .ignore_stdin_write_error()
+        .succeeds()
+        .stdout_is("0\n");
+}
+
+#[test]
+fn next_from_a_function_in_a_rule_skips_the_record() {
+    ucmd()
+        .arg("function g() { next } { g(); print \"after\" } END { print NR }")
+        .pipe_in("x\ny\n")
+        .ignore_stdin_write_error()
+        .succeeds()
+        .stdout_is("2\n");
+}
+
+#[test]
+fn fatal_error_skips_end() {
+    ucmd()
+        .arg("BEGIN { v[0] = 0; print v } END { print \"not reached\" }")
+        .fails_with_code(2)
+        .no_stdout();
+}
+
+#[test]
+fn debug_with_program_file_does_not_panic() {
+    let ts = uutests::util::TestScenario::new("awk");
+    ts.fixtures
+      .write("prog.awk", "BEGIN { y = 2 }\n");
+    ts.cmd(crate::TESTS_BINARY)
+      .args(&["--debug", "-f", "prog.awk"])
+      .succeeds()
+      .stdout_contains("y = 2")
+      .stderr_does_not_contain("panicked");
+    // Longer program: previously panicked slicing CLI text with file spans.
+    ts.fixtures.write(
+        "long.awk",
+        "BEGIN {\n  a = 1\n  b = 2\n  c = 3\n  print a + b + c\n}\n",
+    );
+    ts.fixtures.write("input.txt", "x\n");
+    ts.cmd(crate::TESTS_BINARY)
+      .args(&["-D", "-f", "long.awk", "input.txt"])
+      .succeeds()
+      .stdout_contains("a = 1")
+      .stdout_contains("print a + b + c")
+      .stderr_does_not_contain("panicked");
+}
+
+#[test]
+fn int_keeps_values_beyond_i32() {
+    ucmd()
+        .arg("BEGIN { print int(3000000000.7), int(-3000000000.7), int(2^31) + 1 }")
+        .succeeds()
+        .stdout_is("3000000000 -3000000000 2147483649\n");
+}
+
+#[test]
+fn negative_field_index_is_fatal() {
+    // (program, input)
+    let cases = [
+        ("{ print $-1 }", "a b\n"),
+        ("{ print $(NF - 5) }", "a b\n"),
+        (r#"{ $-2 = "x"; print "alive" }"#, "a b\n"),
+    ];
+    for (program, input) in cases {
+        ucmd()
+            .arg(program)
+            .pipe_in(input)
+            .fails_with_code(2)
+            .stdout_is("")
+            .stderr_contains("Attempted to access negative field")
+            .stderr_does_not_contain("panicked");
+    }
+}
+
+#[test]
+fn negative_bitwise_operand_is_fatal() {
+    for program in [
+        "BEGIN { print lshift(1, -1) }",
+        "BEGIN { print rshift(8, -1) }",
+        "BEGIN { print lshift(-1, 1) }",
+        "BEGIN { print and(-1, 3) }",
+        "BEGIN { print or(1, -2) }",
+        "BEGIN { print xor(1, 2, -3) }",
+        "BEGIN { print compl(-1) }",
+    ] {
+        ucmd()
+            .arg(program)
+            .fails_with_code(2)
+            .stdout_is("")
+            .stderr_contains("Attempted to use negative value")
+            .stderr_does_not_contain("panicked");
+    }
+}
+
+#[test]
+fn non_negative_bitwise_operands_still_work() {
+    ucmd()
+        .arg("BEGIN { print and(12, 10), or(12, 10), xor(12, 10), lshift(1, 4), rshift(16, 2) }")
+        .succeeds()
+        .stdout_is("8 14 6 16 4\n");
+}
+
+#[test]
+fn fs_assignment_applies_to_the_next_record() {
+    // The record already read keeps the FS it was read with.
+    ucmd()
+        .arg(r#"{ FS = ":"; print $1 }"#)
+        .pipe_in("a:b c\nd:e f\n")
+        .succeeds()
+        .stdout_is("a:b\nd\n");
+    ucmd()
+        .arg(r#"BEGIN { $0 = "a:b"; FS = ":"; print $1; $0 = "c:d"; print $1 }"#)
+        .succeeds()
+        .stdout_is("a:b\nc\n");
+    // Assigning $0 again re-splits with the new FS.
+    ucmd()
+        .arg(r#"{ FS = ":"; $0 = $0; print $1 }"#)
+        .pipe_in("a:b c\nd:e f\n")
+        .succeeds()
+        .stdout_is("a\nd\n");
+}
+
+#[test]
+fn fpat_and_fieldwidths_assignment_apply_to_the_next_record() {
+    // Like FS, a new FPAT or FIELDWIDTHS only applies from the next record on.
+    // (program, input, expected stdout)
+    let cases = [
+        (
+            r#"{ FPAT = "[^:]+"; print $1 }"#,
+            "a:b c\nd:e f\n",
+            "a:b\nd\n",
+        ),
+        (
+            r#"{ FIELDWIDTHS = "2 2"; print $1 }"#,
+            "a:b c\nd:e f\n",
+            "a:b\nd:\n",
+        ),
+        (
+            r#"BEGIN { FPAT = "[^:]+" } { print $1; FPAT = "[^ ]+"; print $1 }"#,
+            "a:b c\n",
+            "a\na\n",
+        ),
+        (
+            r#"BEGIN { FIELDWIDTHS = "1 1" } { print $1; FIELDWIDTHS = "3 1"; print $1 }"#,
+            "a:b c\n",
+            "a\na\n",
+        ),
+        // Assigning $0 again re-splits with the new setting.
+        (
+            r#"{ FPAT = "[^:]+"; $0 = $0; print $1 }"#,
+            "a:b c\n",
+            "a\n",
+        ),
+    ];
+    for (program, input, expected) in cases {
+        ucmd()
+            .arg(program)
+            .pipe_in(input)
+            .succeeds()
+            .stdout_is(expected);
+    }
+}
+
+#[test]
+fn separator_mode_switch_applies_to_the_next_record() {
+    // Going from one splitting mode to another keeps the current record's fields.
+    // (program, input, expected stdout)
+    let cases = [
+        (
+            r#"{ FS = ":"; print $1; FPAT = "[^ ]+"; print $1 }"#,
+            "a:b c\n",
+            "a:b\na:b\n",
+        ),
+        (
+            r#"BEGIN { FPAT = "[^:]+" } { print $1; FS = ":"; print $1 }"#,
+            "a:b c\n",
+            "a\na\n",
+        ),
+        (
+            r#"BEGIN { FIELDWIDTHS = "1 1" } { print $1; FS = ":"; print $1 }"#,
+            "a:b c\n",
+            "a\na\n",
+        ),
+        (
+            r#"{ FIELDWIDTHS = "3 1"; print $1; FS = ":"; print $1 }"#,
+            "a:b c\n",
+            "a:b\na:b\n",
+        ),
+        (
+            r#"BEGIN { FS = ":" } { FIELDWIDTHS = "3 1"; print $1 }"#,
+            "a:b c\n",
+            "a\n",
+        ),
+        (
+            r#"{ FS = ":"; FPAT = "[^ ]+"; print $1 }"#,
+            "a:b c\nd:e f\n",
+            "a:b\nd:e\n",
+        ),
+    ];
+    for (program, input, expected) in cases {
+        ucmd()
+            .arg(program)
+            .pipe_in(input)
+            .succeeds()
+            .stdout_is(expected);
+    }
+}
+
+#[test]
+fn regex_field_separator_skips_null_matches() {
+    // A match of the empty string never separates fields, but the search
+    // goes on after it.
+    // (FS, record, expected NF and fields)
+    let cases = [
+        ("a*", "baac", "2 b c\n"),
+        ("b*", "abbc", "2 a c\n"),
+        ("ab|()", "xxab12", "2 xx 12\n"),
+        ("ab|()", "abc def", "2  c def\n"),
+        ("ab|()", "12 34", "1 12 34 \n"),
+    ];
+    for (fs, record, expected) in cases {
+        ucmd()
+            .arg(format!(
+                r#"BEGIN {{ FS = "{fs}"; $0 = "{record}"; print NF, $1, $2 }}"#
+            ))
+            .succeeds()
+            .stdout_is(expected);
+    }
+}
+
+#[test]
+fn ofs_assignment_keeps_the_fields_of_the_record() {
+    // Changing OFS must not split the record again from its rebuilt text.
+    ucmd()
+        .arg(r#"BEGIN { $0 = "a b"; OFS = "-"; $1 = $1; OFS = ":"; print NF, $2; $1 = $1; print }"#)
+        .succeeds()
+        .stdout_is("2:b\na:b\n");
+    ucmd()
+        .arg(r#"{ OFS = "-"; $1 = $1; print; OFS = ":"; $2 = $2; print }"#)
+        .pipe_in("a b\n")
+        .succeeds()
+        .stdout_is("a-b\na:b\n");
+}

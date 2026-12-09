@@ -1,0 +1,30 @@
+[package]
+name = "uu_tar"
+version.workspace = true
+edition.workspace = true
+license = "MIT"
+description = "tar ~ (uutils) an archiving utility"
+autobins = false
+
+homepage = "https://github.com/uutils/tar"
+repository = "https://github.com/uutils/tar/tree/main/src/uu/tar"
+keywords = ["acl", "uutils", "cross-platform", "cli", "utility"]
+categories = ["command-line-utilities"]
+
+
+[dependencies]
+chrono = { workspace = true }
+clap = { workspace = true }
+flate2 = { workspace = true }
+tar = { workspace = true }
+thiserror = { workspace = true }
+uucore = { workspace = true, features = ["fs"] }
+zstd = { workspace = true }
+
+[lib]
+path = "src/tar.rs"
+
+[dev-dependencies]
+tempfile = { workspace = true }
+[lints]
+workspace = true

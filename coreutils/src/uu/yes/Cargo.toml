@@ -1,0 +1,32 @@
+[package]
+build = "../../../../uu_winres_build.rs"
+name = "uu_yes"
+description = "yes ~ (uutils) repeatedly display a line with STRING (or 'y')"
+repository = "https://github.com/uutils/coreutils/tree/main/src/uu/yes"
+version.workspace = true
+license.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+readme.workspace = true
+
+[lib]
+path = "src/yes.rs"
+doctest = false
+
+[dependencies]
+clap = { workspace = true }
+fluent = { workspace = true }
+itertools = { workspace = true }
+uucore = { workspace = true, features = ["fs"] }
+
+[[bin]]
+name = "yes"
+path = "src/main.rs"
+
+[build-dependencies]
+embed-resource.workspace = true
+[lints]
+workspace = true

@@ -1,0 +1,66 @@
+# tar (uutils)
+# * see the repository LICENSE, README, and CONTRIBUTING files for more information
+
+# spell-checker:ignore (libs) bigdecimal datetime fundu gethostid kqueue mangen memmap tar uuhelp
+
+[package]
+authors.workspace = true
+name = "tarapp"
+version.workspace = true
+license = "MIT"
+description = "tar ~ implemented as universal (cross-platform) utils, written in Rust"
+default-run = "tar"
+
+repository = "https://github.com/uutils/tar"
+readme = "README.md"
+keywords = ["tar", "uutils", "cross-platform", "cli", "utility"]
+categories = ["command-line-utilities"]
+rust-version.workspace = true
+edition = "2024"
+
+build = "build.rs"
+
+[features]
+default = ["feat_common_core"]
+
+feat_common_core = [
+    "tar",
+]
+
+[dependencies]
+clap = { workspace = true }
+ctor = { workspace = true }
+uucore = { workspace = true }
+
+tar = { optional = true, version = "26.12.9", package = "uu_tar", path = "src/uu/tar" }
+
+[dev-dependencies]
+chrono = { workspace = true }
+divan = { version = "6.1.0", package = "codspeed-divan-compat" }
+flate2 = { workspace = true }
+pretty_assertions = "1"
+rand = { workspace = true }
+regex = { workspace = true }
+tar-rs-crate = { version = "0.4", package = "tar" }
+tempfile = { workspace = true }
+uucore = { workspace = true, features = ["process", "signals"] }
+uutests = { workspace = true }
+zstd = { workspace = true }
+
+[build-dependencies]
+embed-resource.workspace = true
+
+
+[[bench]]
+name = "bench_tar"
+harness = false
+
+[[bin]]
+name = "tar"
+path = "src/bin/tarapp.rs"
+
+# The default release profile. It contains all optimizations, without
+# sacrificing debug info. With this profile (like in the standard
+# release profile), the debug info and the stack traces will still be available.
+[lints]
+workspace = true

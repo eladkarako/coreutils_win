@@ -1,0 +1,83 @@
+# Windows-only build configuration.
+# Supported targets: x86_64-pc-windows-msvc, i686-pc-windows-msvc,
+# aarch64-pc-windows-msvc.
+
+[http]
+#proxy = "socks5h://127.0.0.1:9150"
+
+[build]
+incremental = false
+jobs = 8
+
+# x86 (32-bit): enable large address space, remove unreferenced code/data,
+# merge duplicate code.
+[target.i686-pc-windows-msvc]
+rustflags = [
+    '-C', 'link-arg=/LARGEADDRESSAWARE',
+    '-C', 'link-arg=/OPT:REF',
+    '-C', 'link-arg=/OPT:ICF',
+    '-C', 'link-arg=/DEBUG:NONE',
+    '-C', 'link-arg=/DYNAMICBASE',
+    '-C', 'link-arg=/NXCOMPAT',
+    '-C', 'link-arg=/LTCG',
+    '-C', 'target-feature=+crt-static',
+]
+
+[target.x86_64-pc-windows-msvc]
+rustflags = [
+    '-C', 'link-arg=/OPT:REF',
+    '-C', 'link-arg=/OPT:ICF',
+    '-C', 'link-arg=/DEBUG:NONE',
+    '-C', 'link-arg=/DYNAMICBASE',
+    '-C', 'link-arg=/NXCOMPAT',
+    '-C', 'link-arg=/LTCG',
+    '-C', 'target-feature=+crt-static',
+]
+
+[target.aarch64-pc-windows-msvc]
+rustflags = [
+    '-C', 'link-arg=/OPT:REF',
+    '-C', 'link-arg=/OPT:ICF',
+    '-C', 'link-arg=/DEBUG:NONE',
+    '-C', 'link-arg=/DYNAMICBASE',
+    '-C', 'link-arg=/NXCOMPAT',
+    '-C', 'link-arg=/LTCG',
+    '-C', 'target-feature=+crt-static',
+]
+
+[env]
+# Statically link any native third-party libraries that are still used.
+BROTLI_SYS_STATIC = { force = true, value = '1' }  # Brotli        - crates: brotli-sys.
+CAIRO_STATIC = { force = true, value = '1' }  # Cairo         - crates: cairo-sys-rs.
+CAPSTONE_STATIC = { force = true, value = '1' }  # Capstone      - crates: capstone-sys.
+CURL_STATIC = { force = true, value = '1' }  # libcurl       - crates: curl-sys.
+FREETYPE_STATIC = { force = true, value = '1' }  # FreeType      - crates: freetype-sys.
+GD_STATIC = { force = true, value = '1' }  # GD Graphics   - crates: gd-rs.
+GHOSTSCRIPT_STATIC = { force = true, value = '1' }  # GhostScript   - crates: ghostscript-sys.
+GLIB_STATIC = { force = true, value = '1' }  # GLib          - crates: glib-sys.
+GSL_STATIC = { force = true, value = '1' }  # GNU Scientific Library  - crates: gsl-sys.
+GTK_STATIC = { force = true, value = '1' }  # GTK+          - crates: gtk-rs.
+HARFBUZZ_STATIC = { force = true, value = '1' }  # HarfBuzz      - crates: harfbuzz-sys.
+HWLOC_STATIC = { force = true, value = '1' }  # hwloc         - crates: hwloc-sys.
+IMAGEMAGICK_STATIC = { force = true, value = '1' }  # ImageMagick   - crates: imagemagick-rs.
+LIBFFI_STATIC = { force = true, value = '1' }  # libffi        - crates: libffi-sys.
+LIBSSH2_STATIC = { force = true, value = '1' }  # libssh2       - crates: libssh2-sys.
+LIBZ_SYS_STATIC = { force = true, value = '1' }  # zlib          - crates: libz-sys.
+LMDB_STATIC = { force = true, value = '1' }  # LMDB          - crates: lmdb-sys.
+LZ4_SYS_STATIC = { force = true, value = '1' }  # LZ4           - crates: lz4-sys.
+MYSQL_STATIC = { force = true, value = '1' }  # MySQL         - crates: mysql.
+OPENBLAS_STATIC = { force = true, value = '1' }  # OpenBLAS      - crates: openblas-sys.
+OPENSSL_STATIC = { force = true, value = '1' }  # OpenSSL       - crates: openssl-sys.
+OPUS_STATIC = { force = true, value = '1' }  # Opus          - crates: opus-sys.
+PCRE2_SYS_STATIC = { force = true, value = '1' }  # PCRE2         - crates: pcre2-sys.
+PNG_STATIC = { force = true, value = '1' }  # libpng        - crates: png, jpeg-decoder (feature = jpeg_static).
+POPPLER_STATIC = { force = true, value = '1' }  # Poppler       - crates: poppler-rs.
+ROCKSDB_STATIC = { force = true, value = '1' }  # RocksDB       - crates: rocksdb-sys.
+SODIUM_STATIC = { force = true, value = '1' }  # libsodium     - crates: libsodium-sys.
+SQLITE_STATIC = { force = true, value = '1' }  # SQLite        - crates: sqlite, rusqlite.
+SQLITE_USE_BUNDLED = { force = true, value = '1' }  # -""-
+UUID_STATIC = { force = true, value = '1' }  # libuuid       - crates: uuid-sys.
+VORBIS_STATIC = { force = true, value = '1' }  # Vorbis        - crates: vorbis-sys.
+XML2_STATIC = { force = true, value = '1' }  # libxml2       - crates: xml2-sys.
+ZLIB_STATIC = { force = true, value = '1' }  # zlib          - crates: zlib-sys, flate2.
+ZSTD_SYS_STATIC = { force = true, value = '1' }  # Zstandard     - crates: zstd-sys.

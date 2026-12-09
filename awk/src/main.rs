@@ -1,0 +1,167 @@
+// This file is part of the uutils awk package.
+//
+// For the full copyright and license information, please view the LICENSE
+// files that was distributed with this source code.
+
+// static POSIX: bool = false;
+
+mod cli;
+
+mod event;
+
+mod utils;
+
+use std::{
+    env::args_os,
+    error::Error,
+    fs,
+    io::{stdout, BufWriter, Write},
+    mem::take,
+};
+
+use bumpalo::Bump;
+use interpreter::{CodeGen, ExecMode, Interpreter};
+use parser::{Diagnostic, FileCache, IncludeError, Parser};
+
+use crate::{
+    cli::{Args, KeyValue},
+    event::AwkRt,
+    utils::{
+        ensure_consistent_panic, exit_err, AWK_FATAL_CODE,
+        EXIT_FAILURE,
+    },
+};
+
+fn main() {
+    if let Err(e) = ensure_consistent_panic(uu_main) {
+        exit_err(Some(e), EXIT_FAILURE)
+    }
+}
+
+fn uu_main() -> Result<(), Box<dyn Error>> {
+    let args = match Args::try_parse_args(args_os()) {
+        Ok(args) => args,
+        Err(msg) => {
+            msg.print()?;
+            exit_err(Option::<&str>::None, EXIT_FAILURE)
+        }
+    };
+
+    let rt_arena = Bump::with_capacity(4000); // 4KB minus metadata-ish
+    let (mut cg, metadata, diagnostics) = {
+        let ast_arena = Bump::with_capacity(4000);
+        let mut parser =
+            Parser::new(&ast_arena, args.pretty_print.is_some());
+        let ast = if args.program.0.is_empty() {
+            let code = args.code.as_ref().unwrap();
+            parser.parse(FileCache::Cli(0), code.as_encoded_bytes())
+        } else {
+            match parser.include_many(&args.program.0) {
+                Ok(ast) => Ok(ast),
+                Err(IncludeError::Invalid(diagnostics)) => {
+                    Err(diagnostics)
+                }
+                Err(err) => exit_err(
+                    Some(format!("awk: fatal: {err}")),
+                    AWK_FATAL_CODE,
+                ),
+            }
+        };
+        let ast = match ast {
+            Ok(ast) => ast,
+            Err(mut diagnostics) => {
+                diagnostics.flush()?;
+                // The program did not parse: exit with 1, as errors before
+                // the program runs do.
+                exit_err(Option::<&str>::None, EXIT_FAILURE)
+            }
+        };
+        ast.diagnostics.flush()?;
+
+        if let Some(file) = args.pretty_print {
+            fs::write(file, format!("{ast}"))?;
+        }
+
+        let mut cg = CodeGen::new(&rt_arena);
+        if let Err((span, err)) = cg.lower_ast(ast) {
+            err.add_diagnostic_cached(&mut ast.diagnostics, span);
+            ast.diagnostics.flush()?;
+            exit_err(Option::<&str>::None, EXIT_FAILURE)
+        }
+        (cg, take(&mut ast.loc_metadata), take(&mut ast.diagnostics))
+    };
+
+    for KeyValue { .. } in args.assign {
+        todo!()
+    }
+
+    let bc = cg.bytecode();
+
+    // TODO: do away with this and get the actual debugger running.
+    // Until then, dump a bytecode table. Span text must come from the cached
+    // program source for that file (`-f` / `--source` / CLI), not `args.code`.
+    if args.debug.is_some() {
+        use comfy_table::{
+            presets::UTF8_FULL_CONDENSED, ContentArrangement, Table,
+        };
+        use parser::AriadneSpan;
+
+        let mut out = BufWriter::new(stdout().lock());
+        assert_eq!(bc.code.len(), bc.metadata.len());
+
+        let bytecode = bc
+            .code
+            .iter()
+            .zip(bc.metadata.iter())
+            .map(|(&x, &m)| {
+                let AriadneSpan(file, span) = &metadata[m];
+                let snippet = diagnostics
+                    .source_text(file)
+                    .and_then(|src| src.get(span.ix()))
+                    .unwrap_or("");
+                let snippet = snippet.split_once('\n').map_or_else(
+                    || snippet.to_string(),
+                    |(s, _)| format!("{s}..."),
+                );
+                [
+                    format!("{x:?}"),
+                    x.to_string(),
+                    snippet,
+                    format!("{file:?}"),
+                ]
+            });
+
+        let mut table = Table::new();
+        table
+            .load_style(UTF8_FULL_CONDENSED)
+            .set_content_arrangement(ContentArrangement::Dynamic)
+            .set_header(["Bytecode", "Disassembled", "Span", "File"])
+            .add_rows(bytecode);
+        writeln!(out, "{table}")?;
+    }
+
+    // `--posix` / `--traditional` select ExecMode::Posix (RS first-char-only,
+    // FS="" whole-record field, stricter regex). Keep this mapping out of RS-only PRs.
+    let mode = if args.posix || args.traditional {
+        ExecMode::Posix
+    } else {
+        ExecMode::Uu
+    };
+    let mut intrp = Interpreter::new(mode, cg, metadata);
+    // `-F sepstring` is the same as `-v FS=sepstring`, so escapes such as
+    // `\t` are decoded as in a string literal.
+    if let Some(fs) = &args.field_separator {
+        intrp.set_field_separator(&lexer::unescape(
+            fs.as_encoded_bytes(),
+            args.posix,
+        ));
+    }
+    let res = AwkRt::new(intrp, bc, &args.read_queue, diagnostics)
+        .main_event_loop();
+
+    if let Err(err) = res {
+        exit_err(Some(err), AWK_FATAL_CODE);
+    }
+
+    Ok(())
+}

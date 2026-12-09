@@ -1,0 +1,36 @@
+# spell-checker:ignore (features) zerocopy serde
+
+[package]
+name = "uutests"
+description = "uutils ~ 'core' uutils test library (cross-platform)"
+repository = "https://github.com/uutils/coreutils/tree/main/tests/uutests"
+categories.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+license.workspace = true
+version.workspace = true
+
+[package.metadata.docs.rs]
+all-features = true
+
+[lib]
+path = "src/lib/lib.rs"
+
+[dependencies]
+pretty_assertions = { workspace = true }
+rand = { workspace = true }
+regex = { workspace = true }
+tempfile = { workspace = true }
+uucore = { workspace = true, features = [
+    "process",
+    "signals",
+] }
+uutests_procs = { workspace = true }
+
+[dev-dependencies]
+ctor = { workspace = true }
+
+[lints]
+workspace = true

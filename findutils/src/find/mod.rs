@@ -1,0 +1,1605 @@
+// Copyright 2017 Google Inc.
+//
+// Use of this source code is governed by a MIT-style
+// license that can be found in the LICENSE file or at
+// https://opensource.org/licenses/MIT.
+
+pub mod error;
+
+pub mod matchers;
+
+use error::ParseError;
+use matchers::{Follow, WalkEntry};
+use std::cell::RefCell;
+use std::error::Error;
+
+use std::io::{self, stderr, stdout, BufRead, BufReader, Write};
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::time::SystemTime;
+use walkdir::WalkDir;
+
+pub struct Config {
+    same_file_system: bool,
+    depth_first: bool,
+    /// Whether -depth (or -d) was given, rather than implied by -delete.
+    explicit_depth: bool,
+    /// Whether the expression uses -prune.
+    uses_prune: bool,
+    /// Whether the expression uses -delete.
+    uses_delete: bool,
+    min_depth: usize,
+    max_depth: usize,
+    sorted_output: bool,
+    help_requested: bool,
+    version_requested: bool,
+    debug_help_requested: bool,
+    today_start: bool,
+    no_leaf_dirs: bool,
+    ignore_readdir_race: bool,
+    follow: Follow,
+    files0_argument: Option<String>,
+    /// Whether the expression uses -ok or -okdir, which prompt on stderr and
+    /// read the answer from stdin when there is no terminal.
+    interactive_exec: bool,
+    /// Shared by every action that writes to standard output, so that a
+    /// failed write is reported only once.
+    stdout_errors: matchers::StdoutErrors,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            same_file_system: false,
+            depth_first: false,
+            explicit_depth: false,
+            uses_prune: false,
+            uses_delete: false,
+            min_depth: 0,
+            max_depth: usize::MAX,
+            sorted_output: false,
+            help_requested: false,
+            version_requested: false,
+            debug_help_requested: false,
+            today_start: false,
+            // Directory information and traversal are done by walkdir,
+            // and this configuration field will exist as
+            // a compatibility item for GNU findutils.
+            no_leaf_dirs: false,
+            ignore_readdir_race: false,
+            follow: Follow::Never,
+            files0_argument: None, // This option exclusively for -files0-from argument.
+            interactive_exec: false,
+            stdout_errors: matchers::StdoutErrors::default(),
+        }
+    }
+}
+
+/// Trait that encapsulates various dependencies (output, clocks, etc.) that we
+/// might want to fake out for unit tests.
+pub trait Dependencies {
+    fn get_output(&self) -> &RefCell<dyn Write>;
+
+    fn now(&self) -> SystemTime;
+    /// Write `prompt` to stderr and return whether the user's response is
+    /// affirmative (starts with 'y' or 'Y').
+    ///
+    /// POSIX specifies that -ok writes a prompt to stderr but leaves the input
+    /// source implementation-defined.  GNU find reads from /dev/tty so that
+    /// the answer comes from the real terminal even when stdin is redirected;
+    /// BSD find reads from stdin unconditionally.
+    fn confirm(
+        &self,
+        prompt: &str,
+    ) -> bool;
+}
+
+/// Struct that holds the dependencies we use when run as the real executable.
+pub struct StandardDependencies {
+    output: Rc<RefCell<dyn Write>>,
+    now: SystemTime,
+    /// Open handle to /dev/tty for reading -ok responses, or None when stdin
+    /// is not a terminal (pipe/file) or we are on Windows.  Opened once at
+    /// construction so we don't re-open it for every matched file.
+    tty: Option<RefCell<BufReader<std::fs::File>>>,
+}
+
+impl StandardDependencies {
+    #[must_use]
+    pub fn new() -> Self {
+        let tty = None;
+
+        Self {
+            output: Rc::new(RefCell::new(stdout())),
+            now: SystemTime::now(),
+            tty,
+        }
+    }
+}
+
+impl Default for StandardDependencies {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Dependencies for StandardDependencies {
+    fn get_output(&self) -> &RefCell<dyn Write> {
+        self.output.as_ref()
+    }
+
+    fn now(&self) -> SystemTime {
+        self.now
+    }
+
+    fn confirm(
+        &self,
+        prompt: &str,
+    ) -> bool {
+        // POSIX requires the prompt on stderr.
+        eprint!("{}", prompt);
+        let _ = stderr().flush();
+
+        // self.tty is Some when stdin was a terminal at startup: read from the
+        // controlling terminal so responses come from the keyboard even when
+        // stdin is occupied (e.g. `find -files0-from - -ok rm {} \;`).
+        // Otherwise fall back to stdin — BSD find's behaviour, and what we
+        // want when stdin is a pipe supplying scripted responses.
+        // EOF and errors both yield None/Err, which unwrap_or_default turns
+        // into an empty string — treated as "declined", matching GNU find.
+        let response = if let Some(tty) = &self.tty {
+            // Deref through RefMut to get &mut BufReader so lines() can take
+            // it by value without moving out of the RefCell.
+            (&mut *tty.borrow_mut()).lines().next()
+        } else {
+            io::stdin().lock().lines().next()
+        }
+            .and_then(Result::ok)
+            .unwrap_or_default();
+
+        response
+            .trim_start()
+            .starts_with(['y', 'Y'])
+    }
+}
+
+/// The result of parsing the command-line arguments into useful forms.
+struct ParsedInfo {
+    matcher: Box<dyn matchers::Matcher>,
+    paths: Vec<String>,
+    /// Starting points supplied via `-files0-from`, read lazily so that an
+    /// endless or very large input (e.g. `-files0-from /dev/urandom`) does not
+    /// have to fit in memory.
+    files0_paths: Option<Files0Paths>,
+    config: Config,
+}
+
+/// Iterator over the NUL-separated starting points of `-files0-from`.
+///
+/// <https://www.gnu.org/software/findutils/manual/html_node/find_html/Starting-points.html>
+struct Files0Paths {
+    reader: Box<dyn BufRead>,
+    /// The source as GNU find names it in diagnostics.
+    source: String,
+    /// How many entries have been read, empty ones included.
+    position: usize,
+    /// Set once an empty entry was skipped, which makes find exit with 1.
+    skipped_empty: bool,
+}
+
+impl Files0Paths {
+    /// Open the source named by `-files0-from`; `-` means standard input.
+    fn open(name: &str) -> Result<Self, Box<dyn Error>> {
+        let (reader, source): (Box<dyn BufRead>, _) = if name == "-"
+        {
+            (
+                Box::new(BufReader::new(io::stdin())),
+                "(standard input)".to_string(),
+            )
+        } else {
+            let file = std::fs::File::open(name).map_err(|e| {
+                format!("cannot open '{}' for reading: {}", name, e)
+            })?;
+            (Box::new(BufReader::new(file)), name.to_string())
+        };
+        Ok(Self {
+            reader,
+            source,
+            position: 0,
+            skipped_empty: false,
+        })
+    }
+}
+
+impl Iterator for Files0Paths {
+    type Item = Result<String, Box<dyn Error>>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        loop {
+            let mut buffer = Vec::new();
+            match self.reader.read_until(0, &mut buffer) {
+                Err(e) => return Some(Err(e.into())),
+                Ok(0) => return None,
+                Ok(_) => self.position += 1,
+            }
+            // A trailing separator terminates the name; without one we are at
+            // EOF and the bytes read are still a name.
+            if buffer.last() == Some(&0) {
+                buffer.pop();
+            }
+            if buffer.is_empty() {
+                // Skip it so as to avoid a file not found error.
+                eprintln!(
+                    "{}: '{}':{}: invalid zero-length file name",
+                    program_name(),
+                    self.source,
+                    self.position
+                );
+                self.skipped_empty = true;
+                continue;
+            }
+            return Some(
+                String::from_utf8(buffer).map_err(Into::into),
+            );
+        }
+    }
+}
+
+/// The flags of `-D`, as GNU find lists them for `-D help`.
+const DEBUG_FLAGS: &[(&str, &str)] = &[
+    (
+        "exec",
+        "Show diagnostic information relating to -exec, -execdir, -ok and -okdir",
+    ),
+    (
+        "opt",
+        "Show diagnostic information relating to optimisation",
+    ),
+    ("rates", "Indicate how often each predicate succeeded"),
+    ("search", "Navigate the directory tree verbosely"),
+    ("stat", "Trace calls to stat(2) and lstat(2)"),
+    (
+        "time",
+        "Show diagnostic information relating to time-of-day and timestamp comparisons",
+    ),
+    ("tree", "Display the expression tree"),
+    ("all", "Set all of the debug flags (but help)"),
+    ("help", "Explain the various -D options"),
+];
+
+/// Function to generate a `ParsedInfo` from the strings supplied on the command-line.
+fn parse_args(args: &[&str]) -> Result<ParsedInfo, Box<dyn Error>> {
+    let mut paths = vec![];
+    let mut i = 0;
+    let mut config = Config::default();
+
+    while i < args.len() {
+        match args[i] {
+            "-O0" | "-O1" | "-O2" | "-O3" => {
+                // GNU find optimization level flag (ignored)
+            }
+            "-D" => {
+                // GNU find's debug flags. The flags are checked but no debug
+                // output is produced.
+                let Some(flags) = args.get(i + 1) else {
+                    return Err(ParseError::new(
+                        "Missing argument after the -D option.",
+                    )
+                        .at(i)
+                        .into());
+                };
+                if flags.is_empty() {
+                    return Err(ParseError::new(
+                        "Empty argument to the -D option.",
+                    )
+                        .at(i + 1)
+                        .into());
+                }
+                for flag in flags
+                    .split(',')
+                    .filter(|flag| !flag.is_empty())
+                {
+                    if flag == "help" {
+                        config.debug_help_requested = true;
+                    } else if !DEBUG_FLAGS
+                        .iter()
+                        .any(|(name, _)| *name == flag)
+                    {
+                        eprintln!(
+                            "{}: Ignoring unrecognised debug flag '{flag}'",
+                            program_name()
+                        );
+                    }
+                }
+                i += 1;
+                // GNU find lists the flags and exits 0 even if later
+                // arguments would be invalid (`find -D help -bogus`).
+                if config.debug_help_requested {
+                    return Ok(ParsedInfo {
+                        matcher: matchers::build_top_level_matcher(
+                            &[],
+                            &mut config,
+                        )?,
+                        paths: vec![],
+                        files0_paths: None,
+                        config,
+                    });
+                }
+            }
+            "-H" => config.follow = Follow::Roots,
+            "-L" => config.follow = Follow::Always,
+            "-P" => config.follow = Follow::Never,
+            "--" => {
+                // End of flags
+                i += 1;
+                break;
+            }
+            _ => break,
+        }
+
+        i += 1;
+    }
+
+    let paths_start = i;
+    while i < args.len()
+        && (args[i] == "-" || !args[i].starts_with('-'))
+        && args[i] != "!"
+        && args[i] != "("
+    {
+        paths.push(args[i].to_string());
+        i += 1;
+    }
+    // `.` is only the default when no starting point was given. An explicit
+    // `.` still counts as a file operand for -files0-from below.
+    let paths_given = i > paths_start;
+    if !paths_given {
+        paths.push(".".to_string());
+    }
+    // The matcher builder only sees the expression part of the command line, so
+    // any argument index it reports has to be moved back to where that part
+    // started.
+    let matcher =
+        matchers::build_top_level_matcher(&args[i..], &mut config)
+            .map_err(|e| ParseError::shift(e, i))?;
+    let mut files0_paths = None;
+    if let Some(name) = &config.files0_argument {
+        if paths_given {
+            return Err(From::from(format!(
+                "extra operand '{}'\n{}: file operands cannot be combined with -files0-from",
+                paths[0],
+                program_name()
+            )));
+        }
+        // Both would read stdin, so the starting points and the answers to
+        // the prompts would compete for the same bytes.  GNU find rejects
+        // the combination rather than producing arbitrary results.
+        if name == "-" && config.interactive_exec {
+            return Err(From::from(
+                "option -files0-from reading from standard input cannot be combined \
+                 with -ok, -okdir",
+            ));
+        }
+        files0_paths = Some(Files0Paths::open(name)?);
+        paths.clear();
+    }
+    Ok(ParsedInfo {
+        matcher,
+        paths,
+        files0_paths,
+        config,
+    })
+}
+
+fn process_dir(
+    dir: &str,
+    config: &Config,
+    deps: &dyn Dependencies,
+    matcher: &dyn matchers::Matcher,
+    quit: &mut bool,
+) -> i32 {
+    // No depth can be both >= min_depth and <= max_depth when min_depth exceeds
+    // max_depth, so nothing matches — the same as GNU find. `WalkDir` would
+    // otherwise still yield the max-depth entries, so short-circuit here.
+    if config.min_depth > config.max_depth {
+        return 0;
+    }
+
+    let mut walkdir = WalkDir::new(dir)
+        .contents_first(config.depth_first)
+        .max_depth(config.max_depth)
+        .min_depth(config.min_depth)
+        .same_file_system(config.same_file_system)
+        .follow_links(config.follow == Follow::Always)
+        .follow_root_links(config.follow != Follow::Never);
+    if config.sorted_output {
+        walkdir =
+            walkdir.sort_by(|a, b| a.file_name().cmp(b.file_name()));
+    }
+
+    let mut ret = 0;
+
+    // Slightly yucky loop handling here :-(. See docs for
+    // WalkDirIterator::skip_current_dir for explanation.
+    let mut it = walkdir.into_iter();
+    // As WalkDir seems not providing a function to check its stack,
+    // using current_dir is a workaround to check leaving directory.
+    let mut current_dir: Option<PathBuf> = None;
+    while let Some(result) = it.next() {
+        match WalkEntry::from_walkdir(result, config.follow) {
+            // With -ignore_readdir_race, an entry that vanished after its
+            // parent directory was read is not an error.  Starting points
+            // (depth 0) are still reported, as GNU find does.
+            Err(err)
+            if config.ignore_readdir_race
+                && err.is_not_found()
+                && err
+                .depth()
+                .is_some_and(|depth| depth > 0) => {}
+            Err(err) => {
+                ret = 1;
+                let message = uucore::error::strip_errno(
+                    &io::Error::from(&err),
+                );
+                match err.path() {
+                    Some(path) => writeln!(
+                        &mut stderr(),
+                        "{}: '{}': {message}",
+                        program_name(),
+                        path.display()
+                    ),
+                    None => writeln!(
+                        &mut stderr(),
+                        "{}: {message}",
+                        program_name()
+                    ),
+                }
+                    .unwrap();
+            }
+            Ok(entry) => {
+                let mut matcher_io = matchers::MatcherIO::for_walk(
+                    deps,
+                    dir.as_ref(),
+                    config,
+                );
+
+                let new_dir = entry
+                    .path()
+                    .parent()
+                    .map(std::path::Path::to_path_buf);
+                if new_dir != current_dir {
+                    if let Some(dir) = current_dir.take() {
+                        matcher.finished_dir(
+                            dir.as_path(),
+                            &mut matcher_io,
+                        );
+                    }
+                    current_dir = new_dir;
+                }
+
+                matcher.matches(&entry, &mut matcher_io);
+                match matcher_io.exit_code() {
+                    0 => {}
+                    code => ret = code,
+                }
+                if matcher_io.should_quit() {
+                    *quit = true;
+                    break;
+                }
+                // -prune does nothing under -depth: the directory's contents
+                // have already been visited, and skipping now would skip the
+                // rest of its parent instead.
+                if matcher_io.should_skip_current_dir()
+                    && !config.depth_first
+                {
+                    it.skip_current_dir();
+                }
+            }
+        }
+    }
+
+    let mut matcher_io =
+        matchers::MatcherIO::for_walk(deps, dir.as_ref(), config);
+    if let Some(dir) = current_dir.take() {
+        matcher.finished_dir(dir.as_path(), &mut matcher_io);
+    }
+    matcher.finished(&mut matcher_io);
+    // This is implemented for exec +.
+    match matcher_io.exit_code() {
+        0 => {}
+        code => ret = code,
+    }
+
+    ret
+}
+
+fn do_find(
+    args: &[&str],
+    deps: &dyn Dependencies,
+) -> Result<i32, Box<dyn Error>> {
+    let paths_and_matcher = parse_args(args)?;
+    if paths_and_matcher
+        .config
+        .debug_help_requested
+    {
+        let mut output = deps.get_output().borrow_mut();
+        writeln!(output, "Valid arguments for -D:")?;
+        for (name, help) in DEBUG_FLAGS {
+            writeln!(output, "{name:<10} {help}")?;
+        }
+        return Ok(0);
+    }
+    if paths_and_matcher.config.help_requested {
+        print_help(deps)?;
+        return Ok(0);
+    }
+    if paths_and_matcher
+        .config
+        .version_requested
+    {
+        print_version(deps)?;
+        return Ok(0);
+    }
+
+    let mut files0_paths = paths_and_matcher.files0_paths;
+    let paths: Box<
+        dyn Iterator<Item=Result<String, Box<dyn Error>>>,
+    > = match files0_paths.as_mut() {
+        Some(files0_paths) => Box::new(files0_paths),
+        None => Box::new(
+            paths_and_matcher
+                .paths
+                .into_iter()
+                .map(Ok),
+        ),
+    };
+
+    let mut ret = 0;
+    let mut quit = false;
+    for path in paths {
+        let path = path?;
+        let dir_ret = process_dir(
+            &path,
+            &paths_and_matcher.config,
+            deps,
+            &*paths_and_matcher.matcher,
+            &mut quit,
+        );
+        if dir_ret != 0 {
+            ret = dir_ret;
+        }
+        if quit {
+            break;
+        }
+    }
+    if ret == 0
+        && files0_paths
+        .is_some_and(|files0_paths| files0_paths.skipped_empty)
+    {
+        ret = 1;
+    }
+
+    Ok(ret)
+}
+
+fn print_help(deps: &dyn Dependencies) -> Result<(), io::Error> {
+    writeln!(
+        &mut deps.get_output().borrow_mut(),
+        r"Usage: find [path...] [expression]
+
+If no path is supplied then the current working directory is used by default.
+
+Options (before paths):
+ -P                       Never follow symbolic links (default)
+ -L                       Follow symbolic links
+ -H                       Follow symbolic links on the command line only
+ -Olevel                  Optimization level (0-3, currently ignored)
+ -D debugopts             Debug flags (checked, currently ignored); -D help lists them
+
+Operators:
+ ( EXPR )                 Force precedence
+ ! EXPR / -not EXPR       Negate expression
+ EXPR -a / -and EXPR      Logical AND (default)
+ EXPR -o / -or EXPR       Logical OR
+ EXPR , EXPR              List (both evaluated, result of last used)
+
+Positional options:
+ -daystart                Measure times from start of today
+ -follow                  Dereference symbolic links
+ -maxdepth N              Descend at most N levels
+ -mindepth N              Do not apply tests at levels less than N
+ -d / -depth              Process directory contents before directory itself
+ -mount / -xdev           Do not descend into other file systems
+ -noleaf                  Do not optimize by assuming 2+ hard links
+ -ignore_readdir_race     Do not report files that vanish during the search
+ -noignore_readdir_race   Report files that vanish during the search (default)
+ -sorted                  Sort directory contents by name (non-standard)
+ -regextype type          Set regex syntax (default: emacs)
+ -files0-from file        Read starting points from file, NUL-separated
+
+Tests:
+ -name pattern            Base name matches shell pattern
+ -iname pattern           Like -name but case-insensitive
+ -path pattern            Full path matches shell pattern
+ -ipath pattern           Like -path but case-insensitive
+ -wholename pattern       Same as -path
+ -iwholename pattern      Same as -ipath
+ -lname pattern           Symlink target matches pattern
+ -ilname pattern          Like -lname but case-insensitive
+ -regex pattern           Full path matches regular expression
+ -iregex pattern          Like -regex but case-insensitive
+ -type [bcdflps]          File is of given type
+ -xtype [bcdflps]         Like -type but check symlink target
+ -size [+-]N[bcwkMG]      File uses N units of space
+ -empty                   File is empty (regular file or directory)
+ -newer file              Modified more recently than file
+ -anewer file             Accessed more recently than file was modified
+ -cnewer file             Status changed more recently than file was modified
+ -newerXY ref             File's X time is newer than ref's Y time (X,Y: aBcmt)
+ -ctime [+-]N             Status changed N*24 hours ago
+ -atime [+-]N             Accessed N*24 hours ago
+ -mtime [+-]N             Modified N*24 hours ago
+ -cmin [+-]N              Status changed N minutes ago
+ -amin [+-]N              Accessed N minutes ago
+ -mmin [+-]N              Modified N minutes ago
+ -samefile file           Same inode as file
+ -readable                Readable by current user
+ -writable                Writable by current user
+ -executable              Executable by current user
+ -true                    Always true
+ -false                   Always false
+
+Actions:
+ -print                   Print path followed by newline (default)
+ -print0                  Print path followed by NUL
+ -printf format           Print formatted string
+ -fprint file             Like -print but write to file
+ -fprint0 file            Like -print0 but write to file
+ -fprintf file format     Like -printf but write to file
+ -ls                      List in ls -dils format
+ -fls file                Like -ls but write to file
+ -exec command ;          Execute command for each file
+ -exec command {{}} +       Execute command with multiple files
+ -execdir command ;       Like -exec but in file's directory
+ -execdir command {{}} +    Like -exec {{}} + but in file's directory
+ -ok command ;            Like -exec but prompt user first
+ -okdir command ;         Like -execdir but prompt user first
+ -delete                  Delete files (implies -depth)
+ -prune                   Do not descend into directory
+ -quit                    Exit immediately
+"
+    )
+}
+
+fn print_version(deps: &dyn Dependencies) -> Result<(), io::Error> {
+    writeln!(
+        &mut deps.get_output().borrow_mut(),
+        "find {}",
+        env!("CARGO_PKG_VERSION")
+    )
+}
+
+/// The name `find` was invoked as, for prefixing its messages: the base name
+/// of argv[0], without the `.exe` that Windows executables carry.
+pub fn program_name() -> &'static str {
+    let name = uucore::util_name();
+    let path = std::path::Path::new(name);
+    if path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+        && let Some(stem) = path
+        .file_stem()
+        .and_then(std::ffi::OsStr::to_str)
+    {
+        return stem;
+    }
+    name
+}
+
+/// Does all the work for find.
+///
+/// All main has to do is pass in the command-line args and exit the process
+/// with the exit code. Note that the first string in args is expected to be
+/// the name of the executable.
+pub fn find_main(
+    args: &[&str],
+    deps: &dyn Dependencies,
+) -> i32 {
+    match do_find(&args[1..], deps) {
+        Ok(ret) => ret,
+        Err(e) => {
+            // `do_find` was handed argv without the program name.
+            let e = ParseError::shift(e, 1);
+            // Only at a terminal or with `UUTILS_DIAG=always`, so captured
+            // output (the GNU and bfs suites) keeps the single GNU line.
+            let rendered = uucore::diagnostics::enabled()
+                && e.downcast_ref::<ParseError>()
+                    .is_some_and(|parse_error| {
+                        parse_error.render(args)
+                    });
+            // The report heads itself with the same line.
+            if !rendered {
+                writeln!(&mut stderr(), "{}: {e}", program_name())
+                    .unwrap();
+            }
+            1
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::io::{Cursor, ErrorKind, Read};
+    use std::time::Duration;
+    use tempfile::Builder;
+
+    use std::os::windows::fs::symlink_file;
+
+    use crate::find::matchers::time::ChangeTime;
+    use crate::find::matchers::MatcherIO;
+
+    use super::*;
+
+    /// Windows-only bodge for converting between path separators.
+    pub fn fix_up_slashes(path: &str) -> String {
+        path.replace('/', "\\")
+    }
+
+    /// A struct that implements Dependencies, but uses faked implementations,
+    /// allowing us to check output, set the time returned by clocks etc.
+    pub struct FakeDependencies {
+        pub output: RefCell<Cursor<Vec<u8>>>,
+        now: SystemTime,
+        /// Preset responses for confirm(), consumed front-to-back.
+        confirm_responses: RefCell<std::collections::VecDeque<bool>>,
+    }
+
+    impl<'a> FakeDependencies {
+        pub fn new() -> Self {
+            Self {
+                output: RefCell::new(Cursor::new(Vec::<u8>::new())),
+                now: SystemTime::now(),
+                confirm_responses: RefCell::new(
+                    std::collections::VecDeque::new(),
+                ),
+            }
+        }
+
+        pub fn set_time(
+            &mut self,
+            new_time: SystemTime,
+        ) {
+            self.now = new_time;
+        }
+
+        pub fn new_matcher_io(&'a self) -> MatcherIO<'a> {
+            MatcherIO::new(self)
+        }
+
+        pub fn get_output_as_string(&self) -> String {
+            let mut cursor = self.output.borrow_mut();
+            cursor.set_position(0);
+            let mut contents = String::new();
+            cursor
+                .read_to_string(&mut contents)
+                .unwrap();
+            contents
+        }
+    }
+
+    impl Dependencies for FakeDependencies {
+        fn get_output(&self) -> &RefCell<dyn Write> {
+            &self.output
+        }
+
+        fn now(&self) -> SystemTime {
+            self.now
+        }
+
+        fn confirm(
+            &self,
+            _prompt: &str,
+        ) -> bool {
+            // Return the next preset response; default to false (decline) so
+            // that a test that forgets to queue a response fails safely.
+            self.confirm_responses
+                .borrow_mut()
+                .pop_front()
+                .unwrap_or(false)
+        }
+    }
+
+    fn create_file_link() {
+        if let Err(e) =
+            symlink_file("abbbc", "test_data/links/link-f")
+        {
+            assert!(
+                e.kind() == ErrorKind::AlreadyExists,
+                "Failed to create sym link: {:?}",
+                e
+            );
+        }
+    }
+
+    #[test]
+    fn parse_args_handles_single_dash() {
+        // Apparently "-" should be treated as a directory name.
+        let parsed_info = super::parse_args(&["-"])
+            .expect("parsing should succeed");
+        assert_eq!(parsed_info.paths, ["-"]);
+    }
+
+    #[test]
+    fn parse_args_bad_flag() {
+        //
+        let result = super::parse_args(&["-asdadsafsfsadcs"]);
+        if let Err(e) = result {
+            assert_eq!(
+                e.to_string(),
+                "unknown predicate `-asdadsafsfsadcs'"
+            );
+        } else {
+            panic!("parse_args should have returned an error");
+        }
+    }
+
+    #[test]
+    fn parse_optimize_flag() {
+        let parsed_info = super::parse_args(&["-O0", ".", "-print"])
+            .expect("parsing should succeed");
+        assert_eq!(parsed_info.paths, ["."]);
+    }
+
+    #[test]
+    fn parse_h_flag() {
+        let parsed_info = super::parse_args(&["-H"])
+            .expect("parsing should succeed");
+        assert_eq!(parsed_info.config.follow, Follow::Roots);
+    }
+
+    #[test]
+    fn parse_l_flag() {
+        let parsed_info = super::parse_args(&["-L"])
+            .expect("parsing should succeed");
+        assert_eq!(parsed_info.config.follow, Follow::Always);
+    }
+
+    #[test]
+    fn parse_p_flag() {
+        let parsed_info = super::parse_args(&["-P"])
+            .expect("parsing should succeed");
+        assert_eq!(parsed_info.config.follow, Follow::Never);
+    }
+
+    #[test]
+    fn parse_flag_then_double_dash() {
+        super::parse_args(&["-P", "--"])
+            .expect("parsing should succeed");
+    }
+
+    #[test]
+    fn parse_double_dash_then_flag() {
+        super::parse_args(&["--", "-P"])
+            .err()
+            .expect("parsing should fail");
+    }
+
+    #[test]
+    fn find_main_not_depth_first() {
+        let deps = FakeDependencies::new();
+
+        let rc = find_main(
+            &[
+                "find",
+                &fix_up_slashes("./test_data/simple"),
+                "-sorted",
+            ],
+            &deps,
+        );
+
+        assert_eq!(rc, 0);
+        assert_eq!(
+            deps.get_output_as_string(),
+            fix_up_slashes(
+                "./test_data/simple\n\
+                 ./test_data/simple/abbbc\n\
+                 ./test_data/simple/subdir\n\
+                 ./test_data/simple/subdir/ABBBC\n"
+            )
+        );
+    }
+
+    #[test]
+    fn find_main_depth_first() {
+        let deps = FakeDependencies::new();
+
+        let rc = find_main(
+            &[
+                "find",
+                &fix_up_slashes("./test_data/simple"),
+                "-sorted",
+                "-depth",
+            ],
+            &deps,
+        );
+
+        assert_eq!(rc, 0);
+        assert_eq!(
+            deps.get_output_as_string(),
+            fix_up_slashes(
+                "./test_data/simple/abbbc\n\
+                 ./test_data/simple/subdir/ABBBC\n\
+                 ./test_data/simple/subdir\n\
+                 ./test_data/simple\n"
+            )
+        );
+    }
+
+    #[test]
+    fn find_maxdepth() {
+        let deps = FakeDependencies::new();
+
+        let rc = find_main(
+            &[
+                "find",
+                &fix_up_slashes("./test_data/depth"),
+                "-sorted",
+                "-maxdepth",
+                "2",
+            ],
+            &deps,
+        );
+
+        assert_eq!(rc, 0);
+        assert_eq!(
+            deps.get_output_as_string(),
+            fix_up_slashes(
+                "./test_data/depth\n\
+                 ./test_data/depth/1\n\
+                 ./test_data/depth/1/2\n\
+                 ./test_data/depth/1/f1\n\
+                 ./test_data/depth/f0\n"
+            )
+        );
+    }
+
+    #[test]
+    fn find_mindepth_greater_than_maxdepth() {
+        // -mindepth greater than -maxdepth can never be satisfied, so find
+        // outputs nothing, matching GNU find (issue #778).
+        let deps = FakeDependencies::new();
+
+        let rc = find_main(
+            &[
+                "find",
+                &fix_up_slashes("./test_data/depth"),
+                "-sorted",
+                "-mindepth",
+                "2",
+                "-maxdepth",
+                "1",
+            ],
+            &deps,
+        );
+
+        assert_eq!(rc, 0);
+        assert_eq!(deps.get_output_as_string(), "");
+    }
+
+    #[test]
+    fn find_maxdepth_depth_first() {
+        let deps = FakeDependencies::new();
+
+        let rc = find_main(
+            &[
+                "find",
+                &fix_up_slashes("./test_data/depth"),
+                "-sorted",
+                "-maxdepth",
+                "2",
+                "-depth",
+            ],
+            &deps,
+        );
+
+        assert_eq!(rc, 0);
+        assert_eq!(
+            deps.get_output_as_string(),
+            fix_up_slashes(
+                "./test_data/depth/1/2\n\
+                 ./test_data/depth/1/f1\n\
+                 ./test_data/depth/1\n\
+                 ./test_data/depth/f0\n\
+                 ./test_data/depth\n"
+            )
+        );
+    }
+
+    #[test]
+    fn find_prune() {
+        let deps = FakeDependencies::new();
+
+        let rc = find_main(
+            &[
+                "find",
+                &fix_up_slashes("./test_data/depth"),
+                "-sorted",
+                "-print",
+                ",",
+                "-name",
+                "1",
+                "-prune",
+            ],
+            &deps,
+        );
+
+        assert_eq!(rc, 0);
+        assert_eq!(
+            deps.get_output_as_string(),
+            fix_up_slashes(
+                "./test_data/depth\n\
+                 ./test_data/depth/1\n\
+                 ./test_data/depth/f0\n"
+            )
+        );
+    }
+
+    #[test]
+    fn find_zero_maxdepth() {
+        let deps = FakeDependencies::new();
+        let rc = find_main(
+            &[
+                "find",
+                &fix_up_slashes("./test_data/depth"),
+                "-maxdepth",
+                "0",
+            ],
+            &deps,
+        );
+
+        assert_eq!(rc, 0);
+        assert_eq!(
+            deps.get_output_as_string(),
+            fix_up_slashes("./test_data/depth\n")
+        );
+    }
+
+    #[test]
+    fn find_zero_maxdepth_depth_first() {
+        let deps = FakeDependencies::new();
+        let rc = find_main(
+            &[
+                "find",
+                &fix_up_slashes("./test_data/depth"),
+                "-maxdepth",
+                "0",
+                "-depth",
+            ],
+            &deps,
+        );
+
+        assert_eq!(rc, 0);
+        assert_eq!(
+            deps.get_output_as_string(),
+            fix_up_slashes("./test_data/depth\n")
+        );
+    }
+
+    #[test]
+    fn find_mindepth() {
+        let deps = FakeDependencies::new();
+        let rc = find_main(
+            &[
+                "find",
+                &fix_up_slashes("./test_data/depth"),
+                "-sorted",
+                "-mindepth",
+                "3",
+            ],
+            &deps,
+        );
+
+        assert_eq!(rc, 0);
+        assert_eq!(
+            deps.get_output_as_string(),
+            fix_up_slashes(
+                "./test_data/depth/1/2/3\n\
+                 ./test_data/depth/1/2/3/f3\n\
+                 ./test_data/depth/1/2/f2\n"
+            )
+        );
+    }
+
+    #[test]
+    fn find_mindepth_depth_first() {
+        let deps = FakeDependencies::new();
+        let rc = find_main(
+            &[
+                "find",
+                &fix_up_slashes("./test_data/depth"),
+                "-sorted",
+                "-mindepth",
+                "3",
+                "-depth",
+            ],
+            &deps,
+        );
+
+        assert_eq!(rc, 0);
+        assert_eq!(
+            deps.get_output_as_string(),
+            fix_up_slashes(
+                "./test_data/depth/1/2/3/f3\n\
+                 ./test_data/depth/1/2/3\n\
+                 ./test_data/depth/1/2/f2\n"
+            )
+        );
+    }
+
+    #[test]
+    fn find_newer() {
+        // create a temp directory and file that are newer than the static
+        // files in the source tree.
+        let new_dir = Builder::new()
+            .prefix("find_newer")
+            .tempdir()
+            .unwrap();
+
+        let deps = FakeDependencies::new();
+
+        let rc = find_main(
+            &[
+                "find",
+                &new_dir.path().to_string_lossy(),
+                "-newer",
+                &fix_up_slashes("./test_data/simple/abbbc"),
+            ],
+            &deps,
+        );
+
+        assert_eq!(rc, 0);
+        assert_eq!(
+            deps.get_output_as_string(),
+            new_dir
+                .path()
+                .to_string_lossy()
+                .to_string()
+                + "\n"
+        );
+
+        // now do it the other way around, and nothing should be output
+        let deps = FakeDependencies::new();
+        let rc = find_main(
+            &[
+                "find",
+                &fix_up_slashes("./test_data/simple/abbbc"),
+                "-newer",
+                &new_dir.path().to_string_lossy(),
+            ],
+            &deps,
+        );
+
+        assert_eq!(rc, 0);
+        assert_eq!(deps.get_output_as_string(), "");
+    }
+
+    #[test]
+    fn find_mtime() {
+        let meta =
+            fs::metadata("./test_data/simple/subdir/ABBBC").unwrap();
+
+        // metadata can return errors like StringError("creation time is not available on this platform currently")
+        // so skip tests that won't pass due to shortcomings in std::fs.
+        if let Ok(file_time) = meta.modified() {
+            file_time_helper(file_time, "-mtime");
+        }
+    }
+
+    #[test]
+    fn find_ctime() {
+        let meta =
+            fs::metadata("./test_data/simple/subdir/ABBBC").unwrap();
+
+        // metadata can return errors like StringError("creation time is not available on this platform currently")
+        // so skip tests that won't pass due to shortcomings in std::fs.
+        if let Ok(file_time) = meta.changed() {
+            file_time_helper(file_time, "-ctime");
+        }
+    }
+
+    #[test]
+    fn find_atime() {
+        let meta =
+            fs::metadata("./test_data/simple/subdir/ABBBC").unwrap();
+
+        // metadata can return errors like StringError("creation time is not available on this platform currently")
+        // so skip tests that won't pass due to shortcomings in std::fs.
+        if let Ok(file_time) = meta.accessed() {
+            file_time_helper(file_time, "-atime");
+        }
+    }
+
+    /// Helper function for the `find_ctime/find_atime/find_mtime` tests.
+    fn file_time_helper(
+        file_time: SystemTime,
+        arg: &str,
+    ) {
+        // check file time matches a file that's old enough
+        {
+            let mut deps = FakeDependencies::new();
+            deps.set_time(file_time);
+
+            let rc = find_main(
+                &[
+                    "find",
+                    &fix_up_slashes("./test_data/simple/subdir"),
+                    "-type",
+                    "f",
+                    arg,
+                    "0",
+                ],
+                &deps,
+            );
+
+            assert_eq!(rc, 0);
+            assert_eq!(
+                deps.get_output_as_string(),
+                fix_up_slashes("./test_data/simple/subdir/ABBBC\n")
+            );
+        }
+
+        // now Check file time doesn't match a file that's too new
+        {
+            let mut deps = FakeDependencies::new();
+            deps.set_time(file_time - Duration::from_secs(1));
+
+            let rc = find_main(
+                &[
+                    "find",
+                    "./test_data/simple/subdir",
+                    "-type",
+                    "f",
+                    arg,
+                    "0",
+                ],
+                &deps,
+            );
+
+            assert_eq!(rc, 0);
+            assert_eq!(deps.get_output_as_string(), "");
+        }
+    }
+
+    // Because the time when files exist locally is different
+    // from the time when Github Actions pulls them,
+    // it is difficult to write tests that limit a certain time period.
+    //
+    // For example, a Github Action may pull files from a new git commit within a few minutes,
+    // causing the file time to be refreshed to the pull time.
+    // and The files on the local branch may be several days old.
+    //
+    // So this test may not be too accurate and can only ensure that
+    // the function can be correctly identified.
+    #[test]
+    fn find_amin_cmin_mmin() {
+        let args = ["-amin", "-cmin", "-mmin"];
+        let times = ["-60", "-120", "-240", "+60", "+120", "+240"];
+
+        for arg in args {
+            for time in times {
+                let deps = FakeDependencies::new();
+                let rc = find_main(
+                    &[
+                        "find",
+                        "./test_data/simple/subdir",
+                        arg,
+                        time,
+                    ],
+                    &deps,
+                );
+
+                assert_eq!(rc, 0);
+            }
+        }
+    }
+
+    #[test]
+    fn find_size() {
+        let deps = FakeDependencies::new();
+        // only look at files because the "size" of a directory is a system (and filesystem)
+        // dependent thing and we want these tests to be universal.
+        let rc = find_main(
+            &[
+                "find",
+                &fix_up_slashes("./test_data/size"),
+                "-type",
+                "f",
+                "-size",
+                "1b",
+            ],
+            &deps,
+        );
+
+        assert_eq!(rc, 0);
+        assert_eq!(
+            deps.get_output_as_string(),
+            fix_up_slashes("./test_data/size/512bytes\n")
+        );
+
+        let deps = FakeDependencies::new();
+        let rc = find_main(
+            &[
+                "find",
+                "./test_data/size",
+                "-type",
+                "f",
+                "-size",
+                "+1b",
+            ],
+            &deps,
+        );
+
+        assert_eq!(rc, 0);
+        assert_eq!(deps.get_output_as_string(), "");
+    }
+
+    #[test]
+    fn find_name_links() {
+        create_file_link();
+
+        let deps = FakeDependencies::new();
+        let rc = find_main(
+            &[
+                "find",
+                &fix_up_slashes("./test_data/links"),
+                "-name",
+                "abbbc",
+            ],
+            &deps,
+        );
+
+        assert_eq!(rc, 0);
+        assert_eq!(
+            deps.get_output_as_string(),
+            fix_up_slashes("./test_data/links/abbbc\n")
+        );
+    }
+
+    #[test]
+    fn find_lname_links() {
+        create_file_link();
+
+        let deps = FakeDependencies::new();
+        let rc = find_main(
+            &[
+                "find",
+                &fix_up_slashes("./test_data/links"),
+                "-lname",
+                "abbbc",
+                "-sorted",
+            ],
+            &deps,
+        );
+
+        assert_eq!(rc, 0);
+        assert_eq!(
+            deps.get_output_as_string(),
+            fix_up_slashes("./test_data/links/link-f\n")
+        );
+    }
+
+    #[test]
+    fn find_ilname_links() {
+        create_file_link();
+
+        let deps = FakeDependencies::new();
+        let rc = find_main(
+            &[
+                "find",
+                &fix_up_slashes("./test_data/links"),
+                "-ilname",
+                "abBbc",
+            ],
+            &deps,
+        );
+
+        assert_eq!(rc, 0);
+        assert_eq!(
+            deps.get_output_as_string(),
+            fix_up_slashes("./test_data/links/link-f\n")
+        );
+    }
+
+    #[test]
+    fn find_print_then_quit() {
+        let deps = FakeDependencies::new();
+
+        let rc = find_main(
+            &[
+                "find",
+                &fix_up_slashes("./test_data/simple"),
+                &fix_up_slashes("./test_data/simple"),
+                "-print",
+                "-quit",
+            ],
+            &deps,
+        );
+
+        assert_eq!(rc, 0);
+        assert_eq!(
+            deps.get_output_as_string(),
+            fix_up_slashes("./test_data/simple\n"),
+        );
+    }
+
+    #[test]
+    fn test_find_newer_xy_all_args() {
+        let x_options = ["a", "B", "c", "m"];
+
+        let y_options = ["a", "B", "c", "m"];
+
+        for &x in &x_options {
+            for &y in &y_options {
+                let arg = &format!("-newer{x}{y}").to_string();
+                let deps = FakeDependencies::new();
+                let rc = find_main(
+                    &[
+                        "find",
+                        "./test_data/simple/subdir",
+                        arg,
+                        "./test_data/simple/subdir/ABBBC",
+                    ],
+                    &deps,
+                );
+
+                assert_eq!(rc, 0);
+
+                // -follow and -newerXY are separate argv tokens; they must not
+                // be glued into one string or the whole token is an unknown
+                // predicate once -newerXY matching is exact.
+                let deps = FakeDependencies::new();
+                let rc = find_main(
+                    &[
+                        "find",
+                        "./test_data/simple/subdir",
+                        "-follow",
+                        arg,
+                        "./test_data/simple/subdir/ABBBC",
+                    ],
+                    &deps,
+                );
+
+                assert_eq!(rc, 0);
+            }
+        }
+    }
+
+    #[test]
+    fn test_find_newer_xy_after_changed_time() {
+        let args = ["-newerat", "-newerBt", "-newerct", "-newermt"];
+        let times = ["jan 01, 2037", "jan 01, 2037 00:00:00"];
+
+        for arg in args {
+            for time in times {
+                let deps = FakeDependencies::new();
+                let rc = find_main(
+                    &[
+                        "find",
+                        "./test_data/simple/subdir",
+                        arg,
+                        time,
+                    ],
+                    &deps,
+                );
+
+                assert_eq!(rc, 0);
+                assert_eq!(deps.get_output_as_string(), "");
+            }
+        }
+    }
+
+    #[test]
+    fn test_find_newer_xy_empty_time_parameter() {
+        let args = ["-newerat", "-newerBt", "-newerct", "-newermt"];
+        let time = "";
+
+        for &arg in &args {
+            let deps = FakeDependencies::new();
+            let rc = find_main(
+                &["find", "./test_data/simple/subdir", arg, time],
+                &deps,
+            );
+
+            assert_eq!(rc, 0);
+            // Output comparison has been temporarily removed to account for the possibility that
+            // migration out of the repository started before 00:00 and testing was completed after 00:00.
+        }
+    }
+
+    #[test]
+    fn test_find_newer_xy_error_time() {
+        let args = ["-newerat", "-newerBt", "-newerct", "-newermt"];
+        let time = "2037, jan 01";
+
+        for &arg in &args {
+            let deps = FakeDependencies::new();
+            let rc = find_main(
+                &["find", "./test_data/simple/subdir", arg, time],
+                &deps,
+            );
+
+            assert_eq!(rc, 1);
+        }
+    }
+
+    #[test]
+    fn find_maxdepth_and() {
+        let deps = FakeDependencies::new();
+        let rc = find_main(
+            &[
+                "find",
+                &fix_up_slashes("./test_data/depth"),
+                "-maxdepth",
+                "0",
+                "-a",
+                "-print",
+            ],
+            &deps,
+        );
+
+        assert_eq!(rc, 0);
+        assert_eq!(
+            deps.get_output_as_string(),
+            fix_up_slashes("./test_data/depth\n")
+        );
+    }
+
+    #[test]
+    fn find_fprinter() {
+        let printer = ["fprint", "fprint0"];
+
+        for p in &printer {
+            let deps = FakeDependencies::new();
+            let rc = find_main(
+                &[
+                    "find",
+                    "./test_data/simple",
+                    format!("-{p}").as_str(),
+                    format!("test_data/find_{p}").as_str(),
+                ],
+                &deps,
+            );
+            assert_eq!(rc, 0);
+
+            let _ = fs::remove_file(format!("test_data/find_{p}"));
+        }
+    }
+
+    #[test]
+    fn test_follow() {
+        let deps = FakeDependencies::new();
+        let rc = find_main(
+            &["find", "./test_data/simple", "-follow"],
+            &deps,
+        );
+        assert_eq!(rc, 0);
+    }
+
+    #[test]
+    fn find_fprintf() {
+        let deps = FakeDependencies::new();
+        let rc = find_main(
+            &[
+                "find",
+                "./test_data/simple",
+                "-fprintf",
+                "test_data/find_fprintf",
+                "%h %H %p %P",
+            ],
+            &deps,
+        );
+        assert_eq!(rc, 0);
+
+        let _ = fs::remove_file("test_data/find_fprintf");
+    }
+}

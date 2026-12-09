@@ -1,0 +1,32 @@
+[package]
+build = "../../../../uu_winres_build.rs"
+name = "uu_tee"
+description = "tee ~ (uutils) display input and copy to FILE"
+repository = "https://github.com/uutils/coreutils/tree/main/src/uu/tee"
+version.workspace = true
+license.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+readme.workspace = true
+
+[lib]
+path = "src/tee.rs"
+test = false
+doctest = false
+
+[dependencies]
+clap = { workspace = true }
+fluent = { workspace = true }
+uucore = { workspace = true, features = ["fs", "parser", "signals"] }
+
+[[bin]]
+name = "tee"
+path = "src/main.rs"
+
+[build-dependencies]
+embed-resource.workspace = true
+[lints]
+workspace = true

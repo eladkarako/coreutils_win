@@ -1,0 +1,16 @@
+mkdir-about = Create the given DIRECTORY(ies) if they do not exist
+mkdir-usage = mkdir [OPTION]... DIRECTORY...
+mkdir-after-help = Each MODE is of the form [ugoa]*([-+=]([rwxXst]*|[ugo]))+|[-+=]?[0-7]+.
+
+# Help messages
+mkdir-help-mode = set file mode (not implemented on windows)
+mkdir-help-parents = make parent directories as needed
+mkdir-help-verbose = print a message for each created directory
+mkdir-error-invalid-mode = invalid mode { $mode }
+mkdir-error-empty-directory-name = cannot create directory '': No such file or directory
+mkdir-error-failed-to-create-tree = failed to create whole tree
+mkdir-error-cannot-set-permissions = cannot set permissions { $path }
+mkdir-error-cannot-create-directory = cannot create directory { $path }
+
+# Verbose output
+mkdir-verbose-created-directory = { $util_name }: created directory { $path }

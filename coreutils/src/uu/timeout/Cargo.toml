@@ -1,0 +1,40 @@
+[package]
+build = "../../../../uu_winres_build.rs"
+name = "uu_timeout"
+description = "timeout ~ (uutils) run COMMAND with a DURATION time limit"
+repository = "https://github.com/uutils/coreutils/tree/main/src/uu/timeout"
+version.workspace = true
+license.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+readme.workspace = true
+
+[lib]
+path = "src/timeout.rs"
+test = false
+doctest = false
+
+[dependencies]
+clap = { workspace = true }
+fluent = { workspace = true }
+uucore = { workspace = true, features = ["parser", "process", "signals"] }
+
+[[bin]]
+name = "timeout"
+path = "src/main.rs"
+
+[dev-dependencies]
+divan = { workspace = true }
+uucore = { workspace = true, features = ["benchmark"] }
+
+[[bench]]
+name = "timeout_bench"
+harness = false
+
+[build-dependencies]
+embed-resource.workspace = true
+[lints]
+workspace = true

@@ -1,0 +1,1375 @@
+// This file is part of the uutils coreutils package.
+//
+// For the full copyright and license information, please view the LICENSE
+// file that was distributed with this source code.
+
+// spell-checker:ignore (ToDO) chdir progname subcommand subcommands unsets setenv putenv spawnp SIGSEGV SIGBUS sigaction Sigmask sigprocmask elidable sigset sigaddset sigemptyset sigismember
+
+pub mod diagnostics;
+
+pub mod native_int_str;
+
+pub mod split_iterator;
+
+pub mod string_expander;
+
+pub mod string_parser;
+
+pub mod variable_parser;
+
+use clap::builder::ValueParser;
+use clap::{Arg, ArgAction, Command};
+use native_int_str::{
+    from_native_int_representation, from_native_int_representation_owned, get_single_native_int_value, Convert, NCvt,
+    NativeIntStr,
+    NativeIntString,
+    NativeStr,
+};
+
+use std::borrow::Cow;
+
+use std::collections::HashMap;
+use std::env;
+
+use std::ffi::{OsStr, OsString};
+use std::io;
+use std::io::stderr;
+use std::io::Read as _;
+use std::io::Write as _;
+
+use uucore::display::print_all_env_vars;
+use uucore::display::{print_all_env_vars_quoted, Quotable};
+use uucore::error::{
+    strip_errno, ExitCode, UError, UResult, USimpleError,
+    UUsageError,
+};
+use uucore::i18n::get_ctype_encoding;
+use uucore::line_ending::LineEnding;
+use uucore::quoting_style::{
+    parser as qs_parser, quoting_style_or_tty_env, QuotingStyle,
+};
+
+use uucore::translate;
+use uucore::{format_usage, show_warning};
+
+#[derive(Debug, PartialEq, thiserror::Error)]
+pub enum EnvError {
+    #[error("{}", translate!("env-error-missing-closing-quote", "position" => .0, "quote" => .1)
+    )]
+    EnvMissingClosingQuote(usize, char),
+    #[error("{}", translate!("env-error-invalid-backslash-at-end", "position" => .0, "context" => .1)
+    )]
+    EnvInvalidBackslashAtEndOfStringInMinusS(usize, String),
+    #[error("{}", translate!("env-error-backslash-c-not-allowed", "position" => .0)
+    )]
+    EnvBackslashCNotAllowedInDoubleQuotes(usize),
+    #[error("{}", translate!("env-error-invalid-sequence", "position" => .0, "char" => .1)
+    )]
+    EnvInvalidSequenceBackslashXInMinusS(usize, char),
+    #[error("{}", translate!("env-error-missing-closing-brace", "position" => .0)
+    )]
+    EnvParsingOfVariableMissingClosingBrace(usize),
+    #[error("{}", translate!("env-error-missing-variable", "position" => .0)
+    )]
+    EnvParsingOfMissingVariable(usize),
+    #[error("{}", translate!("env-error-only-braced-variable", "position" => .0)
+    )]
+    EnvParsingOfVariableOnlyBracedName(usize),
+    #[error("{}", translate!("env-error-unexpected-number", "position" => .0, "char" => .1)
+    )]
+    EnvParsingOfVariableUnexpectedNumber(usize, String),
+    #[error("")]
+    EnvReachedEnd,
+    #[error("")]
+    EnvContinueWithDelimiter,
+    #[error("{}{:?}",.0,.1)]
+    EnvInternalError(usize, string_parser::Error),
+}
+
+impl From<string_parser::Error> for EnvError {
+    fn from(value: string_parser::Error) -> Self {
+        Self::EnvInternalError(value.peek_position, value)
+    }
+}
+
+mod options {
+    pub const IGNORE_ENVIRONMENT: &str = "ignore-environment";
+
+    pub const CHDIR: &str = "chdir";
+
+    pub const NULL: &str = "null";
+
+    pub const UNSET: &str = "unset";
+
+    pub const DEBUG: &str = "debug";
+
+    pub const SPLIT_STRING: &str = "split-string";
+
+    pub const ARGV0: &str = "argv0";
+
+    pub const IGNORE_SIGNAL: &str = "ignore-signal";
+
+    pub const DEFAULT_SIGNAL: &str = "default-signal";
+
+    pub const BLOCK_SIGNAL: &str = "block-signal";
+
+    pub const LIST_SIGNAL_HANDLING: &str = "list-signal-handling";
+
+    pub const ENV0_FROM: &str = "env0-from";
+}
+
+struct Options<'a> {
+    ignore_env: bool,
+    line_ending: LineEnding,
+    quoting_style: Option<QuotingStyle>,
+    running_directory: Option<&'a OsStr>,
+    env0_from: Option<&'a OsStr>,
+    unsets: Vec<&'a OsStr>,
+    sets: Vec<(Cow<'a, OsStr>, Cow<'a, OsStr>)>,
+    program: Vec<&'a OsStr>,
+    argv0: Option<&'a OsStr>,
+}
+
+fn parse_name_value_opt<'a>(
+    opts: &mut Options<'a>,
+    opt: &'a OsStr,
+) -> UResult<bool> {
+    // is it a NAME=VALUE like opt ?
+    let wrap = NativeStr::<'a>::new(opt);
+    let split_o = wrap.split_once('=');
+    if let Some((name, value)) = split_o {
+        // yes, so push name, value pair
+        opts.sets.push((name, value));
+        Ok(false)
+    } else {
+        // no, it's a program-like opt
+        parse_program_opt(opts, opt).map(|_| true)
+    }
+}
+
+fn parse_program_opt<'a>(
+    opts: &mut Options<'a>,
+    opt: &'a OsStr,
+) -> UResult<()> {
+    if opts.line_ending == LineEnding::Nul {
+        Err(UUsageError::new(
+            125,
+            translate!("env-error-cannot-specify-null-with-command"),
+        ))
+    } else {
+        opts.program.push(opt);
+        Ok(())
+    }
+}
+
+fn validate_unset_arg(name: &OsStr) -> UResult<()> {
+    let native_name = NativeStr::new(name);
+    if name.is_empty()
+        || native_name
+        .contains('\0')
+        .unwrap_or(false)
+        || native_name
+        .contains('=')
+        .unwrap_or(false)
+    {
+        return Err(USimpleError::new(
+            125,
+            translate!("env-error-cannot-unset-invalid", "name" => name.quote()),
+        ));
+    }
+    Ok(())
+}
+
+fn entry_key(entry: &[u8]) -> Option<&[u8]> {
+    entry
+        .iter()
+        .position(|&b| b == b'=')
+        .map(|pos| &entry[..pos])
+}
+
+fn read_env0_file(file: &OsStr) -> UResult<Vec<u8>> {
+    let res = if file == "-" {
+        let mut buf = Vec::new();
+        io::stdin()
+            .read_to_end(&mut buf)
+            .map(|_| buf)
+    } else {
+        std::fs::read(file)
+    };
+    let bytes = res.map_err(|e| {
+        USimpleError::new(
+            125,
+            translate!(
+                "env-error-cannot-read-file",
+                "file" => file.quote(),
+                "error" => strip_errno(&e)
+            ),
+        )
+    })?;
+
+    if bytes
+        .last()
+        .is_some_and(|&byte| byte != 0)
+    {
+        return Err(USimpleError::new(
+            125,
+            translate!(
+                "env-error-file-must-end-nul",
+                "file" => file.maybe_quote()
+            ),
+        ));
+    }
+
+    Ok(bytes)
+}
+
+fn load_env0_from(
+    opts: &Options,
+    env0_file: &OsStr,
+) -> UResult<Vec<Vec<u8>>> {
+    let mut entries = if opts.ignore_env {
+        Vec::new()
+    } else {
+        {
+            env::vars_os()
+                .map(|(k, v)| {
+                    let mut b = k.as_encoded_bytes().to_vec();
+                    b.push(b'=');
+                    b.extend_from_slice(v.as_encoded_bytes());
+                    b
+                })
+                .collect()
+        }
+    };
+
+    let raw_data = read_env0_file(env0_file)?;
+
+    if opts.ignore_env {
+        entries.extend(
+            raw_data
+                .split_inclusive(|&b| b == 0)
+                .map(|chunk| chunk[..chunk.len() - 1].to_vec()),
+        );
+    } else {
+        let mut key_map = HashMap::<Cow<[u8]>, usize>::with_capacity(
+            entries.len(),
+        );
+        for (i, entry) in entries.iter().enumerate() {
+            if let Some(key) = entry_key(entry) {
+                key_map
+                    .entry(Cow::Owned(key.to_vec()))
+                    .or_insert(i);
+            }
+        }
+        for chunk in raw_data.split_inclusive(|&b| b == 0) {
+            let entry_slice = &chunk[..chunk.len() - 1];
+            if let Some(key) = entry_key(entry_slice) {
+                if let Some(&idx) = key_map.get(key) {
+                    entries[idx] = entry_slice.to_vec();
+                } else {
+                    key_map
+                        .insert(Cow::Borrowed(key), entries.len());
+                    entries.push(entry_slice.to_vec());
+                }
+            } else {
+                entries.push(entry_slice.to_vec());
+            }
+        }
+    }
+
+    for name in &opts.unsets {
+        validate_unset_arg(name)?;
+        let name_bytes = name.as_encoded_bytes();
+        entries.retain(|e| entry_key(e) != Some(name_bytes));
+    }
+
+    for (name, val) in &opts.sets {
+        if name.is_empty() {
+            show_warning!(
+                "{}",
+                translate!("env-warning-no-name-specified", "value" => val.quote())
+            );
+            continue;
+        }
+        let mut new_entry = name.as_encoded_bytes().to_vec();
+        new_entry.push(b'=');
+        new_entry.extend_from_slice(val.as_encoded_bytes());
+        let key = name.as_encoded_bytes();
+        if let Some(idx) = entries
+            .iter()
+            .position(|e| entry_key(e) == Some(key))
+        {
+            entries[idx] = new_entry;
+        } else {
+            entries.push(new_entry);
+        }
+    }
+
+    Ok(entries)
+}
+
+pub fn uu_app() -> Command {
+    Command::new("env")
+        .version(uucore::crate_version!())
+        .help_template(uucore::localized_help_template("env"))
+        .about(translate!("env-about"))
+        .override_usage(format_usage(&translate!("env-usage")))
+        .after_help(translate!("env-after-help"))
+        .infer_long_args(true)
+        .trailing_var_arg(true)
+        .arg(
+            Arg::new(options::IGNORE_ENVIRONMENT)
+                .short('i')
+                .long(options::IGNORE_ENVIRONMENT)
+                .help(translate!("env-help-ignore-environment"))
+                .action(ArgAction::SetTrue),
+        )
+        .arg(
+            Arg::new(options::CHDIR)
+                .short('C') // GNU env compatibility
+                .long(options::CHDIR)
+                .number_of_values(1)
+                .value_name("DIR")
+                .value_parser(ValueParser::os_string())
+                .value_hint(clap::ValueHint::DirPath)
+                .allow_hyphen_values(true)
+                .help(translate!("env-help-chdir")),
+        )
+        .arg(
+            Arg::new(options::NULL)
+                .short('0')
+                .long(options::NULL)
+                .help(translate!("env-help-null"))
+                .action(ArgAction::SetTrue),
+        )
+        .arg(qs_parser::clap_quoting_argument())
+        .arg(
+            Arg::new(options::ENV0_FROM)
+                .overrides_with(options::ENV0_FROM)
+                .long(options::ENV0_FROM)
+                .value_name("FILE")
+                .value_hint(clap::ValueHint::FilePath)
+                .value_parser(ValueParser::os_string())
+                .allow_hyphen_values(true)
+                .action(ArgAction::Set)
+                .help(translate!("env-help-env0-from")),
+        )
+        .arg(
+            Arg::new(options::UNSET)
+                .short('u')
+                .long(options::UNSET)
+                .value_name("NAME")
+                .action(ArgAction::Append)
+                .value_parser(ValueParser::os_string())
+                .allow_hyphen_values(true)
+                .help(translate!("env-help-unset")),
+        )
+        .arg(
+            Arg::new(options::DEBUG)
+                .short('v')
+                .long(options::DEBUG)
+                // Not ArgAction::Count: clap would show "--debug..." in --help
+                .action(ArgAction::Append)
+                .num_args(0)
+                .default_missing_value("")
+                .help(translate!("env-help-debug")),
+        )
+        .arg(
+            Arg::new(options::SPLIT_STRING) // split string handling is implemented directly, not using CLAP. But this entry here is needed for the help information output.
+                .short('S')
+                .long(options::SPLIT_STRING)
+                .value_name("S")
+                .action(ArgAction::Set)
+                .value_parser(ValueParser::os_string())
+                .help(translate!("env-help-split-string")),
+        )
+        .arg(
+            Arg::new(options::ARGV0)
+                .overrides_with(options::ARGV0)
+                .short('a')
+                .long(options::ARGV0)
+                .value_name("a")
+                .action(ArgAction::Set)
+                .value_parser(ValueParser::os_string())
+                .allow_hyphen_values(true)
+                .help(translate!("env-help-argv0")),
+        )
+        .arg(
+            Arg::new("vars")
+                .action(ArgAction::Append)
+                .value_parser(ValueParser::os_string()),
+        )
+        .arg(
+            Arg::new(options::IGNORE_SIGNAL)
+                .long(options::IGNORE_SIGNAL)
+                .value_name("SIG")
+                .num_args(0..=1)
+                .require_equals(true)
+                .action(ArgAction::Append)
+                .default_missing_value("")
+                .value_parser(ValueParser::os_string())
+                .help(translate!("env-help-ignore-signal")),
+        )
+        .arg(
+            Arg::new(options::DEFAULT_SIGNAL)
+                .long(options::DEFAULT_SIGNAL)
+                .value_name("SIG")
+                .num_args(0..=1)
+                .require_equals(true)
+                .action(ArgAction::Append)
+                .default_missing_value("")
+                .value_parser(ValueParser::os_string())
+                .help(translate!("env-help-default-signal")),
+        )
+        .arg(
+            Arg::new(options::BLOCK_SIGNAL)
+                .long(options::BLOCK_SIGNAL)
+                .value_name("SIG")
+                .num_args(0..=1)
+                .require_equals(true)
+                .action(ArgAction::Append)
+                .default_missing_value("")
+                .value_parser(ValueParser::os_string())
+                .help(translate!("env-help-block-signal")),
+        )
+        .arg(
+            Arg::new(options::LIST_SIGNAL_HANDLING)
+                .long(options::LIST_SIGNAL_HANDLING)
+                .action(ArgAction::SetTrue)
+                .help(translate!("env-help-list-signal-handling")),
+        )
+}
+
+pub fn parse_args_from_str(
+    text: &NativeIntStr
+) -> UResult<Vec<NativeIntString>> {
+    parse_args_from_str_at(text, None)
+}
+
+/// As [`parse_args_from_str`], pointing a caret into the argument the string
+/// came from.
+///
+/// # Arguments
+///
+/// * `text` - The `-S` string to split.
+/// * `located` - The whole argument list and the index of the argument
+///   carrying `text`, or `None` when no diagnostic is wanted. The argument is
+///   named rather than searched for, so a command that repeats the string
+///   elsewhere still points at the right one.
+fn parse_args_from_str_at(
+    text: &NativeIntStr,
+    located: Option<(&[OsString], usize)>,
+) -> UResult<Vec<NativeIntString>> {
+    split_iterator::split(text).map_err(|e| {
+        let error = to_error(text, &e);
+        // The `-S` string is echoed back as typed, so a string that is not
+        // text cannot be pointed into.
+        let reported = located.is_some_and(|(args, index)| {
+            from_native_int_representation(Cow::Borrowed(text))
+                .to_str()
+                .is_some_and(|payload| {
+                    diagnostics::render(
+                        args,
+                        index,
+                        payload,
+                        &error.to_string(),
+                        &e,
+                    )
+                })
+        });
+        uucore::error::quiet_if_reported(reported, error)
+    })
+}
+
+/// The user-facing error for a `-S` string that does not split.
+fn to_error(
+    text: &NativeIntStr,
+    e: &EnvError,
+) -> Box<dyn UError> {
+    let var_error = |pos: usize| {
+        // Find the '$' that started this variable reference and format
+        // the error like GNU: "only ${VARNAME} expansion is supported, error at: $..."
+        let dollar = get_single_native_int_value('$');
+        let dollar_pos = text[..pos]
+            .iter()
+            .rposition(|&c| Some(c) == dollar)
+            .unwrap_or(pos);
+        let rest = from_native_int_representation(Cow::Borrowed(
+            &text[dollar_pos..],
+        ));
+        USimpleError::new(
+            125,
+            translate!("env-error-only-braced-variable-at", "rest" => rest.to_string_lossy()),
+        )
+    };
+    match e {
+        EnvError::EnvBackslashCNotAllowedInDoubleQuotes(_)
+        | EnvError::EnvInvalidBackslashAtEndOfStringInMinusS(_, _)
+        | EnvError::EnvInvalidSequenceBackslashXInMinusS(_, _) => {
+            USimpleError::new(125, e.to_string())
+        }
+        EnvError::EnvMissingClosingQuote(_, _) => {
+            USimpleError::new(125, e.to_string())
+        }
+        EnvError::EnvParsingOfVariableMissingClosingBrace(pos)
+        | EnvError::EnvParsingOfMissingVariable(pos)
+        | EnvError::EnvParsingOfVariableOnlyBracedName(pos)
+        | EnvError::EnvParsingOfVariableUnexpectedNumber(pos, _) => {
+            var_error(*pos)
+        }
+        _ => USimpleError::new(
+            125,
+            translate!("env-error-generic", "error" => format!("{e:?}")),
+        ),
+    }
+}
+
+fn debug_print_args(args: &[OsString]) {
+    let mut error = stderr().lock();
+    let _ = writeln!(error, "input args:");
+    for (i, arg) in args.iter().enumerate() {
+        let _ = writeln!(error, "arg[{i}]: {}", arg.quote());
+    }
+}
+
+fn check_and_handle_string_args(
+    arg: &OsString,
+    prefix_to_test: &str,
+    all_args: &mut Vec<OsString>,
+    do_debug_print_args: Option<&Vec<OsString>>,
+    require_non_empty_payload: bool,
+    strip_optional_leading_equals: bool,
+    located: Option<(&[OsString], usize)>,
+) -> UResult<bool> {
+    let native_arg = NCvt::convert(arg);
+    if let Some(remaining_arg) =
+        native_arg.strip_prefix(&*NCvt::convert(prefix_to_test))
+    {
+        if require_non_empty_payload && remaining_arg.is_empty() {
+            return Ok(false);
+        }
+
+        if let Some(input_args) = do_debug_print_args {
+            debug_print_args(input_args); // do it here, such that its also printed when we get an error/panic during parsing
+        }
+
+        let remaining_arg = if strip_optional_leading_equals {
+            if let Some(stripped_remaining_arg) =
+                remaining_arg.strip_prefix(&*NCvt::convert("="))
+            {
+                stripped_remaining_arg
+            } else {
+                remaining_arg
+            }
+        } else {
+            remaining_arg
+        };
+
+        let arg_strings =
+            parse_args_from_str_at(remaining_arg, located)?;
+        all_args.extend(
+            arg_strings
+                .into_iter()
+                .map(from_native_int_representation_owned),
+        );
+
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
+/// Walk an argument in option position. Set `expecting_arg` when the next
+/// argument is this option's value, and keep a leading `=` in a value attached
+/// to a short option: clap consumes it as a separator, whereas env treats it as
+/// part of the value.
+fn scan_option(
+    arg: &mut OsString,
+    short_flags_with_args: &[u8],
+    flags_with_args: &[&str],
+    expecting_arg: &mut bool,
+    options_ended: &mut bool,
+) -> UResult<()> {
+    if std::mem::take(expecting_arg) || *options_ended {
+        return Ok(());
+    }
+    let bytes = arg.as_encoded_bytes();
+    if bytes == b"--" {
+        *options_ended = true;
+    } else if let Some(long) = bytes.strip_prefix(b"--") {
+        *expecting_arg = flags_with_args
+            .iter()
+            .any(|name| name.as_bytes().starts_with(long));
+    } else if let Some(short) = bytes
+        .strip_prefix(b"-")
+        .filter(|s| !s.is_empty())
+    {
+        if let Some(index) = short.iter().position(|option| {
+            short_flags_with_args.contains(option)
+        }) {
+            if short.get(index + 1) == Some(&b'=') {
+                let mut value = bytes.to_vec();
+                value.insert(index + 2, b'=');
+                *arg = uucore::os_str_from_bytes(&value)?
+                    .to_os_string();
+            } else {
+                *expecting_arg = index + 1 == short.len();
+            }
+        }
+    } else {
+        // The first operand ends the options.
+        *options_ended = true;
+    }
+    Ok(())
+}
+
+#[derive(Default)]
+struct EnvAppData {
+    do_debug_printing: bool,
+    do_input_debug_printing: Option<bool>,
+    had_string_argument: bool,
+}
+
+struct ParsedArguments {
+    original_args: Vec<OsString>,
+    matches: clap::ArgMatches,
+}
+
+impl EnvAppData {
+    #[cold]
+    #[inline(never)]
+    fn make_error_no_such_file_or_dir(
+        &self,
+        prog: &OsStr,
+    ) -> Box<dyn UError> {
+        uucore::show_error!(
+            "{}",
+            translate!("env-error-no-such-file", "program" => prog.quote())
+        );
+        if !self.had_string_argument {
+            uucore::show_error!(
+                "{}",
+                translate!("env-error-use-s-shebang")
+            );
+        }
+        ExitCode::new(127)
+    }
+
+    fn process_all_string_arguments(
+        &mut self,
+        original_args: &Vec<OsString>,
+    ) -> UResult<Vec<OsString>> {
+        let mut all_args: Vec<OsString> = Vec::new();
+        let mut expecting_arg = false;
+        // Set by scan_option at "--" or at the first operand (NAME=VALUE or
+        // the command); later arguments are passed through untouched.
+        let mut options_ended = false;
+        let app = uu_app();
+        let args_with_values: Vec<&Arg> = app
+            .get_arguments()
+            .filter(|arg| {
+                arg.get_action().takes_values()
+                    && !arg.is_require_equals_set()
+                    && arg
+                    .get_num_args()
+                    .is_none_or(|range| range.max_values() > 0)
+            })
+            .collect();
+        let short_flags_with_args: Vec<u8> = args_with_values
+            .iter()
+            .filter_map(|arg| arg.get_short())
+            .filter(char::is_ascii)
+            .map(|short| short as u8)
+            .collect();
+        let flags_with_args: Vec<&str> = args_with_values
+            .iter()
+            .filter_map(|arg| arg.get_long())
+            .collect();
+        let mut consumed_split_payload_arg: Option<usize> = None;
+        for (n, arg) in original_args.iter().enumerate() {
+            if consumed_split_payload_arg == Some(n) {
+                consumed_split_payload_arg = None;
+                continue;
+            }
+            if options_ended {
+                all_args.push(arg.clone());
+                continue;
+            }
+            // The value of a detached -C, -u or -a is taken as is, even when
+            // it starts with -S, like GNU env does.
+            if expecting_arg {
+                expecting_arg = false;
+                all_args.push(arg.clone());
+                continue;
+            }
+            let start = all_args.len();
+            // Where the `-S` string sits, for the caret: the argument the
+            // parser is looking at right now.
+            let located = uucore::diagnostics::enabled()
+                .then_some((original_args.as_slice(), n));
+            match arg {
+                b if check_and_handle_string_args(
+                    b,
+                    "--split-string",
+                    &mut all_args,
+                    None,
+                    true,
+                    true,
+                    located,
+                )? =>
+                    {
+                        self.had_string_argument = true;
+                    }
+                b if check_and_handle_string_args(
+                    b,
+                    "-S",
+                    &mut all_args,
+                    None,
+                    true,
+                    false,
+                    located,
+                )? =>
+                    {
+                        self.had_string_argument = true;
+                    }
+                b if check_and_handle_string_args(
+                    b,
+                    "-vS",
+                    &mut all_args,
+                    None,
+                    true,
+                    false,
+                    located,
+                )? =>
+                    {
+                        self.do_debug_printing = true;
+                        self.had_string_argument = true;
+                    }
+                b if check_and_handle_string_args(
+                    b,
+                    "-vvS",
+                    &mut all_args,
+                    Some(original_args),
+                    true,
+                    false,
+                    located,
+                )? =>
+                    {
+                        self.do_debug_printing = true;
+                        self.do_input_debug_printing = Some(false); // already done
+                        self.had_string_argument = true;
+                    }
+                b if b == "--split-string"
+                    || b == "-S"
+                    || b == "-vS"
+                    || b == "-vvS" =>
+                    {
+                        let Some(next_arg) = original_args.get(n + 1)
+                        else {
+                            all_args.push(arg.clone());
+                            continue;
+                        };
+
+                        if b == "-vS" || b == "-vvS" {
+                            self.do_debug_printing = true;
+                        }
+                        if b == "-vvS" {
+                            debug_print_args(original_args);
+                            self.do_input_debug_printing = Some(false);
+                        }
+
+                        let native_next_arg = NCvt::convert(next_arg);
+                        // The string is the argument after this one, detached.
+                        let located = uucore::diagnostics::enabled()
+                            .then_some((
+                                original_args.as_slice(),
+                                n + 1,
+                            ));
+                        let arg_strings = parse_args_from_str_at(
+                            native_next_arg.as_ref(),
+                            located,
+                        )?;
+                        all_args.extend(
+                            arg_strings.into_iter().map(
+                                from_native_int_representation_owned,
+                            ),
+                        );
+                        self.had_string_argument = true;
+                        expecting_arg = false;
+                        consumed_split_payload_arg = Some(n + 1);
+                    }
+                _ => {
+                    all_args.push(arg.clone());
+                    if n == 0 {
+                        continue;
+                    }
+                }
+            }
+            // Arguments split out of a `-S` string are options too.
+            for new_arg in &mut all_args[start..] {
+                scan_option(
+                    new_arg,
+                    &short_flags_with_args,
+                    &flags_with_args,
+                    &mut expecting_arg,
+                    &mut options_ended,
+                )?;
+            }
+        }
+
+        Ok(all_args)
+    }
+
+    fn parse_arguments(
+        &mut self,
+        original_args: impl uucore::Args,
+    ) -> Result<ParsedArguments, Box<dyn UError>> {
+        let original_args: Vec<OsString> = original_args.collect();
+        let args =
+            self.process_all_string_arguments(&original_args)?;
+
+        let app = uu_app();
+        let matches = match app.try_get_matches_from(args) {
+            Ok(matches) => matches,
+            Err(e) => {
+                match e.kind() {
+                    clap::error::ErrorKind::DisplayHelp
+                    | clap::error::ErrorKind::DisplayVersion => {
+                        return Err(e.into());
+                    }
+                    _ => {
+                        // Use ErrorFormatter directly to handle error with shebang message callback
+                        let formatter = uucore::clap_localization::ErrorFormatter::new("env");
+                        formatter
+                            .print_error_and_exit_with_callback(
+                                &e,
+                                125,
+                                || {
+                                    let _ = writeln!(
+                                        stderr(),
+                                        "env: {}",
+                                        translate!(
+                                            "env-error-use-s-shebang"
+                                        )
+                                    );
+                                },
+                            );
+                    }
+                }
+            }
+        };
+        Ok(ParsedArguments {
+            original_args,
+            matches,
+        })
+    }
+
+    fn run_env(
+        &mut self,
+        original_args: impl uucore::Args,
+    ) -> UResult<()> {
+        let ParsedArguments {
+            original_args,
+            matches,
+        } = self.parse_arguments(original_args)?;
+
+        let debug_level = matches
+            .get_many::<String>(options::DEBUG)
+            .map_or(0, Iterator::count);
+        self.do_debug_printing =
+            self.do_debug_printing || debug_level != 0;
+        self.do_input_debug_printing = self
+            .do_input_debug_printing
+            .or(Some(debug_level >= 2));
+        if Some(true) == self.do_input_debug_printing {
+            debug_print_args(&original_args);
+            self.do_input_debug_printing = Some(false);
+        }
+
+        let opts = make_options(&matches)?;
+
+        #[allow(unused_mut)]
+        let mut custom_env = opts
+            .env0_from
+            .map(|env0_file| load_env0_from(&opts, env0_file))
+            .transpose()?;
+
+        if custom_env.is_none() {
+            apply_removal_of_all_env_vars(&opts);
+            apply_unset_env_vars(&opts)?;
+            apply_specified_env_vars(&opts);
+        }
+
+        // GNU env requires a command when --argv0 is given. Validate before
+        // apply_change_directory performs its side effect.
+        if opts.program.is_empty() && opts.argv0.is_some() {
+            return Err(UUsageError::new(
+                125,
+                translate!(
+                    "env-error-must-specify-command-with-argv0"
+                ),
+            ));
+        }
+
+        apply_change_directory(&opts)?;
+        if opts.program.is_empty() {
+            if let Some(ref entries) = custom_env {
+                let stdout = io::stdout().lock();
+                let mut writer = io::BufWriter::new(stdout);
+                for entry in entries {
+                    writer.write_all(entry)?;
+                    match opts.line_ending {
+                        LineEnding::Nul => {
+                            writer.write_all(b"\0")?
+                        }
+                        LineEnding::Newline => {
+                            writer.write_all(b"\n")?
+                        }
+                    }
+                }
+                writer.flush()?;
+            } else if let Some(style) =
+                quoting_style_or_tty_env(opts.quoting_style)
+            {
+                print_all_env_vars_quoted(
+                    io::stdout(),
+                    opts.line_ending,
+                    style,
+                    get_ctype_encoding(),
+                )?;
+            } else {
+                {
+                    print_all_env_vars(
+                        io::stdout(),
+                        opts.line_ending,
+                    )?;
+                }
+            }
+        } else {
+            return self.run_program(
+                &opts,
+                self.do_debug_printing,
+                custom_env.as_deref(),
+            );
+        }
+
+        Ok(())
+    }
+
+    /// Run the program specified by the options.
+    ///
+    /// Note that the env command must exec the program, not spawn it. See
+    /// <https://github.com/uutils/coreutils/issues/8361> for more information.
+    ///
+    /// Exit status:
+    /// - 125: if the env command itself fails
+    /// - 126: if the program is found but cannot be invoked
+    /// - 127: if the program cannot be found
+    fn run_program(
+        &mut self,
+        opts: &Options<'_>,
+        do_debug_printing: bool,
+        custom_env: Option<&[Vec<u8>]>,
+    ) -> Result<(), Box<dyn UError>> {
+        let prog = Cow::from(opts.program[0]);
+
+        let arg0 = match opts.argv0 {
+            None => prog.clone(),
+            Some(_) => {
+                return Err(USimpleError::new(
+                    2,
+                    translate!("env-error-argv0-not-supported"),
+                ));
+            }
+        };
+
+        let args = &opts.program[1..];
+
+        if do_debug_printing {
+            let mut error = stderr().lock();
+            let _ = writeln!(error, "executing: {}", prog.quote());
+            let arg_prefix = "   arg";
+            let _ = writeln!(
+                error,
+                "{arg_prefix}[{}]= {}",
+                0,
+                arg0.quote()
+            );
+            for (i, arg) in args.iter().enumerate() {
+                let _ = writeln!(
+                    error,
+                    "{arg_prefix}[{}]= {}",
+                    i + 1,
+                    arg.quote()
+                );
+            }
+        }
+
+        {
+            // Fallback to Command::status for non-Unix systems
+            let mut cmd = std::process::Command::new(&*prog);
+            cmd.args(args);
+            if let Some(entries) = custom_env {
+                cmd.env_clear();
+                for entry in entries {
+                    if let Some(key) = entry_key(entry) {
+                        let val = &entry[key.len() + 1..];
+                        if let (Ok(k), Ok(v)) = (
+                            std::str::from_utf8(key),
+                            std::str::from_utf8(val),
+                        ) {
+                            cmd.env(k, v);
+                        }
+                    }
+                }
+            }
+
+            match cmd.status() {
+                Ok(exit) if !exit.success() => {
+                    Err(exit.code().unwrap_or(1).into())
+                }
+                Err(e)
+                if matches!(
+                        e.kind(),
+                        io::ErrorKind::NotFound
+                            | io::ErrorKind::InvalidInput
+                    ) =>
+                    {
+                        Err(self.make_error_no_such_file_or_dir(&prog))
+                    }
+                Err(e) => {
+                    uucore::show_error!(
+                        "{}: {}",
+                        prog.quote(),
+                        strip_errno(&e)
+                    );
+                    Err(126.into())
+                }
+                Ok(_) => Ok(()),
+            }
+        }
+    }
+}
+
+fn apply_removal_of_all_env_vars(opts: &Options<'_>) {
+    // remove all env vars if told to ignore presets
+    if opts.ignore_env {
+        for (ref name, _) in env::vars_os() {
+            unsafe {
+                env::remove_var(name);
+            }
+        }
+    }
+}
+
+#[allow(clippy::elidable_lifetime_names)]
+fn make_options<'a>(
+    matches: &'a clap::ArgMatches
+) -> UResult<Options<'a>> {
+    let ignore_env = matches.get_flag("ignore-environment");
+    let line_ending =
+        LineEnding::from_zero_flag(matches.get_flag("null"));
+    let quoting_style = matches
+        .get_one::<String>(qs_parser::QUOTING_STYLE)
+        .and_then(QuotingStyle::parse);
+    let running_directory = matches
+        .get_one::<OsString>("chdir")
+        .map(OsString::as_os_str);
+    let env0_from = matches
+        .get_one::<OsString>(options::ENV0_FROM)
+        .map(OsString::as_os_str);
+    let unsets = match matches.get_many::<OsString>("unset") {
+        Some(v) => v.map(OsString::as_os_str).collect(),
+        None => Vec::new(),
+    };
+    let argv0 = matches
+        .get_one::<OsString>("argv0")
+        .map(OsString::as_os_str);
+
+    let mut opts = Options {
+        ignore_env,
+        line_ending,
+        quoting_style,
+        running_directory,
+        env0_from,
+        unsets,
+        sets: vec![],
+        program: vec![],
+        argv0,
+    };
+
+    let mut begin_prog_opts = false;
+    if let Some(mut iter) = matches.get_many::<OsString>("vars") {
+        // read NAME=VALUE arguments (and up to a single program argument)
+        while !begin_prog_opts {
+            if let Some(opt) = iter.next() {
+                if opt == "-" {
+                    opts.ignore_env = true;
+                } else {
+                    begin_prog_opts =
+                        parse_name_value_opt(&mut opts, opt)?;
+                }
+            } else {
+                break;
+            }
+        }
+
+        // read any leftover program arguments
+        for opt in iter {
+            parse_program_opt(&mut opts, opt)?;
+        }
+    }
+
+    Ok(opts)
+}
+
+fn apply_unset_env_vars(
+    opts: &Options<'_>
+) -> Result<(), Box<dyn UError>> {
+    for name in &opts.unsets {
+        validate_unset_arg(name)?;
+        unsafe {
+            env::remove_var(name);
+        }
+    }
+    Ok(())
+}
+
+fn apply_change_directory(
+    opts: &Options<'_>
+) -> Result<(), Box<dyn UError>> {
+    // GNU env tests this behavior
+    if opts.program.is_empty() && opts.running_directory.is_some() {
+        return Err(UUsageError::new(
+            125,
+            translate!("env-error-must-specify-command-with-chdir"),
+        ));
+    }
+
+    if let Some(d) = opts.running_directory {
+        match env::set_current_dir(d) {
+            Ok(()) => d,
+            Err(error) => {
+                return Err(USimpleError::new(
+                    125,
+                    translate!("env-error-cannot-change-directory", "directory" => d.quote(), "error" => error),
+                ));
+            }
+        };
+    }
+    Ok(())
+}
+
+fn apply_specified_env_vars(opts: &Options<'_>) {
+    // set specified env vars
+    for (name, val) in &opts.sets {
+        /*
+         * set_var panics if name is an empty string
+         * set_var internally calls setenv (on unix at least), while GNU env calls putenv instead.
+         *
+         * putenv returns successfully if provided with something like "=a" and modifies the environ
+         * variable to contain "=a" inside it, effectively modifying the process' current environment
+         * to contain a malformed string in it. Using GNU's implementation, the command `env =a`
+         * prints out the malformed string and even invokes the child process with that environment.
+         * This can be seen by using `env -i =a env` or `env -i =a cat /proc/self/environ`
+         *
+         * POSIX.1-2017 doesn't seem to mention what to do if the string is malformed (at least
+         * not in "Chapter 8, Environment Variables" or in the definition for environ and various
+         * exec*'s or in the description of env in the "Shell & Utilities" volume).
+         *
+         * It also doesn't specify any checks for putenv before modifying the environ variable, which
+         * is likely why glibc doesn't do so. However, the first set_var argument cannot point to
+         * an empty string or a string containing '='.
+         *
+         * There is no benefit in replicating GNU's env behavior, since it will only modify the
+         * environment in weird ways
+         */
+
+        if name.is_empty() {
+            show_warning!(
+                "{}",
+                translate!("env-warning-no-name-specified", "value" => val.quote())
+            );
+            continue;
+        }
+        unsafe {
+            env::set_var(name, val);
+        }
+    }
+}
+
+#[uucore::main]
+pub fn uumain(args: impl uucore::Args) -> UResult<()> {
+    EnvAppData::default().run_env(args)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use uucore::locale;
+
+    #[test]
+    fn test_split_string_environment_vars_test() {
+        temp_env::with_var("FOO", Some("BAR"), || {
+            assert_eq!(
+                NCvt::convert(vec![
+                    "FOO=bar",
+                    "sh",
+                    "-c",
+                    "echo xBARx =$FOO="
+                ]),
+                parse_args_from_str(&NCvt::convert(
+                    r#"FOO=bar sh -c "echo x${FOO}x =\$FOO=""#
+                ))
+                .unwrap(),
+            );
+        });
+    }
+
+    #[test]
+    fn test_split_string_misc() {
+        assert_eq!(
+            NCvt::convert(vec![
+                "A=B",
+                "FOO=AR",
+                "sh",
+                "-c",
+                "echo $A$FOO"
+            ]),
+            parse_args_from_str(&NCvt::convert(
+                r#"A=B FOO=AR  sh -c "echo \$A\$FOO""#
+            ))
+            .unwrap(),
+        );
+        assert_eq!(
+            NCvt::convert(vec![
+                "A=B",
+                "FOO=AR",
+                "sh",
+                "-c",
+                "echo $A$FOO"
+            ]),
+            parse_args_from_str(&NCvt::convert(
+                r"A=B FOO=AR  sh -c 'echo $A$FOO'"
+            ))
+                .unwrap()
+        );
+        assert_eq!(
+            NCvt::convert(vec![
+                "A=B",
+                "FOO=AR",
+                "sh",
+                "-c",
+                "echo $A$FOO"
+            ]),
+            parse_args_from_str(&NCvt::convert(
+                r"A=B FOO=AR  sh -c 'echo $A$FOO'"
+            ))
+                .unwrap()
+        );
+
+        assert_eq!(
+            NCvt::convert(vec!["-i", "A=B ' C"]),
+            parse_args_from_str(&NCvt::convert(r"-i A='B \' C'"))
+                .unwrap()
+        );
+    }
+
+    #[test]
+    fn test_error_cases() {
+        temp_env::with_var("LANG", Some("C"), || {
+            let _ = locale::setup_localization("env");
+        });
+
+        // Test EnvBackslashCNotAllowedInDoubleQuotes
+        let result = parse_args_from_str(&NCvt::convert(
+            r#"sh -c "echo \c""#,
+        ));
+        assert!(result.is_err());
+        assert_eq!(
+            result.unwrap_err().to_string(),
+            "'\\c' must not appear in double-quoted -S string at position 13"
+        );
+
+        // Test EnvInvalidBackslashAtEndOfStringInMinusS
+        let result =
+            parse_args_from_str(&NCvt::convert(r#"sh -c "echo \"#));
+        assert!(result.is_err());
+        assert_eq!(
+            result.unwrap_err().to_string(),
+            "no terminating quote in -S string at position 13 for quote '\"'"
+        );
+
+        // Test EnvInvalidSequenceBackslashXInMinusS
+        let result = parse_args_from_str(&NCvt::convert(
+            r#"sh -c "echo \x""#,
+        ));
+        assert!(result.is_err());
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("invalid sequence '\\x' in -S")
+        );
+
+        // Test EnvMissingClosingQuote
+        let result =
+            parse_args_from_str(&NCvt::convert(r#"sh -c "echo "#));
+        assert!(result.is_err());
+        assert_eq!(
+            result.unwrap_err().to_string(),
+            "no terminating quote in -S string at position 12 for quote '\"'"
+        );
+
+        // Test variable-related errors
+        let result =
+            parse_args_from_str(&NCvt::convert(r"echo ${FOO"));
+        assert!(result.is_err());
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("only ${VARNAME} expansion is supported, error at: ${FOO")
+        );
+
+        let result = parse_args_from_str(&NCvt::convert(
+            r"echo ${FOO:-value}",
+        ));
+        assert!(result.is_err());
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("only ${VARNAME} expansion is supported")
+        );
+
+        let result =
+            parse_args_from_str(&NCvt::convert(r"echo $FOO"));
+        assert!(result.is_err());
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("only ${VARNAME} expansion is supported")
+        );
+        let result =
+            parse_args_from_str(&NCvt::convert(r"echo ${1FOO}"));
+        assert!(result.is_err());
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("only ${VARNAME} expansion is supported, error at: ${1FOO}")
+        );
+
+        let result =
+            parse_args_from_str(&NCvt::convert(r"echo ${FOO?}"));
+        assert!(result.is_err());
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("only ${VARNAME} expansion is supported")
+        );
+    }
+}

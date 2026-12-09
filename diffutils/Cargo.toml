@@ -1,0 +1,60 @@
+[package]
+authors.workspace = true
+name = "diffutils"
+version.workspace = true
+edition.workspace = true
+description = "A CLI app for generating diff files"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/uutils/diffutils"
+# test_common.rs and by-util/ are modules of tests/tests.rs
+autotests = false
+
+[lib]
+name = "diffutilslib"
+path = "src/lib.rs"
+
+[[bin]]
+name = "diff"
+path = "src/bin/diff.rs"
+
+[[bin]]
+name = "cmp"
+path = "src/bin/cmp.rs"
+
+[dependencies]
+diff = "0.1.13"
+itoa = "1.0.19"
+jiff = "1.1.1"
+regex = "1.13.2"
+same-file = "1.0.6"
+unicode-width = "0.2.3"
+
+[dev-dependencies]
+ctor = "1.0"
+divan = { version = "6.1.0", package = "codspeed-divan-compat" }
+pretty_assertions = "1.4.1"
+rand = "0.10.4"
+rstest = "0.29.1"
+tempfile = "3.27.0"
+uutests = { workspace = true }
+
+[[test]]
+name = "tests"
+path = "tests/tests.rs"
+
+[[bench]]
+name = "bench_diffutils"
+path = "benches/bench-diffutils.rs"
+harness = false
+
+[features]
+# default = ["feat_bench_not_diff"]
+# Turn bench for diffutils cmp off
+feat_bench_not_cmp = []
+# Turn bench for diffutils diff off
+feat_bench_not_diff = []
+
+[build-dependencies]
+embed-resource.workspace = true
+[lints]
+workspace = true

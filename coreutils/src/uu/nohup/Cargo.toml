@@ -1,0 +1,37 @@
+[package]
+build = "../../../../uu_winres_build.rs"
+name = "uu_nohup"
+description = "nohup ~ (uutils) run COMMAND, ignoring hangup signals"
+repository = "https://github.com/uutils/coreutils/tree/main/src/uu/nohup"
+version.workspace = true
+license.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+readme.workspace = true
+
+[lib]
+path = "src/nohup.rs"
+test = false
+doctest = false
+
+[dependencies]
+clap = { workspace = true }
+fluent = { workspace = true }
+thiserror = { workspace = true }
+uucore = { workspace = true, features = ["fs"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_System_Threading"] }
+
+[[bin]]
+name = "nohup"
+path = "src/main.rs"
+required-features = ["uucore/default"]
+
+[build-dependencies]
+embed-resource.workspace = true
+[lints]
+workspace = true

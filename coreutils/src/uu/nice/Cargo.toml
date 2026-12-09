@@ -1,0 +1,36 @@
+[package]
+build = "../../../../uu_winres_build.rs"
+name = "uu_nice"
+description = "nice ~ (uutils) run PROGRAM with modified scheduling priority"
+repository = "https://github.com/uutils/coreutils/tree/main/src/uu/nice"
+version.workspace = true
+license.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+readme.workspace = true
+
+[lib]
+path = "src/nice.rs"
+test = false
+doctest = false
+
+[dependencies]
+clap = { workspace = true }
+fluent = { workspace = true }
+uucore = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_System_Threading"] }
+
+[[bin]]
+name = "nice"
+path = "src/main.rs"
+required-features = ["uucore/default"]
+
+[build-dependencies]
+embed-resource.workspace = true
+[lints]
+workspace = true

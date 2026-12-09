@@ -1,0 +1,298 @@
+[workspace]
+resolver = "3"
+members = [
+    "coreutils/src/uu/arch",
+    "coreutils/src/uu/b2sum",
+    "coreutils/src/uu/base32",
+    "coreutils/src/uu/base64",
+    "coreutils/src/uu/basename",
+    "coreutils/src/uu/basenc",
+    "coreutils/src/uu/cat",
+    "coreutils/src/uu/checksum_common",
+    "coreutils/src/uu/cksum",
+    "coreutils/src/uu/comm",
+    "coreutils/src/uu/cp",
+    "coreutils/src/uu/csplit",
+    "coreutils/src/uu/cut",
+    "coreutils/src/uu/date",
+    "coreutils/src/uu/dd",
+    "coreutils/src/uu/df",
+    "coreutils/src/uu/dir",
+    "coreutils/src/uu/dircolors",
+    "coreutils/src/uu/dirname",
+    "coreutils/src/uu/du",
+    "coreutils/src/uu/echo",
+    "coreutils/src/uu/env",
+    "coreutils/src/uu/expand",
+    "coreutils/src/uu/expr",
+    "coreutils/src/uu/factor",
+    "coreutils/src/uu/false",
+    "coreutils/src/uu/fmt",
+    "coreutils/src/uu/fold",
+    "coreutils/src/uu/head",
+    "coreutils/src/uu/hostid",
+    "coreutils/src/uu/hostname",
+    "coreutils/src/uu/join",
+    "coreutils/src/uu/kill",
+    "coreutils/src/uu/link",
+    "coreutils/src/uu/ln",
+    "coreutils/src/uu/ls",
+    "coreutils/src/uu/md5sum",
+    "coreutils/src/uu/mkdir",
+    "coreutils/src/uu/mktemp",
+    "coreutils/src/uu/more",
+    "coreutils/src/uu/mv",
+    "coreutils/src/uu/nice",
+    "coreutils/src/uu/nl",
+    "coreutils/src/uu/nohup",
+    "coreutils/src/uu/nproc",
+    "coreutils/src/uu/numfmt",
+    "coreutils/src/uu/od",
+    "coreutils/src/uu/paste",
+    "coreutils/src/uu/pathchk",
+    "coreutils/src/uu/pr",
+    "coreutils/src/uu/printenv",
+    "coreutils/src/uu/printf",
+    "coreutils/src/uu/ptx",
+    "coreutils/src/uu/pwd",
+    "coreutils/src/uu/readlink",
+    "coreutils/src/uu/realpath",
+    "coreutils/src/uu/rm",
+    "coreutils/src/uu/rmdir",
+    "coreutils/src/uu/seq",
+    "coreutils/src/uu/sha1sum",
+    "coreutils/src/uu/sha224sum",
+    "coreutils/src/uu/sha256sum",
+    "coreutils/src/uu/sha384sum",
+    "coreutils/src/uu/sha512sum",
+    "coreutils/src/uu/shred",
+    "coreutils/src/uu/shuf",
+    "coreutils/src/uu/sleep",
+    "coreutils/src/uu/sort",
+    "coreutils/src/uu/split",
+    "coreutils/src/uu/stdbuf",
+    "coreutils/src/uu/sum",
+    "coreutils/src/uu/sync",
+    "coreutils/src/uu/tac",
+    "coreutils/src/uu/tail",
+    "coreutils/src/uu/tee",
+    "coreutils/src/uu/test",
+    "coreutils/src/uu/timeout",
+    "coreutils/src/uu/touch",
+    "coreutils/src/uu/tr",
+    "coreutils/src/uu/true",
+    "coreutils/src/uu/truncate",
+    "coreutils/src/uu/tsort",
+    "coreutils/src/uu/tty",
+    "coreutils/src/uu/uname",
+    "coreutils/src/uu/unexpand",
+    "coreutils/src/uu/uniq",
+    "coreutils/src/uu/unlink",
+    "coreutils/src/uu/uptime",
+    "coreutils/src/uu/vdir",
+    "coreutils/src/uu/wc",
+    "coreutils/src/uu/whoami",
+    "coreutils/src/uu/yes",
+    "coreutils/src/uu/stdbuf/src/libstdbuf",
+    "coreutils/src/uucore",
+    "coreutils/src/uucore_procs",
+    "coreutils/tests/uutests",
+    "coreutils/tests/uutests_procs",
+    "awk",
+    "awk/lexer",
+    "awk/parser",
+    "awk/interpreter",
+    "diffutils",
+    "findutils",
+    "grep",
+    "sed",
+    "tar",
+    "tar/src/uu/tar",
+]
+exclude = [
+    "awk/tests",
+    "findutils/tests",
+    "grep/tests",
+    "sed/tests",
+    "tar/tests",
+]
+
+[workspace.package]
+authors = ["Elad Karako"]
+categories = ["command-line-utilities"]
+edition = "2024"
+rust-version = "1.100"
+homepage = "https://github.com/uutils/coreutils"
+keywords = ["coreutils", "uutils", "cross-platform", "cli", "utility"]
+license = "MIT"
+readme = "README.md"
+version = "26.12.9"
+
+[workspace.dependencies]
+ansi-width = "0.1.1"
+# The diagnostics rewrite ariadne's output by row number, so a release that
+# changes the shape of a report is a breaking change here even when it is not
+# one for ariadne. `uucore`'s `the_rendered_report_has_the_row_shape_the_rewriting_assumes`
+# is what catches it; keep the bound tight enough that only patch releases
+# arrive without one running.
+ariadne = "0.6.0"
+base64-simd = "0.8"
+bigdecimal = "0.4"
+bstr = { version = "1.14.0", default-features = false, features = ["std"] }
+bytecount = "0.6.9"
+clap = { version = "4.6", features = ["wrap_help", "cargo", "color"] }
+crossterm = { version = "0.29.0", default-features = false }
+ctor = "1.0.14"
+ctrlc = { version = "3.5.4", features = ["termination"] }
+data-encoding = "2.11"
+data-encoding-macro = "0.1.21"
+divan = { package = "codspeed-divan-compat", version = "6.1" }
+dunce = "1.0.5"
+embed-resource = "3.0.12"
+filetime = "0.2.30"
+foldhash = "0.2.0"
+glob = "0.3.4"
+half = "2.7.1"
+hashbrown = "0.17.2"
+hostname = "0.4"
+icu_calendar = { version = "2.4.0", default-features = false }
+icu_collator = { version = "2.4.1", default-features = false }
+icu_datetime = { version = "2.4.0", default-features = false }
+icu_decimal = { version = "2.4.0", default-features = false }
+icu_locale = { version = "2.4.0", default-features = false }
+icu_provider = { version = "2.4.0", default-features = false }
+indicatif = "0.18.6"
+itertools = "0.15.0"
+itoa = "1.0.19"
+jiff = "1.1"
+jiff-icu = "1.0"
+libc = "0.2.191"
+lscolors = { version = "0.21.0", default-features = false, features = [
+    "gnu_legacy",
+] }
+memchr = "2.8.4"
+memmap2 = "0.9.12"
+nom = "8.0.0"
+notify = "9.0.0"
+num-bigint = "0.4.8"
+num-integer = "0.1.47"
+num-prime = "0.7.0"
+num-traits = "0.2.19"
+fancy-regex = { version = "0.21.0", default-features = false, features = [
+    "std",
+    "unicode",
+    "leftmost_longest",
+] }
+os_display = "0.1.4"
+parse_datetime = "0.18"
+parking_lot = "0.12.5"
+platform-info = "2.2.1"
+pretty_assertions = "1.4.1"
+proc-macro2 = "1.0.107"
+rand = { version = "0.10.4", features = ["std_rng"] }
+rand_chacha = { version = "0.10.0" }
+rayon = "1.12"
+regex = "1.13.2"
+rstest = "0.29.1"
+rustc-hash = "2.1.4"
+self_cell = "1.3.0"
+syn = { version = "3.0.10", features = ["full"] }
+temp-env = "0.3.6"
+tempfile = "3.27.0"
+terminal_size = "0.4.4"
+thiserror = "2.0.21"
+quote = "1.0.47"
+unicode-width = "0.2.3"
+unit-prefix = "0.5"
+uutils_term_grid = "0.8"
+walkdir = "3.1"
+wild = "2.2.1"
+windows-sys = { version = ">=0.60, <0.102", default-features = false }
+z85 = "3.0.7"
+zerocopy = { version = "0.8.66", default-features = false }
+
+hex = "0.4.3"
+md-5 = { version = "0.11.0", default-features = false, features = ["alloc"] }
+sha1 = { version = "0.11.0", default-features = false, features = ["alloc"] }
+sha2 = { version = "0.11.3", default-features = false, features = ["alloc"] }
+sha3 = { version = "0.12.0", default-features = false, features = ["alloc"] }
+shake = "0.1.0"
+blake2b_simd = "1.0.5"
+blake3 = "1.8.9"
+sm3 = { version = "0.5.0", default-features = false, features = ["alloc"] }
+xxhash-rust = { version = "0.8.21", features = ["xxh3"] }
+crc-fast = { version = "1.10.0", default-features = false }
+digest = "0.11.3"
+openssl = { version = "0.10" }
+
+# Fluent dependencies
+fluent = "0.17.0"
+unic-langid = "0.9.6"
+fluent-syntax = "0.12.0"
+
+# Local crates. They are always consumed through `{ workspace = true }`, so
+# every member uses the path below and the shared 26.12.9 version. No member
+# names a registry version of these crates.
+uucore = { version = "26.12.9", path = "coreutils/src/uucore" }
+uucore_procs = { version = "26.12.9", path = "coreutils/src/uucore_procs" }
+uu_ls = { version = "26.12.9", path = "coreutils/src/uu/ls" }
+uu_base32 = { version = "26.12.9", path = "coreutils/src/uu/base32" }
+uu_checksum_common = { version = "26.12.9", path = "coreutils/src/uu/checksum_common" }
+uutests = { version = "26.12.9", path = "coreutils/tests/uutests" }
+uutests_procs = { version = "26.12.9", path = "coreutils/tests/uutests_procs" }
+
+# --- merged from awk ---
+either = "1.19.0"
+smallvec = { version = "1.16.6", features = ["union", "const_generics", "const_new", "write"] }
+bumpalo = { version = "3.20.4", features = ["boxed", "collections", "std", "allocator-api2"] }
+ahash = "0.8.16"
+derive_more = { version = "2.1.1", features = ["full"] }
+atoi = "3.1.1"
+lexer = { path = "awk/lexer" }
+parser = { path = "awk/parser" }
+interpreter = { path = "awk/interpreter" }
+
+# --- merged from sed/tar ---
+assert_fs = "1.1.4"
+chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
+flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs"] }
+predicates = "3.1.4"
+# The crates.io `tar` crate is a third-party archiver library used by uu_tar.
+# The local tar executable package is called `tarapp`, so the two never collide.
+tar = "0.4"
+zstd = "0.14.5"
+
+# The lint policy for every crate in the workspace. Each member opts in with
+# `[lints]\nworkspace = true`, so a single table governs the whole tree.
+[workspace.lints.rust]
+# Edition 2024 already warns about this, but stating it keeps the rule visible
+# and protects crates that are ever built with an older edition.
+unsafe_op_in_unsafe_fn = "warn"
+# Prefer the shortest path that resolves unambiguously; this catches imports
+# that became redundant after a refactor.
+unused_qualifications = "warn"
+
+[workspace.lints.clippy]
+# Deny the complete default lint group (correctness, suspicious, style,
+# complexity, and performance) so `cargo clippy` can gate CI with `-- -D warnings`.
+all = { level = "deny", priority = -1 }
+
+[profile.release]
+codegen-units = 1
+debug = false
+incremental = false
+lto = true
+opt-level = 3
+panic = "abort"
+rpath = false
+strip = true
+
+[profile.release-small]
+inherits = "release"
+opt-level = "z"
+strip = true
+
+[profile.profiling]
+inherits = "release"
+panic = "unwind"
+debug = true

@@ -1,0 +1,300 @@
+// This file is part of the uutils coreutils package.
+//
+// For the full copyright and license information, please view the LICENSE
+// file that was distributed with this source code.
+
+// spell-checker:ignore tailable stdlib (stdlib)
+
+use crate::text;
+use std::ffi::OsStr;
+use std::fs::{File, Metadata};
+use std::io::ErrorKind;
+use std::io::{self, stdout, Seek, SeekFrom, Write};
+
+use std::path::{Path, PathBuf};
+use uucore::error::UResult;
+use uucore::quoting_style::locale_aware_shell_escape;
+use uucore::translate;
+
+/// Writer that ends the process silently once the reader of stdout has gone away.
+///
+/// Unix signals this case with SIGPIPE. Windows has no signals, so the process
+/// exits with the status that a SIGPIPE death reports.
+pub struct ExitOnClosedPipe<W>(pub W);
+
+impl<W: Write> ExitOnClosedPipe<W> {
+    fn is_closed_pipe(err: &io::Error) -> bool {
+        err.kind() == ErrorKind::BrokenPipe
+    }
+
+    fn check<T>(result: io::Result<T>) -> io::Result<T> {
+        if let Err(err) = &result
+            && Self::is_closed_pipe(err)
+        {
+            std::process::exit(13);
+        }
+        result
+    }
+}
+
+impl<W: Write> Write for ExitOnClosedPipe<W> {
+    fn write(
+        &mut self,
+        buf: &[u8],
+    ) -> io::Result<usize> {
+        Self::check(self.0.write(buf))
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Self::check(self.0.flush())
+    }
+}
+
+pub type StdoutWriter = ExitOnClosedPipe<io::StdoutLock<'static>>;
+
+/// Lock stdout, wrapped so a closed reader exits the process silently.
+pub fn stdout_writer() -> StdoutWriter {
+    ExitOnClosedPipe(stdout().lock())
+}
+
+#[derive(Debug, Clone)]
+pub enum InputKind {
+    File(PathBuf),
+    Stdin,
+}
+
+impl From<&OsStr> for InputKind {
+    fn from(value: &OsStr) -> Self {
+        if value == OsStr::new(text::DASH) {
+            Self::Stdin
+        } else {
+            Self::File(PathBuf::from(value))
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Input {
+    kind: InputKind,
+    pub display_name: String,
+}
+
+impl Input {
+    pub fn from<T: AsRef<OsStr>>(string: T) -> Self {
+        let string = string.as_ref();
+
+        let kind = string.into();
+        let display_name = match kind {
+            InputKind::File(_) => {
+                string.to_string_lossy().to_string()
+            }
+            InputKind::Stdin => translate!("tail-stdin-header"),
+        };
+
+        Self { kind, display_name }
+    }
+
+    pub fn kind(&self) -> &InputKind {
+        &self.kind
+    }
+
+    pub fn is_stdin(&self) -> bool {
+        match self.kind {
+            InputKind::File(_) => false,
+            InputKind::Stdin => true,
+        }
+    }
+
+    pub fn resolve(&self) -> Option<PathBuf> {
+        match &self.kind {
+            InputKind::File(path)
+            if path != &PathBuf::from(text::DEV_STDIN) =>
+                {
+                    path.canonicalize().ok()
+                }
+            InputKind::File(_) | InputKind::Stdin => {
+                PathBuf::from(text::FD0)
+                    .canonicalize()
+                    .ok()
+            }
+        }
+    }
+
+    pub fn is_tailable(&self) -> bool {
+        match &self.kind {
+            InputKind::File(path) => path_is_tailable(path),
+            InputKind::Stdin => self
+                .resolve()
+                .is_some_and(|path| path_is_tailable(&path)),
+        }
+    }
+}
+
+impl Default for Input {
+    fn default() -> Self {
+        Self {
+            kind: InputKind::Stdin,
+            display_name: translate!("tail-stdin-header"),
+        }
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+pub struct HeaderPrinter {
+    verbose: bool,
+    first_header: bool,
+}
+
+impl HeaderPrinter {
+    pub fn new(
+        verbose: bool,
+        first_header: bool,
+    ) -> Self {
+        Self {
+            verbose,
+            first_header,
+        }
+    }
+
+    pub fn print_input(
+        &mut self,
+        input: &Input,
+    ) -> io::Result<()> {
+        self.print(input.display_name.as_str())
+    }
+
+    pub fn print(
+        &mut self,
+        string: &str,
+    ) -> io::Result<()> {
+        if self.verbose {
+            let mut stdout = stdout_writer();
+
+            writeln!(
+                stdout,
+                "{}==> {} <==",
+                if self.first_header { "" } else { "\n" },
+                // GNU quotes the name shown in the header when it needs it.
+                locale_aware_shell_escape(string),
+            )?;
+            self.first_header = false;
+        }
+
+        Ok(())
+    }
+}
+
+pub trait FileExtTail {
+    #[allow(clippy::wrong_self_convention)]
+    fn is_seekable(
+        &mut self,
+        current_offset: u64,
+    ) -> bool;
+}
+
+impl FileExtTail for File {
+    /// Test if File is seekable.
+    /// Set the current position offset to `current_offset`.
+    fn is_seekable(
+        &mut self,
+        current_offset: u64,
+    ) -> bool {
+        self.stream_position().is_ok()
+            && self.seek(SeekFrom::End(0)).is_ok()
+            && self
+            .seek(SeekFrom::Start(current_offset))
+            .is_ok()
+    }
+}
+
+pub trait MetadataExtTail {
+    fn is_tailable(&self) -> bool;
+
+    fn got_truncated(
+        &self,
+        other: &Metadata,
+    ) -> UResult<bool>;
+
+    fn file_id_eq(
+        &self,
+        other: &Metadata,
+    ) -> bool;
+}
+
+impl MetadataExtTail for Metadata {
+    fn is_tailable(&self) -> bool {
+        let ft = self.file_type();
+
+        ft.is_file()
+    }
+
+    /// Return true if the file was modified and is now shorter
+    fn got_truncated(
+        &self,
+        other: &Metadata,
+    ) -> UResult<bool> {
+        Ok(other.len() < self.len()
+            && other.modified()? != self.modified()?)
+    }
+
+    fn file_id_eq(
+        &self,
+        _: &Metadata,
+    ) -> bool {
+        {
+            // TODO: `file_index` requires unstable library feature `windows_by_handle`
+            // use std::os::windows::prelude::*;
+            // if let Some(self_id) = self.file_index() {
+            //     if let Some(other_id) = other.file_index() {
+            //     // TODO: not sure this is the equivalent of comparing inode numbers
+            //
+            //         return self_id.eq(&other_id);
+            //     }
+            // }
+            false
+        }
+    }
+}
+
+pub trait PathExtTail {
+    fn is_stdin(&self) -> bool;
+
+    fn has_active_parent(&self) -> bool;
+
+    fn is_tailable(&self) -> bool;
+}
+
+impl PathExtTail for Path {
+    fn is_stdin(&self) -> bool {
+        self.eq(Self::new(text::DASH))
+            || self.eq(Self::new(text::DEV_STDIN))
+            || self.eq(Self::new(&translate!("tail-stdin-header")))
+    }
+
+    /// Return true if `path` has an existing parent directory
+    fn has_active_parent(&self) -> bool {
+        self.parent().is_some_and(Self::is_dir)
+    }
+
+    /// Return true if `path` is a file type that can be tailed
+    fn is_tailable(&self) -> bool {
+        path_is_tailable(self)
+    }
+}
+
+pub fn path_is_tailable(path: &Path) -> bool {
+    path.is_file()
+        || path.exists()
+        && path
+        .metadata()
+        .is_ok_and(|meta| meta.is_tailable())
+}
+
+pub fn stdin_is_regular() -> bool {
+    true
+}
+
+#[inline]
+pub fn stdin_is_bad_fd() -> bool {
+    false
+}

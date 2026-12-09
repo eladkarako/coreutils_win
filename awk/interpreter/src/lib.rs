@@ -1,0 +1,270 @@
+// This file is part of the uutils awk package.
+//
+// For the full copyright and license information, please view the LICENSE
+// files that was distributed with this source code.
+
+mod builtins;
+
+pub(crate) mod ir;
+
+mod vm;
+
+use std::borrow::Cow;
+
+use ariadne::{Color, Label, ReportBuilder};
+
+pub use ir::{
+    lower::{Bytecode, CodeGen},
+    Instruction,
+};
+use minrx::RegexError;
+use parser::{AriadneSpan, Diagnostic, DiagnosticStore, Span};
+
+pub use vm::{
+    io, CodeRange, CtrlSig, ExecMode, Interpreter, Signal, Task,
+};
+
+/// Compile-time name-space errors found while lowering (not parse syntax).
+/// The source span comes from expression/statement metadata, not from the error.
+#[derive(Debug, thiserror::Error)]
+pub enum LoweringError {
+    #[error(
+        "function `{}' called with space between name and `(',\nor used as a variable or an array",
+        .0
+    )]
+    FunctionUsedAsVariable(String),
+    #[error("attempt to use non-function `{}' in function call", .0)]
+    NonFunctionCall(String),
+}
+
+impl Diagnostic for LoweringError {
+    fn message(&self) -> &'static str {
+        "Syntax error"
+    }
+
+    fn span(&self) -> Option<Span> {
+        None
+    }
+
+    fn add_labels(
+        &self,
+        span: AriadneSpan,
+        report: &mut ReportBuilder<AriadneSpan>,
+    ) {
+        report.add_label(
+            Label::new(span)
+                .with_message(self.to_string())
+                .with_color(Color::Red)
+                .with_order(1),
+        );
+    }
+
+    fn add_help(
+        &self,
+        _report: &mut ReportBuilder<AriadneSpan>,
+    ) {}
+
+    fn is_unrecoverable(&self) -> bool {
+        true
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum InterpreterError {
+    #[error("Call to an undefined function!")]
+    UnknownFunction(AriadneSpan),
+    #[error("Call with too many arguments!")]
+    ArityMismatch(AriadneSpan, u8, u8),
+    #[error("Maximum recursion/stack depth reached here!")]
+    RecursionDepth(AriadneSpan),
+    #[error("Indirect call to an undefined function!")]
+    UnknownIndFunction(AriadneSpan, String),
+    #[error("Attempted to divide `{}` by zero here!",
+        quacks_like_a_float(.1)
+    )]
+    DivByZeroAttempted(AriadneSpan, String),
+    #[error("Attempted to use an array as a scalar value!")]
+    ScalarUseOfArrary(AriadneSpan),
+    #[error("Attempted to use a scalar as an array value!")]
+    ArrayUseOfScalar(AriadneSpan),
+    #[error("Invalid FIELDWIDTHS value!")]
+    InvalidFieldwidths(AriadneSpan),
+    #[error("NF set to negative value `{1}`!")]
+    NegativeNf(AriadneSpan, i32),
+    #[error("Attempted to access negative field `{1}`!")]
+    NegativeField(AriadneSpan, i32),
+    #[error(
+        "Attempted to use negative value `{1}` in a bitwise operation!"
+    )]
+    NegativeBitwiseOperand(AriadneSpan, String),
+    #[error("{1}")]
+    Regex(AriadneSpan, RegexError),
+    /// The driver failed to perform an I/O request (e.g. a write error).
+    #[error("I/O error: {1}")]
+    Io(AriadneSpan, std::io::Error),
+}
+
+impl InterpreterError {
+    pub fn emit_diagnostic(
+        &self,
+        store: &mut DiagnosticStore,
+    ) {
+        match self {
+            Self::Regex(span, _)
+            | Self::Io(span, _)
+            | Self::ArrayUseOfScalar(span)
+            | Self::ScalarUseOfArrary(span)
+            | Self::DivByZeroAttempted(span, _)
+            | Self::UnknownIndFunction(span, _)
+            | Self::RecursionDepth(span)
+            | Self::ArityMismatch(span, _, _)
+            | Self::UnknownFunction(span)
+            | Self::InvalidFieldwidths(span)
+            | Self::NegativeNf(span, _)
+            | Self::NegativeField(span, _)
+            | Self::NegativeBitwiseOperand(span, _) => {
+                self.add_diagnostic_cached(store, span.clone());
+            }
+        }
+    }
+}
+
+impl Diagnostic for InterpreterError {
+    fn message(&self) -> &'static str {
+        "Execution error"
+    }
+
+    fn span(&self) -> Option<Span> {
+        match self {
+            &Self::Regex(AriadneSpan(_, span), _)
+            | &Self::Io(AriadneSpan(_, span), _)
+            | &Self::ArrayUseOfScalar(AriadneSpan(_, span))
+            | &Self::ScalarUseOfArrary(AriadneSpan(_, span))
+            | &Self::DivByZeroAttempted(AriadneSpan(_, span), _)
+            | &Self::UnknownIndFunction(AriadneSpan(_, span), _)
+            | &Self::RecursionDepth(AriadneSpan(_, span))
+            | &Self::ArityMismatch(AriadneSpan(_, span), _, _)
+            | &Self::UnknownFunction(AriadneSpan(_, span))
+            | &Self::InvalidFieldwidths(AriadneSpan(_, span))
+            | &Self::NegativeNf(AriadneSpan(_, span), _)
+            | &Self::NegativeField(AriadneSpan(_, span), _)
+            | &Self::NegativeBitwiseOperand(
+                AriadneSpan(_, span),
+                _,
+            ) => Some(span),
+        }
+    }
+
+    fn add_labels(
+        &self,
+        span: AriadneSpan,
+        report: &mut ReportBuilder<AriadneSpan>,
+    ) {
+        report.add_label(
+            Label::new(span)
+                .with_message(self.to_string())
+                .with_color(Color::Red)
+                .with_order(1),
+        );
+    }
+
+    fn add_help(
+        &self,
+        report: &mut ReportBuilder<AriadneSpan>,
+    ) {
+        let note = match self {
+            Self::UnknownFunction(_) => {
+                "This code called an undefined function. Although functions are statically \
+                defined,\nthis error is emitted at runtime and may only occur on rarely executed \
+                code paths."
+            }
+            &Self::ArityMismatch(_, expected, given) => &format!(
+                "This function accepts up to {expected} arguments, but {given} were provided."
+            ),
+            Self::RecursionDepth(_) => {
+                "The maximum stack depth is 4096. If you find this too limiting, please open an \
+                issue so we can help!\nCurrently, GNU AWK does not provide an user-configurable \
+                limit, but we are considering supporting this."
+            }
+            Self::UnknownIndFunction(_, name) => &format!(
+                "This code tried to call the unknown function `{name}` indirectly. Likely, this \
+                means one of\ntwo things: either the function was undefined, or you probably \
+                forgot to include its\nnamespace if it was not defied in the \"awk\" default one. \
+                It is a foot-gun that indirect\ncalls ignore the current namespace, always using \
+                the default one if not present."
+            ),
+            Self::DivByZeroAttempted(_, _) => {
+                "Division and modular arithmetic by zero is always fatal in AWK. To avoid this, \
+                you can use an\nif statement or a ternary expression. You may optionally introduce \
+                IEEE 754 not-a-number values:\n                          \
+                `a / b` --> `(+b != 0) ? (a / b) : +\"+nan\"`.\nNote the importance of the `+` \
+                operator, which forces values into numbers. Otherwise, some\nvalues of `b`, like \
+                an empty string, would still trigger this error. It also parses the \"+nan\"."
+            }
+            Self::InvalidFieldwidths(_) => {
+                "FIELDWIDTHS must be a blank-separated list of positive widths, optional \
+                `skip:width` pairs, and at most one trailing `*` / `skip:*`.\nZero, negative, \
+                non-integer, or misplaced `*` values are rejected (matching gawk)."
+            }
+            Self::NegativeNf(_, _) => {
+                "NF is the number of fields in the current record, so it cannot be negative. \
+                Assigning a smaller\nnon-negative value truncates the record, and assigning 0 \
+                empties it (matching gawk)."
+            }
+            Self::NegativeField(_, _) => {
+                "Record fields are numbered with positive integers starting at one, with `$0` \
+                being the whole record.\nThe built-in variable `NF` holds the number of fields, \
+                so the range of existing fields is `$1` to `$NF`.\nIf subtracting from a field \
+                index, compare against `NF` first to avoid negative field reads;\ne.g., by \
+                checking `NF > 2` before reading `$(NF - 2)`."
+            }
+            Self::NegativeBitwiseOperand(_, _) => {
+                "`and`, `or`, `xor`, `compl`, `lshift` and `rshift` operate on non-negative \
+                integers, so a negative operand or shift count is always fatal.\nUse a \
+                non-negative value, e.g. `and(x, 255)` instead of `and(-1, 255)`."
+            }
+            _ => return,
+        };
+        report.set_help(note);
+    }
+
+    fn is_unrecoverable(&self) -> bool {
+        true
+    }
+}
+
+fn quacks_like_a_float(val: &str) -> Cow<'_, str> {
+    if val.parse::<f64>().is_ok() {
+        val.into()
+    } else {
+        format!("{val:?}").into()
+    }
+}
+
+/// optimized routine for matching a string to a `[char; 1]`.
+fn exactly_one_char(slice: &[u8]) -> Option<char> {
+    match slice {
+        [0x00..=0x7F]
+        | [0xC0..=0xDF, _]
+        | [0xE0..=0xEF, _, _]
+        | [0xF0..=0xF7, _, _, _] => str::from_utf8(slice)
+            .ok()?
+            .chars()
+            .next(),
+        _ => None,
+    }
+}
+
+/// optimized routine for the first character of a string.
+fn first_char(slice: &[u8]) -> Option<char> {
+    match slice {
+        [0x00..=0x7F, ..]
+        | [0xC0..=0xDF, _, ..]
+        | [0xE0..=0xEF, _, _, ..]
+        | [0xF0..=0xF7, _, _, _, ..] => str::from_utf8(slice)
+            .ok()?
+            .chars()
+            .next(),
+        _ => None,
+    }
+}

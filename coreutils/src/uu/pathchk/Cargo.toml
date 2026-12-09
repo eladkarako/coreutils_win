@@ -1,0 +1,32 @@
+[package]
+build = "../../../../uu_winres_build.rs"
+name = "uu_pathchk"
+description = "pathchk ~ (uutils) diagnose invalid or non-portable PATHNAME"
+repository = "https://github.com/uutils/coreutils/tree/main/src/uu/pathchk"
+version.workspace = true
+license.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+readme.workspace = true
+
+[lib]
+path = "src/pathchk.rs"
+test = false
+doctest = false
+
+[dependencies]
+clap = { workspace = true }
+fluent = { workspace = true }
+uucore = { workspace = true }
+
+[[bin]]
+name = "pathchk"
+path = "src/main.rs"
+
+[build-dependencies]
+embed-resource.workspace = true
+[lints]
+workspace = true

@@ -1,0 +1,57 @@
+[package]
+build = "../../../../uu_winres_build.rs"
+name = "uu_mv"
+description = "mv ~ (uutils) move (rename) SOURCE to DESTINATION"
+repository = "https://github.com/uutils/coreutils/tree/main/src/uu/mv"
+version.workspace = true
+license.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+readme.workspace = true
+
+[lib]
+path = "src/mv.rs"
+doctest = false
+
+[dependencies]
+clap = { workspace = true }
+fluent = { workspace = true }
+indicatif = { workspace = true }
+rustc-hash = { workspace = true }
+thiserror = { workspace = true }
+uucore = { workspace = true, features = [
+    "backup-control",
+    "buf-copy",
+    "fs",
+    "update-control",
+] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+] }
+
+[[bin]]
+name = "mv"
+path = "src/main.rs"
+
+[dev-dependencies]
+divan = { workspace = true }
+tempfile = { workspace = true }
+uucore = { workspace = true, features = ["benchmark"] }
+
+[features]
+
+[[bench]]
+name = "mv_bench"
+harness = false
+
+[build-dependencies]
+embed-resource.workspace = true
+[lints]
+workspace = true

@@ -1,0 +1,82 @@
+[package]
+authors.workspace = true
+name = "findutils"
+version.workspace = true
+repository = "https://github.com/uutils/findutils"
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT"
+readme = "README.md"
+description = "Rust implementation of GNU findutils"
+
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/{ version }/{ name }-{ target }{ archive-suffix }"
+bin-dir = "{ name }-{ target }/{ bin }{ binary-ext }"
+pkg-fmt = "txz"
+
+[package.metadata.binstall.overrides.x86_64-pc-windows-msvc]
+pkg-fmt = "zip"
+
+[dependencies]
+jiff = "1.1"
+clap = { version = "4.6", features = ["env"] }
+faccess = "0.2.4"
+onig = { version = "6.5", default-features = false }
+parse_datetime = "0.18.0"
+regex = "1.13"
+uucore = { workspace = true, features = ["diagnostics", "fs", "fsext", "quoting-style"] }
+walkdir = "3.1"
+itertools = "0.15.0"
+thiserror = "2.0.21"
+
+[dev-dependencies]
+criterion = { version = "6.1.0", package = "codspeed-criterion-compat" }
+assert_cmd = "2"
+ctor = "1.0"
+# TODO(MSRV>=1.99): the dependency should no longer be necessary as its functionality is
+# available in the std
+filetime = "0.2.30"
+rstest = "0.29.1"
+tempfile = "3"
+uutests = { workspace = true }
+
+[[bench]]
+name = "find_bench"
+harness = false
+
+[[bench]]
+name = "xargs_bench"
+harness = false
+
+[[bench]]
+name = "updatedb_bench"
+harness = false
+
+[[bench]]
+name = "locate_bench"
+harness = false
+
+[[bin]]
+name = "find"
+path = "src/find/main.rs"
+
+[[bin]]
+name = "locate"
+path = "src/locate/main.rs"
+
+[[bin]]
+name = "updatedb"
+path = "src/updatedb/main.rs"
+
+[[bin]]
+name = "xargs"
+path = "src/xargs/main.rs"
+
+[[bin]]
+name = "testing-commandline"
+path = "src/testing/commandline/main.rs"
+
+[build-dependencies]
+embed-resource.workspace = true
+[lints]
+workspace = true

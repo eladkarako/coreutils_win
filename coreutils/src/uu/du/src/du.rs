@@ -1,0 +1,1638 @@
+// This file is part of the uutils coreutils package.
+//
+// For the full copyright and license information, please view the LICENSE
+// file that was distributed with this source code.
+
+// spell-checker:ignore fstatat openat dirfd
+
+use clap::{
+    builder::PossibleValue, Arg, ArgAction, ArgMatches, Command,
+};
+use glob::{Pattern, PatternError};
+use rustc_hash::FxHashSet;
+use std::env;
+use std::ffi::{OsStr, OsString};
+use std::fs::{self, DirEntry, File, Metadata};
+use std::io::{self, stdout, BufRead, BufReader, Write};
+
+use std::os::windows::fs::OpenOptionsExt;
+use std::os::windows::io::AsRawHandle;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+use std::thread;
+use std::time::SystemTime;
+use uucore::diagnostics::OptionValue;
+use uucore::display::{print_verbatim, Quotable};
+use uucore::error::{
+    set_exit_code, FromIo, UError, UResult, USimpleError,
+};
+use uucore::fs::SYMLINK_FOLLOW_LIMIT;
+use uucore::fsext::{metadata_get_time, MetadataTimeField};
+use uucore::i18n::decimal::locale_grouping_separator;
+use uucore::i18n::{get_numeric_locale, UEncoding};
+use uucore::line_ending::LineEnding;
+
+use uucore::translate;
+
+use uucore::parser::parse_block_size;
+use uucore::parser::parse_glob;
+use uucore::parser::parse_size::{parse_size_u64, ParseSizeError};
+use uucore::parser::shortcut_value_parser::ShortcutValueParser;
+use uucore::time::{
+    format, format_system_time, FormatSystemTimeFallback,
+};
+use uucore::{format_usage, show, show_error, show_warning};
+use windows_sys::Win32::Foundation::HANDLE;
+use windows_sys::Win32::Storage::FileSystem::{
+    FileIdInfo, FileStandardInfo, GetFileInformationByHandleEx,
+    FILE_FLAG_BACKUP_SEMANTICS, FILE_ID_128, FILE_ID_INFO,
+    FILE_STANDARD_INFO,
+};
+
+mod options {
+    pub const HELP: &str = "help";
+
+    pub const NULL: &str = "0";
+
+    pub const ALL: &str = "all";
+
+    pub const APPARENT_SIZE: &str = "apparent-size";
+
+    pub const BLOCK_SIZE: &str = "block-size";
+
+    pub const BYTES: &str = "b";
+
+    pub const TOTAL: &str = "c";
+
+    pub const MAX_DEPTH: &str = "d";
+
+    pub const HUMAN_READABLE: &str = "h";
+
+    pub const BLOCK_SIZE_1K: &str = "k";
+
+    pub const COUNT_LINKS: &str = "l";
+
+    pub const BLOCK_SIZE_1M: &str = "m";
+
+    pub const SEPARATE_DIRS: &str = "S";
+
+    pub const SUMMARIZE: &str = "s";
+
+    pub const THRESHOLD: &str = "threshold";
+
+    pub const SI: &str = "si";
+
+    pub const TIME: &str = "time";
+
+    pub const TIME_STYLE: &str = "time-style";
+
+    pub const ONE_FILE_SYSTEM: &str = "one-file-system";
+
+    pub const DEREFERENCE: &str = "dereference";
+
+    pub const DEREFERENCE_ARGS: &str = "dereference-args";
+
+    pub const NO_DEREFERENCE: &str = "no-dereference";
+
+    pub const INODES: &str = "inodes";
+
+    pub const EXCLUDE: &str = "exclude";
+
+    pub const EXCLUDE_FROM: &str = "exclude-from";
+
+    pub const FILES0_FROM: &str = "files0-from";
+
+    pub const VERBOSE: &str = "verbose";
+
+    pub const FILE: &str = "FILE";
+}
+
+struct TraversalOptions {
+    all: bool,
+    separate_dirs: bool,
+    one_file_system: bool,
+    dereference: Deref,
+    count_links: bool,
+    verbose: bool,
+    excludes: Vec<Pattern>,
+    time: Option<MetadataTimeField>,
+}
+
+struct StatPrinter {
+    total: bool,
+    inodes: bool,
+    max_depth: Option<usize>,
+    threshold: Option<Threshold>,
+    apparent_size: bool,
+    size_format: SizeFormat,
+    time: Option<MetadataTimeField>,
+    time_format: String,
+    line_ending: LineEnding,
+    summarize: bool,
+    separate_dirs: bool,
+    total_text: String,
+}
+
+#[derive(PartialEq, Clone)]
+enum Deref {
+    All,
+    Args(Vec<PathBuf>),
+    None,
+}
+
+impl Deref {
+    /// Whether `path` is followed when it is a symbolic link.
+    fn follows(
+        &self,
+        path: &Path,
+    ) -> bool {
+        match self {
+            Self::All => true,
+            Self::Args(paths) => paths.contains(&path.to_path_buf()),
+            Self::None => false,
+        }
+    }
+}
+
+#[derive(Clone)]
+enum SizeFormat {
+    HumanDecimal,
+    HumanBinary,
+    BlockSize(u64, Option<String>),
+}
+
+#[derive(PartialEq, Eq, Hash, Clone, Copy)]
+struct FileInfo {
+    file_id: u128,
+    dev_id: u64,
+}
+
+struct Stat {
+    path: PathBuf,
+    size: u64,
+    blocks: u64,
+    inodes: u64,
+    inode: Option<FileInfo>,
+    metadata: Metadata,
+    latest_time: Option<SystemTime>,
+}
+
+impl Stat {
+    fn new(
+        path: &Path,
+        dir_entry: Option<&DirEntry>,
+        options: &TraversalOptions,
+    ) -> io::Result<Self> {
+        let metadata = if options.dereference.follows(path) {
+            // Get metadata, following symbolic links if necessary
+            fs::metadata(path)
+        } else if let Some(dir_entry) = dir_entry {
+            // Get metadata directly from the DirEntry, which is faster on Windows
+            dir_entry.metadata()
+        } else {
+            // Get metadata from the filesystem without following symbolic links
+            fs::symlink_metadata(path)
+        }?;
+
+        let file_info = get_file_info(path, &metadata);
+        let blocks = get_blocks(path, &metadata);
+        let latest_time = options
+            .time
+            .and_then(|time| metadata_get_time(&metadata, time));
+
+        Ok(Self {
+            path: path.to_path_buf(),
+            size: if metadata.is_dir() { 0 } else { metadata.len() },
+            blocks,
+            inodes: 1,
+            inode: file_info,
+            metadata,
+            latest_time,
+        })
+    }
+}
+
+// `File::open()` alone cannot open directories on Windows (`CreateFile`
+// fails with access denied unless `FILE_FLAG_BACKUP_SEMANTICS` is set), so
+// use that flag explicitly to be able to query directories as well as files.
+fn open_for_query(path: &Path) -> io::Result<File> {
+    fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+        .open(path)
+}
+
+fn get_blocks(
+    path: &Path,
+    _metadata: &Metadata,
+) -> u64 {
+    let mut size_on_disk = 0;
+
+    // bind file so it stays in scope until end of function
+    // if it goes out of scope the handle below becomes invalid
+    let Ok(file) = open_for_query(path) else {
+        return size_on_disk;
+    };
+
+    unsafe {
+        let mut file_info: FILE_STANDARD_INFO = core::mem::zeroed();
+        let file_info_ptr: *mut FILE_STANDARD_INFO =
+            &raw mut file_info;
+
+        let success = GetFileInformationByHandleEx(
+            file.as_raw_handle() as HANDLE,
+            FileStandardInfo,
+            file_info_ptr.cast(),
+            size_of::<FILE_STANDARD_INFO>() as u32,
+        );
+
+        if success != 0 {
+            size_on_disk = file_info.AllocationSize as u64;
+        }
+    }
+
+    size_on_disk / 1024 * 2
+}
+
+fn get_file_info(
+    path: &Path,
+    _metadata: &Metadata,
+) -> Option<FileInfo> {
+    let mut result = None;
+
+    let Ok(file) = open_for_query(path) else {
+        return result;
+    };
+
+    unsafe {
+        let mut file_info: FILE_ID_INFO = core::mem::zeroed();
+        let file_info_ptr: *mut FILE_ID_INFO = &raw mut file_info;
+
+        let success = GetFileInformationByHandleEx(
+            file.as_raw_handle() as HANDLE,
+            FileIdInfo,
+            file_info_ptr.cast(),
+            size_of::<FILE_ID_INFO>() as u32,
+        );
+
+        if success != 0 {
+            result = Some(FileInfo {
+                file_id: std::mem::transmute::<FILE_ID_128, u128>(
+                    file_info.FileId,
+                ),
+                dev_id: file_info.VolumeSerialNumber,
+            });
+        }
+    }
+
+    result
+}
+
+fn read_block_size(
+    s: Option<&str>,
+    diag_args: Option<&[OsString]>,
+) -> UResult<(u64, Option<String>)> {
+    let vars = ["DU_BLOCK_SIZE", "BLOCK_SIZE", "BLOCKSIZE"];
+    if let Some(s) = s {
+        let parsed = s.strip_prefix('\'').unwrap_or(s);
+        parse_size_u64(parsed)
+            .and_then(|bytes| {
+                // A block size of zero is rejected here rather than by the
+                // caller, so that it goes through the caret path like every
+                // other bad SIZE.
+                if bytes == 0 {
+                    Err(ParseSizeError::ParseFailure(s.to_string()))
+                } else {
+                    Ok((bytes, suffix_from_parsed_block_size(s)))
+                }
+            })
+            .map_err(|e| {
+                let message =
+                    format_error_message(&e, s, options::BLOCK_SIZE);
+                e.size_value_error(
+                    diag_args,
+                    &OptionValue::new(s, 'B', options::BLOCK_SIZE),
+                    0,
+                    &message,
+                    USimpleError::new(1, message.clone()),
+                )
+            })
+    } else {
+        for var in vars {
+            if let Ok(value) = env::var(var) {
+                let parsed = value
+                    .strip_prefix('\'')
+                    .unwrap_or(&value);
+                return match parse_size_u64(parsed) {
+                    Ok(bytes) if bytes != 0 => Ok((
+                        bytes,
+                        suffix_from_parsed_block_size(&value),
+                    )),
+                    _ => Ok((
+                        parse_block_size::default_block_size(),
+                        None,
+                    )),
+                };
+            }
+        }
+        Ok((parse_block_size::default_block_size(), None))
+    }
+}
+
+fn suffix_from_parsed_block_size(s: &str) -> Option<String> {
+    let grouping = s.starts_with('\'');
+    let s = s.strip_prefix('\'').unwrap_or(s);
+    let mut chars = s.chars();
+    let unit = chars.next()?.to_ascii_uppercase();
+    if !unit.is_ascii_alphabetic() || unit == 'B' {
+        return grouping.then(|| "'".to_string());
+    }
+
+    let suffix = match chars.as_str() {
+        "" | "D" => unit.to_string(),
+        "B" if unit == 'K' => "kB".to_string(),
+        suffix => format!("{unit}{suffix}"),
+    };
+    Some(if grouping {
+        format!("'{suffix}")
+    } else {
+        suffix
+    })
+}
+
+// this takes `my_stat` to avoid having to stat files multiple times.
+// Only used on non-Linux platforms
+// Regular traversal using std::fs
+// Used on non-Linux platforms and as fallback for symlinks on Linux
+#[allow(clippy::cognitive_complexity)]
+fn du_regular(
+    mut my_stat: Stat,
+    options: &TraversalOptions,
+    depth: usize,
+    seen_inodes: &mut FxHashSet<FileInfo>,
+    print_tx: &mpsc::Sender<UResult<StatPrintInfo>>,
+    ancestors: Option<&mut FxHashSet<FileInfo>>,
+    symlink_depth: Option<usize>,
+) -> Result<Stat, Box<mpsc::SendError<UResult<StatPrintInfo>>>> {
+    let mut default_ancestors = FxHashSet::default();
+    let ancestors = ancestors.unwrap_or(&mut default_ancestors);
+    let symlink_depth = symlink_depth.unwrap_or(0);
+
+    // Add current directory to ancestors if it's a directory
+    let my_inode = if my_stat.metadata.is_dir() {
+        my_stat.inode
+    } else {
+        None
+    };
+
+    if let Some(inode) = my_inode {
+        ancestors.insert(inode);
+    }
+    if my_stat.metadata.is_dir() {
+        let read = match fs::read_dir(&my_stat.path) {
+            Ok(read) => read,
+            Err(e) => {
+                print_tx.send(Err(e.map_err_context(
+                    || translate!("du-error-cannot-read-directory", "path" => my_stat.path.quote()),
+                )))?;
+                return Ok(my_stat);
+            }
+        };
+
+        'file_loop: for f in read {
+            match f {
+                Ok(entry) => {
+                    let entry_path = entry.path();
+
+                    // Check if this is a symlink when using -L
+                    let mut current_symlink_depth = symlink_depth;
+                    let is_symlink = match entry.file_type() {
+                        Ok(ft) => ft.is_symlink(),
+                        Err(_) => false,
+                    };
+
+                    if is_symlink
+                        && options.dereference == Deref::All
+                    {
+                        // Increment symlink depth
+                        current_symlink_depth += 1;
+
+                        // Check symlink depth limit
+                        if current_symlink_depth
+                            > SYMLINK_FOLLOW_LIMIT
+                        {
+                            print_tx.send(Err(io::Error::new(
+                                io::ErrorKind::InvalidData,
+                                "Too many levels of symbolic links",
+                            ).map_err_context(
+                                || translate!("du-error-cannot-access", "path" => entry_path.quote()),
+                            )))?;
+                            continue 'file_loop;
+                        }
+                    }
+
+                    match Stat::new(
+                        &entry_path,
+                        Some(&entry),
+                        options,
+                    ) {
+                        Ok(this_stat) => {
+                            // Check if symlink with -L points to an ancestor (cycle detection)
+                            if is_symlink
+                                && options.dereference == Deref::All
+                                && this_stat.metadata.is_dir()
+                                && let Some(inode) = this_stat.inode
+                                && ancestors.contains(&inode)
+                            {
+                                // This symlink points to an ancestor directory - skip to avoid cycle
+                                continue 'file_loop;
+                            }
+
+                            // We have an exclude list
+                            for pattern in &options.excludes {
+                                // Look at all patterns with both short and long paths
+                                // if we have 'du foo' but search to exclude 'foo/bar'
+                                // we need the full path
+                                if pattern.matches(
+                                    &this_stat
+                                        .path
+                                        .to_string_lossy(),
+                                ) || pattern.matches(
+                                    &entry
+                                        .file_name()
+                                        .into_string()
+                                        .unwrap(),
+                                ) {
+                                    // if the directory is ignored, leave early
+                                    if options.verbose {
+                                        println!(
+                                            "{}",
+                                            translate!("du-verbose-ignored", "path" => this_stat.path.quote())
+                                        );
+                                    }
+                                    // Go to the next file
+                                    continue 'file_loop;
+                                }
+                            }
+
+                            if options.one_file_system
+                                && this_stat.metadata.is_dir()
+                                && let (
+                                Some(this_inode),
+                                Some(my_inode),
+                            ) =
+                                (this_stat.inode, my_stat.inode)
+                                && this_inode.dev_id
+                                != my_inode.dev_id
+                            {
+                                continue;
+                            }
+
+                            if let Some(inode) = this_stat.inode
+                                && !seen_inodes.insert(inode)
+                                && !options.count_links
+                            {
+                                continue;
+                            }
+
+                            if this_stat.metadata.is_dir() {
+                                let this_stat = du_regular(
+                                    this_stat,
+                                    options,
+                                    depth + 1,
+                                    seen_inodes,
+                                    print_tx,
+                                    Some(ancestors),
+                                    Some(current_symlink_depth),
+                                )?;
+
+                                if !options.separate_dirs {
+                                    my_stat.size += this_stat.size;
+                                    my_stat.blocks +=
+                                        this_stat.blocks;
+                                    my_stat.inodes +=
+                                        this_stat.inodes;
+                                    my_stat.latest_time = match (
+                                        my_stat.latest_time,
+                                        this_stat.latest_time,
+                                    ) {
+                                        (Some(a), Some(b)) => {
+                                            Some(a.max(b))
+                                        }
+                                        (a, None) => a,
+                                        (None, b) => b,
+                                    };
+                                }
+                                print_tx.send(Ok(
+                                    StatPrintInfo {
+                                        stat: this_stat,
+                                        depth: depth + 1,
+                                        is_dir: true,
+                                    },
+                                ))?;
+                            } else {
+                                my_stat.size += this_stat.size;
+                                my_stat.blocks += this_stat.blocks;
+                                my_stat.inodes += 1;
+                                my_stat.latest_time = match (
+                                    my_stat.latest_time,
+                                    this_stat.latest_time,
+                                ) {
+                                    (Some(a), Some(b)) => {
+                                        Some(a.max(b))
+                                    }
+                                    (a, None) => a,
+                                    (None, b) => b,
+                                };
+                                if options.all {
+                                    print_tx.send(Ok(
+                                        StatPrintInfo {
+                                            stat: this_stat,
+                                            depth: depth + 1,
+                                            is_dir: false,
+                                        },
+                                    ))?;
+                                }
+                            }
+                        }
+                        Err(e) => {
+                            print_tx.send(Err(e.map_err_context(
+                                || translate!("du-error-cannot-access", "path" => entry_path.quote()),
+                            )))?;
+                        }
+                    }
+                }
+                Err(error) => print_tx.send(Err(error.into()))?,
+            }
+        }
+    }
+
+    // Remove current directory from ancestors before returning
+    if let Some(inode) = my_inode {
+        ancestors.remove(&inode);
+    }
+
+    Ok(my_stat)
+}
+
+#[derive(Debug, thiserror::Error)]
+enum DuError {
+    #[error("{}", translate!("du-error-invalid-max-depth", "depth" => _0.quote())
+    )]
+    InvalidMaxDepthArg(String),
+
+    #[error("{}", translate!("du-error-summarize-depth-conflict", "depth" => _0.maybe_quote())
+    )]
+    SummarizeDepthConflict(String),
+
+    #[error("{}", translate!("du-error-invalid-time-style", "style" => _0.quote(), "help" => uucore::execution_phrase())
+    )]
+    InvalidTimeStyleArg(String),
+
+    #[error("{}", translate!("du-error-invalid-glob", "error" => _0))]
+    InvalidGlob(PatternError),
+}
+
+impl UError for DuError {
+    fn usage(&self) -> bool {
+        // GNU points at --help for a bad --max-depth argument.
+        matches!(self, Self::InvalidMaxDepthArg(_))
+    }
+}
+
+/// Read a file and return each line in a vector of String
+fn file_as_vec(filename: impl AsRef<Path>) -> UResult<Vec<String>> {
+    let buf: Box<dyn BufRead> =
+        if filename.as_ref() == Path::new("-") {
+            Box::new(io::stdin().lock())
+        } else {
+            Box::new(BufReader::new(File::open(filename)?))
+        };
+    let lines = buf
+        .lines()
+        .collect::<Result<Vec<String>, _>>()?;
+    Ok(lines)
+}
+
+/// Given the `--exclude-from` and/or `--exclude` arguments, returns the globset lists
+/// to ignore the files
+fn build_exclude_patterns(
+    matches: &ArgMatches
+) -> UResult<Vec<Pattern>> {
+    let exclude_from_iterator = matches
+        .get_many::<String>(options::EXCLUDE_FROM)
+        .unwrap_or_default()
+        .map(file_as_vec)
+        .collect::<UResult<Vec<Vec<String>>>>()?
+        .into_iter()
+        .flatten();
+
+    let excludes_iterator = matches
+        .get_many::<String>(options::EXCLUDE)
+        .unwrap_or_default()
+        .cloned();
+
+    let mut exclude_patterns = Vec::new();
+    for f in excludes_iterator.chain(exclude_from_iterator) {
+        if matches.get_flag(options::VERBOSE) {
+            println!(
+                "{}",
+                translate!("du-verbose-adding-to-exclude-list", "pattern" => f)
+            );
+        }
+        let glob = parse_glob::from_str(&f)
+            .map_err(DuError::InvalidGlob)?;
+        exclude_patterns.push(glob);
+    }
+    Ok(exclude_patterns)
+}
+
+struct StatPrintInfo {
+    stat: Stat,
+    depth: usize,
+    /// Real directory bit; safe traversal leaves a placeholder metadata on children.
+    is_dir: bool,
+}
+
+/// Add the locale grouping requested by a leading apostrophe in SIZE.
+fn format_block_count(
+    blocks: u64,
+    grouping: bool,
+) -> Vec<u8> {
+    if !grouping {
+        return blocks.to_string().into_bytes();
+    }
+
+    let digits = blocks.to_string();
+    let separator = locale_grouping_separator();
+    if separator.is_empty() || digits.len() < 4 {
+        return digits.into_bytes();
+    }
+
+    let separator = if get_numeric_locale().1 == UEncoding::Ascii
+        && separator == "\u{202f}"
+    {
+        &b"\xa0"[..]
+    } else {
+        separator.as_bytes()
+    };
+    let first_group = match digits.len() % 3 {
+        0 => 3,
+        n => n,
+    };
+    let mut grouped =
+        Vec::with_capacity(digits.len() + separator.len());
+    grouped.extend_from_slice(&digits.as_bytes()[..first_group]);
+    for chunk in digits.as_bytes()[first_group..].chunks(3) {
+        grouped.extend_from_slice(separator);
+        grouped.extend_from_slice(chunk);
+    }
+    grouped
+}
+
+impl StatPrinter {
+    fn choose_size(
+        &self,
+        stat: &Stat,
+    ) -> u64 {
+        if self.inodes {
+            stat.inodes
+        } else if self.apparent_size {
+            stat.size
+        } else {
+            // The st_blocks field indicates the number of blocks allocated to the file, 512-byte units.
+            // See: http://linux.die.net/man/2/stat
+            stat.blocks * 512
+        }
+    }
+
+    fn print_stats(
+        &self,
+        rx: &mpsc::Receiver<UResult<StatPrintInfo>>,
+    ) -> UResult<()> {
+        let mut grand_total = 0;
+        // Depth 0 already includes children, except with --separate-dirs.
+        let count_separate_dirs = self.total && self.separate_dirs;
+        // Total time starts at 1970-01-01 and moves forward only.
+        let track_total_time = self.total && self.time.is_some();
+        let mut grand_time = SystemTime::UNIX_EPOCH;
+        while let Ok(received) = rx.recv() {
+            match received {
+                Ok(stat_info) => {
+                    let size = self.choose_size(&stat_info.stat);
+
+                    if stat_info.depth == 0
+                        || (count_separate_dirs && stat_info.is_dir)
+                    {
+                        grand_total += size;
+                    }
+                    if track_total_time
+                        && let Some(time) =
+                        stat_info.stat.latest_time
+                    {
+                        grand_time = grand_time.max(time);
+                    }
+
+                    if !self.threshold.is_some_and(|threshold| {
+                        threshold.should_exclude(size)
+                    }) && self.max_depth.is_none_or(|max_depth| {
+                        stat_info.depth <= max_depth
+                    }) && (!self.summarize
+                        || stat_info.depth == 0)
+                    {
+                        self.print_stat(&stat_info.stat, size)?;
+                    }
+                }
+                Err(e) => show!(e),
+            }
+        }
+
+        if self.total {
+            let time = track_total_time.then_some(grand_time);
+            self.write_size_and_time(grand_total, time)?;
+            write!(
+                stdout(),
+                "{}{}",
+                self.total_text,
+                self.line_ending
+            )?;
+        }
+
+        Ok(())
+    }
+
+    fn convert_size(
+        &self,
+        size: u64,
+    ) -> Vec<u8> {
+        match &self.size_format {
+            SizeFormat::HumanDecimal => {
+                uucore::format::human::human_readable(
+                    size,
+                    uucore::format::human::SizeFormat::Decimal,
+                )
+                    .into_bytes()
+            }
+            SizeFormat::HumanBinary => {
+                uucore::format::human::human_readable(
+                    size,
+                    uucore::format::human::SizeFormat::Binary,
+                )
+                    .into_bytes()
+            }
+            SizeFormat::BlockSize(block_size, suffix) => {
+                if self.inodes {
+                    // we ignore block size (-B) with --inodes
+                    format_block_count(
+                        size,
+                        suffix
+                            .as_deref()
+                            .is_some_and(|s| s.starts_with('\'')),
+                    )
+                } else {
+                    let blocks = size.div_ceil(*block_size);
+                    let mut blocks = format_block_count(
+                        blocks,
+                        suffix
+                            .as_deref()
+                            .is_some_and(|s| s.starts_with('\'')),
+                    );
+                    if let Some(suffix) = suffix {
+                        blocks.extend_from_slice(
+                            suffix
+                                .strip_prefix('\'')
+                                .unwrap_or(suffix)
+                                .as_bytes(),
+                        );
+                    }
+                    blocks
+                }
+            }
+        }
+    }
+
+    fn print_stat(
+        &self,
+        stat: &Stat,
+        size: u64,
+    ) -> UResult<()> {
+        self.write_size_and_time(size, stat.latest_time)?;
+        print_verbatim(&stat.path)?;
+        write!(stdout(), "{}", self.line_ending)?;
+
+        Ok(())
+    }
+
+    fn write_size_and_time(
+        &self,
+        size: u64,
+        time: Option<SystemTime>,
+    ) -> UResult<()> {
+        stdout().write_all(&self.convert_size(size))?;
+        write!(stdout(), "\t")?;
+
+        if self.time.is_some() {
+            if let Some(time) = time {
+                format_system_time(
+                    &mut stdout(),
+                    time,
+                    &self.time_format,
+                    FormatSystemTimeFallback::IntegerError,
+                )?;
+                write!(stdout(), "\t")?;
+            } else {
+                write!(stdout(), "???\t")?;
+            }
+        }
+
+        Ok(())
+    }
+}
+
+/// Read file paths from the specified file, separated by null characters
+fn read_files_from(file_name: &OsStr) -> io::Result<Vec<PathBuf>> {
+    let reader: Box<dyn BufRead> = if file_name == "-" {
+        // Read from standard input
+        Box::new(BufReader::new(io::stdin()))
+    } else {
+        // First, check if the file_name is a directory
+        let path = PathBuf::from(file_name);
+        if path.is_dir() {
+            return Err(io::Error::other(
+                translate!("du-error-read-error-is-directory", "file" => file_name.maybe_quote()),
+            ));
+        }
+
+        // Attempt to open the file and handle the error if it does not exist
+        match File::open(file_name) {
+            Ok(file) => Box::new(BufReader::new(file)),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                return Err(io::Error::other(
+                    translate!("du-error-cannot-open-for-reading", "file" => file_name.quote()),
+                ));
+            }
+            Err(e) => return Err(e),
+        }
+    };
+
+    let mut paths = Vec::new();
+
+    for (i, line) in reader.split(b'\0').enumerate() {
+        let path = line?;
+
+        if path.is_empty() {
+            let line_number = i + 1;
+            show_error!(
+                "{}",
+                translate!("du-error-invalid-zero-length-file-name", "file" => file_name.maybe_quote(), "line" => line_number)
+            );
+            set_exit_code(1);
+        } else if path == b"-" && file_name == "-" {
+            show_error!(
+                "{}",
+                translate!("du-error-hyphen-file-name-not-allowed")
+            );
+            set_exit_code(1);
+        } else {
+            // Do not deduplicate here: GNU du processes every entry and
+            // relies on inode-based deduplication during traversal (which is
+            // disabled by --count-links). Deduplicating by name would, e.g.,
+            // collapse repeated missing files into a single error.
+            paths.push(PathBuf::from(
+                uucore::os_str_from_bytes(&path).unwrap(),
+            ));
+        }
+    }
+
+    Ok(paths)
+}
+
+fn get_size_format_flag_arg_index_if_present(
+    matches: &ArgMatches,
+    arg: &str,
+) -> Option<usize> {
+    if let Some(clap::parser::ValueSource::CommandLine) =
+        matches.value_source(arg)
+    {
+        matches
+            .indices_of(arg)
+            .and_then(|mut indices| indices.next_back())
+    } else {
+        None
+    }
+}
+
+fn parse_size_format(
+    matches: &ArgMatches,
+    diag_args: Option<&[OsString]>,
+) -> UResult<SizeFormat> {
+    // `read_block_size` falls back to the environment and rejects a zero block
+    // size itself, so that the caret can point at the offending value.
+    let (block_size, suffix) = read_block_size(
+        matches
+            .get_one::<String>(options::BLOCK_SIZE)
+            .map(AsRef::as_ref),
+        diag_args,
+    )?;
+    let block_size_value_or_default_fallback =
+        SizeFormat::BlockSize(block_size, suffix);
+    let candidates = [
+        (
+            SizeFormat::BlockSize(1, None),
+            get_size_format_flag_arg_index_if_present(
+                matches,
+                options::BYTES,
+            ),
+        ),
+        (
+            SizeFormat::BlockSize(1024, None),
+            get_size_format_flag_arg_index_if_present(
+                matches,
+                options::BLOCK_SIZE_1K,
+            ),
+        ),
+        (
+            SizeFormat::BlockSize(1024 * 1024, None),
+            get_size_format_flag_arg_index_if_present(
+                matches,
+                options::BLOCK_SIZE_1M,
+            ),
+        ),
+        (
+            SizeFormat::HumanBinary,
+            get_size_format_flag_arg_index_if_present(
+                matches,
+                options::HUMAN_READABLE,
+            ),
+        ),
+        (
+            SizeFormat::HumanDecimal,
+            get_size_format_flag_arg_index_if_present(
+                matches,
+                options::SI,
+            ),
+        ),
+        (
+            block_size_value_or_default_fallback.clone(),
+            get_size_format_flag_arg_index_if_present(
+                matches,
+                options::BLOCK_SIZE,
+            ),
+        ),
+    ];
+
+    Ok(candidates
+        .into_iter()
+        .filter(|(_, idx)| idx.is_some())
+        .max_by_key(|&(_, idx)| idx.unwrap_or(0))
+        .map(|(size_format, _)| size_format)
+        .unwrap_or(block_size_value_or_default_fallback))
+}
+
+#[uucore::main]
+#[allow(clippy::cognitive_complexity)]
+pub fn uumain(args: impl uucore::Args) -> UResult<()> {
+    // The arguments are kept for the caret in SIZE diagnostics, which echoes
+    // the command line.
+    let (matches, diag_args) = uucore::clap_localization::handle_clap_result_with_diagnostics(
+        uu_app(),
+        args.collect(),
+        1,
+    )?;
+
+    let summarize = matches.get_flag(options::SUMMARIZE);
+
+    let count_links = matches.get_flag(options::COUNT_LINKS);
+
+    let max_depth = parse_depth(
+        matches
+            .get_one::<String>(options::MAX_DEPTH)
+            .map(String::as_str),
+        summarize,
+    )?;
+
+    let files = if let Some(file_from) =
+        matches.get_one::<OsString>(options::FILES0_FROM)
+    {
+        if file_from == "-"
+            && matches
+            .get_one::<OsString>(options::FILE)
+            .is_some()
+        {
+            return Err(io::Error::other(
+                translate!("du-error-extra-operand-with-files0-from",
+                    "file" => matches
+                        .get_one::<OsString>(options::FILE)
+                        .unwrap()
+                        .quote()
+                ),
+            )
+                .into());
+        }
+
+        read_files_from(file_from)?
+    } else if let Some(files) =
+        matches.get_many::<OsString>(options::FILE)
+    {
+        // Do not deduplicate by name: GNU du processes every operand and relies
+        // on inode-based deduplication during traversal (disabled by
+        // --count-links), so repeated missing files are reported once each.
+        files.map(PathBuf::from).collect()
+    } else {
+        vec![PathBuf::from(".")]
+    };
+
+    let time = matches
+        .contains_id(options::TIME)
+        .then(|| {
+            matches
+                .get_one::<String>(options::TIME)
+                .map_or(MetadataTimeField::Modification, |s| {
+                    s.as_str().into()
+                })
+        });
+
+    let size_format =
+        parse_size_format(&matches, diag_args.as_deref())?;
+
+    let traversal_options = TraversalOptions {
+        all: matches.get_flag(options::ALL),
+        separate_dirs: matches.get_flag(options::SEPARATE_DIRS),
+        one_file_system: matches.get_flag(options::ONE_FILE_SYSTEM),
+        dereference: if matches.get_flag(options::DEREFERENCE) {
+            Deref::All
+        } else if matches.get_flag(options::DEREFERENCE_ARGS) {
+            // We don't care about the cost of cloning as it is rarely used
+            Deref::Args(files.clone())
+        } else {
+            Deref::None
+        },
+        count_links,
+        verbose: matches.get_flag(options::VERBOSE),
+        excludes: build_exclude_patterns(&matches)?,
+        time,
+    };
+
+    let time_format = if time.is_some() {
+        parse_time_style(matches.get_one::<String>("time-style"))?
+    } else {
+        format::LONG_ISO.to_string()
+    };
+
+    let stat_printer = StatPrinter {
+        max_depth,
+        size_format,
+        summarize,
+        total: matches.get_flag(options::TOTAL),
+        inodes: matches.get_flag(options::INODES),
+        threshold: matches
+            .get_one::<String>(options::THRESHOLD)
+            .map(|s| {
+                parse_threshold(s).map_err(|(e, size_at)| {
+                    let message = format_error_message(
+                        &e,
+                        s,
+                        options::THRESHOLD,
+                    );
+                    e.size_value_error(
+                        diag_args.as_deref(),
+                        &OptionValue::new(
+                            s,
+                            't',
+                            options::THRESHOLD,
+                        ),
+                        size_at,
+                        &message,
+                        USimpleError::new(1, message.clone()),
+                    )
+                })
+            })
+            .transpose()?,
+        apparent_size: matches.get_flag(options::APPARENT_SIZE)
+            || matches.get_flag(options::BYTES),
+        time,
+        time_format,
+        line_ending: LineEnding::from_zero_flag(
+            matches.get_flag(options::NULL),
+        ),
+        separate_dirs: matches.get_flag(options::SEPARATE_DIRS),
+        total_text: translate!("du-total"),
+    };
+
+    if stat_printer.inodes
+        && (matches.get_flag(options::APPARENT_SIZE)
+        || matches.get_flag(options::BYTES))
+    {
+        show_warning!(
+            "{}",
+            translate!(
+                "du-warning-apparent-size-ineffective-with-inodes"
+            )
+        );
+    }
+
+    // Use separate thread to print output, so we can print finished results while computation is still running
+    let (print_tx, rx) = mpsc::channel::<UResult<StatPrintInfo>>();
+    let printing_thread =
+        thread::spawn(move || stat_printer.print_stats(&rx));
+
+    // Check existence of path provided in argument
+    let mut seen_inodes: FxHashSet<FileInfo> = FxHashSet::default();
+
+    'loop_file: for path in files {
+        // Skip if we don't want to ignore anything
+        if !&traversal_options.excludes.is_empty() {
+            let path_string = path.to_string_lossy();
+            for pattern in &traversal_options.excludes {
+                if pattern.matches(&path_string) {
+                    // if the directory is ignored, leave early
+                    if traversal_options.verbose {
+                        println!(
+                            "{}",
+                            translate!("du-verbose-ignored", "path" => path_string.quote())
+                        );
+                    }
+                    continue 'loop_file;
+                }
+            }
+        }
+
+        let use_safe_traversal = false;
+
+        // Pre-populate seen_inodes with the starting directory to detect cycles
+        let stat = Stat::new(&path, None, &traversal_options);
+        if let Ok(stat) = stat.as_ref()
+            && let Some(inode) = stat.inode
+            && !traversal_options.count_links
+            && !seen_inodes.insert(inode)
+        {
+            continue 'loop_file;
+        }
+
+        if use_safe_traversal {} else {
+            // Use regular traversal (non-Linux or when -L is used)
+            if let Ok(stat) = stat {
+                let stat = du_regular(
+                    stat,
+                    &traversal_options,
+                    0,
+                    &mut seen_inodes,
+                    &print_tx,
+                    None,
+                    None,
+                )
+                    .map_err(|e| USimpleError::new(1, e.to_string()))?;
+
+                let is_dir = stat.metadata.is_dir();
+                print_tx
+                    .send(Ok(StatPrintInfo {
+                        stat,
+                        depth: 0,
+                        is_dir,
+                    }))
+                    .map_err(|e| {
+                        USimpleError::new(1, e.to_string())
+                    })?;
+            } else {
+                let error_msg = translate!("du-error-cannot-access-no-such-file", "path" => path.quote());
+
+                print_tx
+                    .send(Err(USimpleError::new(1, error_msg)))
+                    .map_err(|e| {
+                        USimpleError::new(1, e.to_string())
+                    })?;
+            }
+        }
+    }
+
+    drop(print_tx);
+
+    printing_thread.join().map_err(|_| {
+        USimpleError::new(
+            1,
+            translate!("du-error-printing-thread-panicked"),
+        )
+    })??;
+
+    Ok(())
+}
+
+// Parse --time-style argument, falling back to environment variable if necessary.
+fn parse_time_style(s: Option<&String>) -> UResult<String> {
+    let s = match s {
+        Some(s) => Some(s.into()),
+        None => {
+            match env::var("TIME_STYLE") {
+                // Per GNU manual, strip `posix-` if present, ignore anything after a newline if
+                // the string starts with +, and ignore "locale".
+                Ok(s) => {
+                    let s = s
+                        .strip_prefix("posix-")
+                        .unwrap_or(s.as_str());
+                    // `s` can be empty here (e.g. TIME_STYLE=posix-), so test the
+                    // prefix instead of unwrapping the first char.
+                    let s = if s.starts_with('+') {
+                        s.split('\n').next().unwrap()
+                    } else {
+                        s
+                    };
+                    match s {
+                        "locale" => None,
+                        _ => Some(s.to_string()),
+                    }
+                }
+                Err(_) => None,
+            }
+        }
+    };
+    match s {
+        Some(s) => match s.as_ref() {
+            "full-iso" => Ok(format::FULL_ISO.to_string()),
+            "long-iso" => Ok(format::LONG_ISO.to_string()),
+            "iso" => Ok(format::ISO.to_string()),
+            _ => match s.strip_prefix('+') {
+                Some(rest) => Ok(rest.to_string()),
+                None => Err(DuError::InvalidTimeStyleArg(s).into()),
+            },
+        },
+        None => Ok(format::LONG_ISO.to_string()),
+    }
+}
+
+fn parse_depth(
+    max_depth_str: Option<&str>,
+    summarize: bool,
+) -> UResult<Option<usize>> {
+    let max_depth = max_depth_str
+        .as_ref()
+        .and_then(|s| s.parse::<usize>().ok());
+    match (max_depth_str, max_depth) {
+        (Some(s), None) => {
+            Err(DuError::InvalidMaxDepthArg(s.into()).into())
+        }
+        // Like GNU, -s with a depth of 0 only says they are the same thing.
+        (Some(_), Some(0)) if summarize => {
+            show_warning!(
+                "{}",
+                translate!(
+                    "du-warning-summarize-same-as-depth-zero"
+                )
+            );
+            Ok(max_depth)
+        }
+        (Some(s), Some(_)) if summarize => {
+            Err(DuError::SummarizeDepthConflict(s.into()).into())
+        }
+        (Some(_), Some(_)) | (None, _) => Ok(max_depth),
+    }
+}
+
+pub fn uu_app() -> Command {
+    Command::new("du")
+        .version(uucore::crate_version!())
+        .help_template(uucore::localized_help_template(
+            uucore::util_name(),
+        ))
+        .about(translate!("du-about"))
+        .after_help(translate!("du-after-help"))
+        .override_usage(format_usage(&translate!("du-usage")))
+        .infer_long_args(true)
+        .disable_help_flag(true)
+        .arg(
+            Arg::new(options::HELP)
+                .long(options::HELP)
+                .help(translate!("du-help-print-help"))
+                .action(ArgAction::Help),
+        )
+        .arg(
+            Arg::new(options::ALL)
+                .short('a')
+                .long(options::ALL)
+                .help(translate!("du-help-all"))
+                .conflicts_with(options::SUMMARIZE)
+                .overrides_with(options::ALL)
+                .action(ArgAction::SetTrue),
+        )
+        .arg(
+            Arg::new(options::APPARENT_SIZE)
+                .short('A')
+                .long(options::APPARENT_SIZE)
+                .help(translate!("du-help-apparent-size"))
+                .action(ArgAction::SetTrue)
+                .overrides_with(options::APPARENT_SIZE),
+        )
+        .arg(
+            Arg::new(options::BLOCK_SIZE)
+                .short('B')
+                .long(options::BLOCK_SIZE)
+                .value_name("SIZE")
+                .help(translate!("du-help-block-size"))
+                .overrides_with(options::BLOCK_SIZE),
+        )
+        .arg(
+            Arg::new(options::BYTES)
+                .short('b')
+                .long("bytes")
+                .help(translate!("du-help-bytes"))
+                .action(ArgAction::SetTrue)
+                .overrides_with(options::BYTES),
+        )
+        .arg(
+            Arg::new(options::TOTAL)
+                .long("total")
+                .short('c')
+                .help(translate!("du-help-total"))
+                .action(ArgAction::SetTrue)
+                .overrides_with(options::TOTAL),
+        )
+        .arg(
+            Arg::new(options::MAX_DEPTH)
+                .short('d')
+                .long("max-depth")
+                .value_name("N")
+                .help(translate!("du-help-max-depth"))
+                // Accept a negative depth so it is rejected by us, not by clap.
+                .allow_hyphen_values(true)
+                .overrides_with(options::MAX_DEPTH),
+        )
+        .arg(
+            Arg::new(options::HUMAN_READABLE)
+                .long("human-readable")
+                .short('h')
+                .help(translate!("du-help-human-readable"))
+                .action(ArgAction::SetTrue)
+                .overrides_with(options::HUMAN_READABLE),
+        )
+        .arg(
+            Arg::new(options::INODES)
+                .long(options::INODES)
+                .help(translate!("du-help-inodes"))
+                .action(ArgAction::SetTrue)
+                .overrides_with(options::INODES),
+        )
+        .arg(
+            Arg::new(options::BLOCK_SIZE_1K)
+                .short('k')
+                .help(translate!("du-help-block-size-1k"))
+                .action(ArgAction::SetTrue)
+                .overrides_with(options::BLOCK_SIZE_1K),
+        )
+        .arg(
+            Arg::new(options::COUNT_LINKS)
+                .short('l')
+                .long("count-links")
+                .help(translate!("du-help-count-links"))
+                .action(ArgAction::SetTrue)
+                .overrides_with(options::COUNT_LINKS),
+        )
+        .arg(
+            Arg::new(options::DEREFERENCE)
+                .short('L')
+                .long(options::DEREFERENCE)
+                .help(translate!("du-help-dereference"))
+                .action(ArgAction::SetTrue)
+                .overrides_with_all([
+                    options::DEREFERENCE,
+                    options::DEREFERENCE_ARGS,
+                    options::NO_DEREFERENCE,
+                ]),
+        )
+        .arg(
+            Arg::new(options::DEREFERENCE_ARGS)
+                .short('D')
+                .visible_short_alias('H')
+                .long(options::DEREFERENCE_ARGS)
+                .help(translate!("du-help-dereference-args"))
+                .action(ArgAction::SetTrue)
+                .overrides_with_all([
+                    options::DEREFERENCE,
+                    options::DEREFERENCE_ARGS,
+                    options::NO_DEREFERENCE,
+                ]),
+        )
+        .arg(
+            Arg::new(options::NO_DEREFERENCE)
+                .short('P')
+                .long(options::NO_DEREFERENCE)
+                .help(translate!("du-help-no-dereference"))
+                .overrides_with_all([
+                    options::DEREFERENCE,
+                    options::DEREFERENCE_ARGS,
+                    options::NO_DEREFERENCE,
+                ])
+                .action(ArgAction::SetTrue),
+        )
+        .arg(
+            Arg::new(options::BLOCK_SIZE_1M)
+                .short('m')
+                .help(translate!("du-help-block-size-1m"))
+                .action(ArgAction::SetTrue)
+                .overrides_with(options::BLOCK_SIZE_1M),
+        )
+        .arg(
+            Arg::new(options::NULL)
+                .short('0')
+                .long("null")
+                .help(translate!("du-help-null"))
+                .action(ArgAction::SetTrue)
+                .overrides_with(options::NULL),
+        )
+        .arg(
+            Arg::new(options::SEPARATE_DIRS)
+                .short('S')
+                .long("separate-dirs")
+                .help(translate!("du-help-separate-dirs"))
+                .action(ArgAction::SetTrue)
+                .overrides_with(options::SEPARATE_DIRS),
+        )
+        .arg(
+            Arg::new(options::SUMMARIZE)
+                .short('s')
+                .long("summarize")
+                .help(translate!("du-help-summarize"))
+                .action(ArgAction::SetTrue)
+                .overrides_with(options::SUMMARIZE),
+        )
+        .arg(
+            Arg::new(options::SI)
+                .long(options::SI)
+                .help(translate!("du-help-si"))
+                .action(ArgAction::SetTrue)
+                .overrides_with(options::SI),
+        )
+        .arg(
+            Arg::new(options::ONE_FILE_SYSTEM)
+                .short('x')
+                .long(options::ONE_FILE_SYSTEM)
+                .help(translate!("du-help-one-file-system"))
+                .action(ArgAction::SetTrue)
+                .overrides_with(options::ONE_FILE_SYSTEM),
+        )
+        .arg(
+            Arg::new(options::THRESHOLD)
+                .short('t')
+                .long(options::THRESHOLD)
+                .value_name("SIZE")
+                .num_args(1)
+                .allow_hyphen_values(true)
+                .help(translate!("du-help-threshold"))
+                .overrides_with(options::THRESHOLD),
+        )
+        .arg(
+            Arg::new(options::VERBOSE)
+                .short('v')
+                .long("verbose")
+                .help(translate!("du-help-verbose"))
+                .action(ArgAction::SetTrue)
+                .overrides_with(options::VERBOSE),
+        )
+        .arg(
+            Arg::new(options::EXCLUDE)
+                .long(options::EXCLUDE)
+                .value_name("PATTERN")
+                .allow_hyphen_values(true)
+                .help(translate!("du-help-exclude"))
+                .action(ArgAction::Append),
+        )
+        .arg(
+            Arg::new(options::EXCLUDE_FROM)
+                .short('X')
+                .long("exclude-from")
+                .value_name("FILE")
+                .value_hint(clap::ValueHint::FilePath)
+                .allow_hyphen_values(true)
+                .help(translate!("du-help-exclude-from"))
+                .action(ArgAction::Append),
+        )
+        .arg(
+            Arg::new(options::FILES0_FROM)
+                .long("files0-from")
+                .value_name("FILE")
+                .value_hint(clap::ValueHint::FilePath)
+                .value_parser(clap::value_parser!(OsString))
+                .allow_hyphen_values(true)
+                .help(translate!("du-help-files0-from"))
+                .action(ArgAction::Append),
+        )
+        .arg(
+            Arg::new(options::TIME)
+                .long(options::TIME)
+                .value_name("WORD")
+                .require_equals(true)
+                .num_args(0..)
+                .value_parser(ShortcutValueParser::new([
+                    PossibleValue::new("atime")
+                        .alias("access")
+                        .alias("use"),
+                    PossibleValue::new("ctime").alias("status"),
+                    PossibleValue::new("creation").alias("birth"),
+                ]))
+                .help(translate!("du-help-time"))
+                .overrides_with(options::TIME),
+        )
+        .arg(
+            Arg::new(options::TIME_STYLE)
+                .long(options::TIME_STYLE)
+                .value_name("STYLE")
+                .help(translate!("du-help-time-style"))
+                .overrides_with(options::TIME_STYLE),
+        )
+        .arg(
+            Arg::new(options::FILE)
+                .hide(true)
+                .value_hint(clap::ValueHint::AnyPath)
+                .value_parser(clap::value_parser!(OsString))
+                .action(ArgAction::Append),
+        )
+}
+
+#[derive(Clone, Copy)]
+enum Threshold {
+    Lower(u64),
+    Upper(u64),
+}
+
+/// Parse a `--threshold` value, and say where its caret should start.
+///
+/// The parser only ever sees the part after the sign, so on failure the
+/// offset of the size within `s` comes back with the error: the caret has to
+/// count the sign back in. The one exception is the `-0` rejection below,
+/// which is about the sign and the zero together and so starts at 0.
+///
+/// The sign is stripped here rather than with
+/// `uucore::parser::parse_signed_num::number_offset`, which head and tail use
+/// for the same purpose: that one skips leading whitespace as well, and GNU du
+/// rejects a padded `--threshold` such as `'  -1K'`.
+fn parse_threshold(
+    s: &str
+) -> Result<Threshold, (ParseSizeError, usize)> {
+    let offset = usize::from(s.starts_with(['-', '+']));
+
+    let size =
+        parse_size_u64(&s[offset..]).map_err(|e| (e, offset))?;
+
+    if s.starts_with('-') {
+        // Threshold of '-0' excludes everything besides 0 sized entries
+        // GNU's du treats '-0' as an invalid argument
+        if size == 0 {
+            return Err((
+                ParseSizeError::ParseFailure(s.to_string()),
+                0,
+            ));
+        }
+        Ok(Threshold::Upper(size))
+    } else {
+        Ok(Threshold::Lower(size))
+    }
+}
+
+impl Threshold {
+    fn should_exclude(
+        &self,
+        size: u64,
+    ) -> bool {
+        match *self {
+            Self::Upper(threshold) => size > threshold,
+            Self::Lower(threshold) => size < threshold,
+        }
+    }
+}
+
+fn format_error_message(
+    error: &ParseSizeError,
+    s: &str,
+    option: &str,
+) -> String {
+    // NOTE:
+    // GNU's du echos affected flag, -B or --block-size (-t or --threshold), depending user's selection
+    match error {
+        ParseSizeError::InvalidSuffix(_) => {
+            translate!("du-error-invalid-suffix", "option" => option, "value" => s.quote())
+        }
+        ParseSizeError::ParseFailure(_)
+        | ParseSizeError::PhysicalMem(_) => {
+            translate!("du-error-invalid-argument", "option" => option, "value" => s.quote())
+        }
+        ParseSizeError::SizeTooBig(_) => {
+            translate!("du-error-argument-too-large", "option" => option, "value" => s.quote())
+        }
+    }
+}
+
+#[cfg(test)]
+mod test_du {
+    #[allow(unused_imports)]
+    use super::*;
+
+    #[test]
+    fn test_read_block_size() {
+        let test_data =
+            [Some("1024".to_string()), Some("K".to_string()), None];
+        for it in &test_data {
+            assert!(matches!(
+                read_block_size(it.as_deref(), None),
+                Ok((1024, _))
+            ));
+        }
+    }
+}

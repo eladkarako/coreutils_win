@@ -1,0 +1,31 @@
+[package]
+authors.workspace = true
+description = "awk ~ pattern scanning and processing language"
+name = "uu_awk"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "awk"
+path = "src/main.rs"
+
+[dependencies]
+lexer.workspace = true
+interpreter.workspace = true
+parser.workspace = true
+either.workspace = true
+memchr.workspace = true
+thiserror.workspace = true
+bumpalo.workspace = true
+clap = { version = "4.6.10", features = ["derive"] }
+comfy-table = "8.0.1"
+
+[dev-dependencies]
+ctor = "1.0"
+uutests.workspace = true
+
+[build-dependencies]
+embed-resource.workspace = true
+[lints]
+workspace = true

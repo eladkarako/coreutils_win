@@ -1,0 +1,39 @@
+# spell-checker:ignore memmap
+
+[package]
+build = "../../../../uu_winres_build.rs"
+name = "uu_tac"
+description = "tac ~ (uutils) concatenate and display input lines in reverse order"
+repository = "https://github.com/uutils/coreutils/tree/main/src/uu/tac"
+version.workspace = true
+license.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+readme.workspace = true
+
+[lib]
+path = "src/tac.rs"
+doctest = false
+
+[dependencies]
+memmap2 = { workspace = true }
+clap = { workspace = true }
+fluent = { workspace = true }
+memchr = { workspace = true }
+regex = { workspace = true }
+tempfile = { workspace = true }
+thiserror = { workspace = true }
+uucore = { workspace = true, features = ["buf-copy", "fs", "signals"] }
+
+
+[[bin]]
+name = "tac"
+path = "src/main.rs"
+
+[build-dependencies]
+embed-resource.workspace = true
+[lints]
+workspace = true

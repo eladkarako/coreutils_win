@@ -1,0 +1,38 @@
+[package]
+build = "../../../../uu_winres_build.rs"
+name = "uu_tr"
+description = "tr ~ (uutils) translate characters within input and display"
+repository = "https://github.com/uutils/coreutils/tree/main/src/uu/tr"
+version.workspace = true
+license.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+readme.workspace = true
+
+[lib]
+path = "src/tr.rs"
+test = false
+doctest = false
+
+[dependencies]
+bytecount = { workspace = true, features = ["runtime-dispatch-simd"] }
+clap = { workspace = true }
+fluent = { workspace = true }
+memchr = { workspace = true }
+nom = { workspace = true }
+uucore = { workspace = true, features = ["fs", "signals"] }
+
+[features]
+diagnostics = ["uucore/diagnostics"]
+
+[[bin]]
+name = "tr"
+path = "src/main.rs"
+
+[build-dependencies]
+embed-resource.workspace = true
+[lints]
+workspace = true

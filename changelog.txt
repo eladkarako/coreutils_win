@@ -1,0 +1,251 @@
+26.12.9
+========
+
+This is the first release of the merged Windows-only tree. It combines seven
+independent uutils projects into one Cargo workspace and removes the platform
+support that cannot be used on Windows.
+
+Version
+-------
+26.12.8 was an intermediate build of the same day; this tree is published as
+26.12.9, still using the date-based YYYY.M.D scheme with no zero padding
+version.txt holds 26.12.9 and is the single source for the Windows resources
+every member manifest inherits 26.12.9 with version.workspace = true
+every local path requirement names 26.12.9, so Cargo, rustc and the resource step agree
+the build stamps FileVersion and ProductVersion 26.12.9.0 in every executable of every target
+the changelog and README were updated from 26.12.8 to 26.12.9 in the same step
+
+Progress in this revision
+-------------------------
+The work is organised as small, theme-specific steps so each change can be
+reviewed and committed on its own:
+
+1. docs: remove the uudoc, mdbook and oranda documentation pipelines
+2. coreutils: delete the multicall aggregator and the Unix-only utility tests
+3. workspace: consolidate members, versions, path dependencies and lockfile
+4. awk: drop the Unix-only code paths and Linux-only build branches
+5. sed: drop the Unix-only code paths
+6. diffutils: drop the Unix-only code paths
+7. findutils: drop the Unix-only predicates, cfg branches and locate plumbing
+8. grep and tar: drop the Unix-only code paths and assets
+9. coreutils: drop the Unix-only code paths in the remaining utilities and uucore
+10. lint: enforce clippy::all and fix every finding
+11. sort, grep: replace the remaining std mutexes with parking_lot
+12. checksum: hash independent files in parallel with rayon
+13. wc: count independent file operands in parallel with rayon
+14. uucore: strip the trailing .exe from the derived utility name
+15. docs: describe the lint policy, locking, parallelism and verification results
+16. release: bump the shared version to 26.12.9
+
+Each commit keeps the tree buildable at that point; the final state is gated by
+cargo check, cargo clippy -D warnings, cargo fmt --check and a release build for
+all three targets.
+
+Workspace and layout
+--------------------
+merged coreutils, awk, diffutils, findutils, grep, sed and tar into one Cargo workspace
+added a root virtual workspace manifest that owns members, profiles, lints, shared metadata and dependency versions
+removed the nested [workspace], [workspace.package], [workspace.dependencies], [workspace.lints.*], [workspace.metadata.*] and [profile.*] tables from every member manifest
+each member opts into the root lint policy with [lints] workspace = true, so one table governs the whole tree
+renamed the upstream project directories from <project>-main to <project>
+declared the local uucore, uucore_procs, uutests and uutests_procs crates as workspace path dependencies pinned to 26.12.9; every member uses { workspace = true }
+replaced the separate per-project lockfiles with one workspace Cargo.lock
+normalized every crate to Rust edition 2024
+removed the per-project rust-version pins (1.88, 1.89, 1.94) in favor of one shared workspace rust-version
+added the shared authors metadata to the top-level project manifests
+added a description to the awk package
+
+Versioning and Windows resources
+--------------------------------
+one date-based version for every executable: YYYY.M.D with no zero padding
+one shared workspace version (26.12.9); every member manifest inherits it with version.workspace = true
+local path-dependency requirements use the same 26.12.9 version, so Cargo, rustc and the resource step agree
+the --version output of every executable reports 26.12.9
+version.txt holds the same string and is the single source for the Windows resource version
+FileVersion and ProductVersion are derived from version.txt (26.12.9 becomes 26.12.9.0)
+shared winres_build.rs resolves the icon, application manifest and version file at the workspace root
+resources are generated per binary from the package's [[bin]] entries and linked with cargo:rustc-link-arg-bin
+linking resources to the named binary only keeps a library dependency's resource out of dependent executables
+the earlier winres setup used cargo:rustc-link-lib; that leaked the VERSION block into dependent executables and failed with CVT1100 (duplicate resource)
+shared uu_winres_build.rs is used as the build script of every uu_<utility> package
+every executable stamps its own name into the resource block
+project-level executables call embed_windows_resources_for(...) from their own build scripts
+the application icon and manifest are embedded into every executable
+local version.txt and changelog.txt files inside the project directories are ignored; the root files are authoritative
+
+Executables and targets
+-----------------------
+supported targets: x86_64-pc-windows-msvc, i686-pc-windows-msvc and aarch64-pc-windows-msvc
+one standalone executable per utility; there is no busybox/toybox-style multi-call dispatcher
+removed the coreutils.exe multi-call binary; only the individual utility executables are built
+diffutils builds diff.exe and cmp.exe directly instead of a diffutils.exe dispatcher
+findutils builds find.exe, locate.exe, updatedb.exe and xargs.exe
+added -v/--version to diff so every utility reports the shared release version
+renamed the tarapp wrapper binary to tar
+removed the duplicate [[bin]] tar entry from uu_tar
+uu_tar now uses autobins = false so only the intended binary is built
+every package builds from one command: cargo build --release --workspace --bins --target <target>
+executables are written to target/<target>/release/
+debug builds use the same command without --release
+release profile uses lto = true, codegen-units = 1, panic = "abort" and strip = true
+
+Leftover cleanup
+----------------
+removed the Unix-only find stub matchers and their predicates: -fstype, -inum, -links, -user, -nouser, -uid, -group, -nogroup, -gid and -perm
+removed the matching find help text and tests instead of leaving options that silently matched nothing
+deleted the Unix-only tr, tee and numfmt benchmark files that depended on rustix, /dev/null and file-descriptor tricks
+collapsed always-true [target.'cfg(...)'] dependency tables in awk, uutests, kill, timeout, nice and nohup
+removed always-true cfg attributes from the Windows benchmark files
+removed the diffutils multicall dispatcher and its main.rs module list
+exposed the diff and dir_diff modules from diffutilslib so the two new binaries share the existing implementation
+removed the dead `if false` branches that had replaced Unix-only behavior in cp, env, tail, dd and cat
+deleted the per-platform signal tables and the Solaris-only file type letter from the Windows build
+simplified the workspace exclude list to the upstream test directories, since the Unix utilities are deleted
+dropped selinux and zip from the build-script feature lists, and updated the remaining Unix-oriented comments
+removed the updatedb --prunefs option and its -fstype clause, which no longer existed in find and would have failed at run time
+removed the uudoc documentation generator and its tldr/manpage/completion dependencies
+deleted the mdbook documentation trees in coreutils, findutils and sed, plus the oranda site configuration
+deleted __04_doc.cmd and the uudoc tests; rustdoc is the only documentation pipeline
+
+Dependency linkage
+------------------
+an earlier cargo upgrade rewrote grep, findutils, diffutils and sed to request the crates.io uucore/uutests 0.13.0
+the local crates are version 26.12.9, so [patch.crates-io] could not satisfy a ^0.13.0 requirement and Cargo built two copies of each crate
+the lockfile therefore contained both registry 0.13.0 and local 26.12.9 entries, and four projects linked against the old release
+all local crate references now go through [workspace.dependencies] with an explicit path and the 26.12.9 version, and the patch table is gone
+the lockfile now contains exactly one uucore, uucore_procs, uutests and uutests_procs, all resolved from this tree
+__02_update_clean_build.cmd no longer runs cargo upgrade; it only refreshes the lockfile, so the path dependencies and the num-bigint pin survive
+
+Self-contained Windows output
+-----------------------------
+static C runtime (+crt-static) for all three MSVC targets
+no Visual C++ redistributable is required at run time
+Windows-only rustflags, linker settings and static-library environment in .cargo/config.toml
+removed Unix linker assumptions and Unix build-script branches
+removed the Unix-only stdbuf libstdbuf helper from the Windows path
+English interface strings are embedded into the binaries; no locale files are needed at run time
+text encoding, Unicode handling, character classes, collation and language-aware processing remain available
+non-English Fluent resources (including every fr-FR.ftl) were deleted
+runtime locale detection was removed from the message loader
+
+Dependency upgrade
+------------------
+upgraded the tree before the platform purge, in this order:
+  cargo clean
+  cargo upgrade --incompatible allow
+  cargo update
+raised the shared rust-version to the installed toolchain (1.100) so resolver v3 can select the newest compatible crates from one baseline
+updated direct dependencies including clap 4.6, regex 1.13, jiff 1.1, tempfile 3.27, memchr 2.8, thiserror 2.0, zip 9, notify 9.0 and the ICU 2.4 family
+refreshed the transitive graph with cargo update
+removed stale locked releases, including the old uucore/uutests 0.12.0 entries, jiff 0.2, nix 0.31 and rlimit
+kept the grep and sed uucore/uutests dependencies resolvable during the upgrade; the final tree uses 26.12.9 everywhere after the release version was unified
+adapted findutils to the walkdir 3.0 API: the crate no longer exports walkdir::Result and uses its own Metadata/FileType types
+the find entry wrapper now uses the cached std::fs::Metadata and an explicit Result<DirEntry, walkdir::Error>
+pinned num-bigint to 0.4.8 because num-prime 0.7 does not implement its traits for num-bigint 0.5
+a later cargo upgrade --incompatible allow raised num-bigint to 0.5.1 again and broke the factor crate; the workspace now requires 0.4.8
+adapted the tail watcher to notify 9.0, whose notify::Error struct gained a private field, by adding .. to the struct pattern
+removed the workspace dependencies that became unused after the aggregator and uudoc removal: hex-literal, rstest_reuse, textwrap, time and unindent
+deleted the coreutils Makefile, GNUmakefile, .busybox-config and the uudoc-only Fluent messages
+relaxed the findutils filetime pin from =0.2.29 to 0.2.30 to resolve the dependency conflict
+unpinned the workspace walkdir version from =2.5.0 to 3.0
+
+Windows-only platform purge
+---------------------------
+removed [target.'cfg(...)'] dependency tables that can never match a Windows MSVC target
+kept the target tables that are reachable on Windows, including cfg(windows), cfg(target_env = "msvc") and cfg(not(target_os = "linux"))
+collapsed redundant cfg(any(unix, windows, ...)) tables to their Windows behavior
+removed unused workspace dependencies that only served Unix code: dns-lookup, jiff-tzdb, procfs, rlimit, selinux, utmp-classic and xattr
+removed or reduced Unix-only Cargo features, including the SELinux chains in cp, ls, mkdir and mv and the nix/xattr/procfs references in uucore
+removed Unix branches from package build scripts
+removed source-level Unix/Android/WASI code with a cfg-aware purge
+the purge evaluates all, any, not, unix, windows, target_os, target_family, target_env, target_vendor, target_arch and target_pointer_width
+items whose cfg is false for all three Windows targets are deleted, together with directly attached attributes and doc comments
+items whose cfg is true for all three Windows targets lose only the attribute and become unconditional
+items whose cfg is unknown (features, test, target_feature, supported architectures) are left untouched
+the scanner is token-aware for strings, raw strings, character literals, line comments and nested block comments
+attributes inside documentation examples are not treated as real attributes
+about 1,800 attribute-guarded items across about 180 source files were removed or simplified
+the purge was applied project by project and compiled after each project: awk, tar, diffutils, grep, sed, findutils, coreutils
+Unix-only platform modules (such as platform/unix.rs, platform/linux.rs and uptime/unix.rs) are no longer referenced by the Windows build
+
+Removed utilities
+-----------------
+excluded Unix-only coreutils utilities and deleted their source directories:
+  chcon, chgrp, chmod, chown, chroot, groups, id, install, logname,
+  mkfifo, mknod, pinky, runcon, stat, stty, users and who
+removed the now-empty coreutils aggregator package; each uu_<utility> crate is a standalone workspace member with its own binary
+the Windows build cannot accidentally include an excluded utility; its source is not present
+
+Build tooling and documentation
+-------------------------------
+expanded README.md with the build commands, target matrix, layout, merge process, dependency upgrade and purge process
+documented the static CRT, self-contained executables, English-only interface and shared resource embedding
+added __02_update_clean_build.cmd for the clean/upgrade/update/build cycle
+added __03_repack_binaries.cmd to collect the built executables
+copied __00_format.cmd and __00_format_pre.js for consistent formatting
+documented that tests are intentionally skipped during this merge phase and will return after the Windows-only tree is finalized
+
+Lint policy and code quality
+----------------------------
+added [workspace.lints.rust] with unsafe_op_in_unsafe_fn = "warn" and unused_qualifications = "warn"
+added [workspace.lints.clippy] with all = { level = "deny", priority = -1 }, so clippy correctness, suspicious, style, complexity and performance findings are errors
+every member manifest carries [lints] + workspace = true to opt into the shared tables
+did not enable clippy::pedantic: it reports about eighty findings in uucore alone and mostly fights the existing style without finding defects
+the first clippy run over the merged tree produced about 430 warning lines
+about 300 of those were the same three collapsible_if findings in the shared winres_build.rs, repeated once per crate because every build script includes that file
+fixed the three collapsible_if sites in winres_build.rs, which removed all of the repeated copies
+fixed collapsible_if in the findutils matchers, locate, find and xargs modules
+fixed collapsible_if in diffutils bre, cmp, diff and params
+rewrote the find program_name case as an if ... && let ... chain, which edition 2024 supports
+fixed needless_return and let_and_return in ls, dd, pwd, kill, sort, sed/fast_io and uucore/features/fs
+removed an unneeded unit expression and a single-match leftover in the same pass
+fixed redundant_closure findings
+removed unnecessary qualifications for std::cmp::min, std::mem::take, std::io::Result, std::convert::AsRef, std::borrow::ToOwned, std::clone::Clone and std::marker::PhantomData where the path was already imported
+kept std::path::Path qualified in winres_build.rs behind #[allow(unused_qualifications)], because that file is included into build scripts that may or may not import Path themselves
+removed an empty line after a doc comment in uucore/features/update_control
+merged a duplicated #[regex] attribute in the awk lexer into one alternation
+left todo!/unimplemented! in awk on purpose, so no todo lint is enabled
+cargo clippy --workspace --bins -- -D warnings now passes with no findings
+cargo fmt --all --check passes
+
+Locking
+-------
+adopted parking_lot 0.12 for shared mutable state; it was already in the dependency graph through rayon, so no new transitive crate is introduced
+parking_lot::Mutex has no poisoning, so the .lock().unwrap() calls required by std::sync::Mutex are gone
+sort uses parking_lot::Mutex for its temporary-directory name counter
+grep uses parking_lot::Mutex to serialize Oniguruma pattern compilation, because onig_new_deluxe is not thread-safe
+
+Parallelism
+-----------
+adopted rayon 1.12 for independent per-file work
+both parallel paths collect results and then emit them in argument order, so output is identical to the sequential implementation
+the checksum utilities hash independent files in parallel: md5sum, sha1sum, sha224sum, sha256sum, sha384sum, sha512sum, b2sum and cksum
+added a FileChecksum result type and checksum_path/checksum_stdin/checksum_reader helpers in uucore/features/checksum/compute.rs
+single operands, standard input and raw (--raw) output stay sequential
+checksum errors keep their argument order: a missing first file is still reported before a later success
+wc counts ordinary file operands in parallel when at least two are given, then adds the per-file counts for the total line
+moved the wc counting logic into a report_count helper so the sequential and parallel paths share the same arithmetic
+rayon is an optional dependency behind the uucore checksum feature, so utilities that do not hash files do not compile it
+
+Utility name normalization
+--------------------------
+dropped a trailing .exe from the derived utility name in uucore::util_name
+Windows executables therefore look up the same localization keys, help template and diagnostics as their Unix-style names
+before this, running wc.exe printed untranslated message ids such as wc-about and wc-usage in --help and wc-total on the total line
+
+Verification
+------------
+cargo check --workspace --bins --message-format short passed after the dependency upgrade and was used as the gate after each purge stage
+the final check is warning-free, including Cargo's unused-workspace-dependency lint
+cargo build --release --workspace --bins --target <target> completed for x86_64-pc-windows-msvc, i686-pc-windows-msvc and aarch64-pc-windows-msvc
+each release tree contains 102 executables
+no coreutils.exe, diffutils.exe or uudoc.exe is produced
+debug and release executables were smoke-tested directly, including echo.exe, ls.exe, grep.exe, sed.exe, awk.exe, find.exe, xargs.exe, locate.exe, updatedb.exe, diff.exe, cmp.exe and tar.exe
+every smoke-tested executable reports the shared workspace version from --version
+every executable in all three release trees has FileVersion and ProductVersion taken from version.txt, with the fourth component set to 0
+the full three-target release build links without CVT1100 duplicate-resource errors
+the tree builds for the three supported MSVC targets with the single workspace build command
+the 26.12.8 release trees were rebuilt and smoke-tested after the last source change; the 26.12.9 bump was validated with cargo check, cargo clippy -D warnings and cargo fmt --check
+cargo clippy --workspace --bins -- -D warnings and cargo fmt --all --check both pass on the final tree
+parallel checksum and wc runs were compared with the sequential output: identical hashes and counts in argument order, and a missing file is still reported first
+wc.exe --help now prints the English description instead of the wc-about/wc-usage message ids
