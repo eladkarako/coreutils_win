@@ -68,6 +68,14 @@ reviewed and committed on its own:
     including Eq derives, unit-pattern matches, dead boolean operands, unused
     peekable adapters, the pointer cast in the Win32 bindings and the
     mem::take form of the fmt line-break drain
+28. tests: delete every test item whose cfg predicate is false on all three
+    supported targets, strip the WASI ignore attributes, drop the uutests_procs
+    proc-macro crate and fold the remaining cfg!() macros to their Windows value
+29. parallelism: factor independent factor(1) operands on the rayon pool and
+    pipeline cat(1) block copies through a scoped reader thread for regular files
+30. build: make __02_update_clean_build.cmd gate the tree with clippy and
+    check --all-targets, abort on the first failure, verify every release tree
+    and drop the now-unused syn workspace dependency
 
 Each commit keeps the tree buildable at that point; the final state is gated by
 cargo check, cargo check --all-targets, cargo clippy -D warnings and a release
@@ -279,6 +287,8 @@ single operands, standard input and raw (--raw) output stay sequential
 checksum errors keep their argument order: a missing first file is still reported before a later success
 wc counts ordinary file operands in parallel when at least two are given, then adds the per-file counts for the total line
 moved the wc counting logic into a report_count helper so the sequential and parallel paths share the same arithmetic
+factor parses and factors every command-line number on the rayon pool and then emits the buffered lines in argument order, so output matches the serial run byte for byte
+cat pipelines the unbuffered copy path for regular files: a scoped reader thread fills the next 64 KiB chunk while the main thread writes and flushes the previous one, with two recycled buffers; standard input keeps the serial loop so a broken pipe cannot strand a blocked reader
 rayon is an optional dependency behind the uucore checksum feature, so utilities that do not hash files do not compile it
 
 Utility name normalization
@@ -301,5 +311,9 @@ the full three-target release build links without CVT1100 duplicate-resource err
 the tree builds for the three supported MSVC targets with the single workspace build command
 the 26.12.8 release trees were rebuilt and smoke-tested after the last source change; the 26.12.9 bump was validated with cargo check and cargo clippy -D warnings
 cargo clippy --workspace --bins -- -D warnings passes on the final tree; formatting is left as inherited
+cargo check --workspace --all-targets compiles the libraries, binaries, tests and benches after the test pruning
 parallel checksum and wc runs were compared with the sequential output: identical hashes and counts in argument order, and a missing file is still reported first
+factor output was compared with the serial implementation for plain, 128-bit and big-integer operands, including an invalid argument in the middle of the list
+cat output was compared byte for byte with the input for a multi-megabyte file, and the standard-input path still uses the serial loop
+__02_update_clean_build.cmd was rewritten to refresh the toolchain and lockfile first, then clean, run clippy and check --all-targets, build all three targets, and verify every tree before packing
 wc.exe --help now prints the English description instead of the wc-about/wc-usage message ids

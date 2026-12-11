@@ -48,6 +48,15 @@ cargo check -p sed --bins
 cargo check -p uu_ls --bins
 ```
 
+`__02_update_clean_build.cmd` runs the whole cycle unattended: it refreshes
+the toolchain and the lockfile, cleans `target/`, then enforces
+`cargo clippy --workspace --bins -- -D warnings` and
+`cargo check --workspace --all-targets` before building the release binaries
+for all three targets. Every stage aborts on the first error, and each
+finished tree is verified for the expected executables, the absence of the
+retired aggregators and the `FileVersion` from `version.txt`, so a broken tree
+cannot reach `__03_repack_binaries.cmd`.
+
 </details>
 
 <details>
@@ -131,7 +140,7 @@ manifest.
 | `resources/` | Application icon and Windows manifest |
 | `winres_build.rs`, `uu_winres_build.rs` | Shared Windows resource embedding |
 | `.cargo/config.toml` | Windows target, static CRT, linker and static-library settings |
-| `__01_update_clean.cmd`, `__02_update_clean_build.cmd`, `__03_repack_binaries.cmd` | Local maintenance scripts |
+| `__01_update_clean.cmd`, `__02_update_clean_build.cmd`, `__03_repack_binaries.cmd` | Local maintenance scripts: toolchain and lockfile refresh, gated clean release build for the three targets, and zip packing |
 
 Non-code clutter was removed: every per-project `README`, `LICENSE`,
 `.gitignore`, pre-commit, codecov, markdownlint, codespell, editorconfig,
@@ -147,10 +156,10 @@ renovate, deny, clippy, rustfmt and dist configuration file, plus the
   manifest. Nested `[workspace]`, `[profile.*]` and shared-metadata tables were
   removed from the member manifests.
 - **Globbed members.** `coreutils/src/uu/*` expands to every utility crate;
-  `uucore`, `uucore_procs`, `uutests` and `uutests_procs` are listed
-  explicitly because they live outside that directory.
+  `uucore`, `uucore_procs` and `uutests` are listed explicitly because they
+  live outside that directory.
 - **Local path dependencies.** `uucore`, `uucore_procs`, `uutests`,
-  `uutests_procs`, `uu_ls`, `uu_base32`, `uu_checksum_common` and `uu_tar` are
+  `uu_ls`, `uu_base32`, `uu_checksum_common` and `uu_tar` are
   declared once as workspace path dependencies pinned to the workspace version.
   Members consume them with `{ workspace = true }`, so no crate can silently
   fall back to a crates.io release.
@@ -196,6 +205,13 @@ The purge removed code only when it is dead on all three supported targets:
    removed or simplified with a cfg evaluator that only deletes items proven
    dead on every supported target. Linux-only locale code (`nl_langinfo`) was
    replaced by the Windows fallbacks, and Unix-only benchmarks were deleted.
+4. **Tests.** The same evaluator pruned the test trees: about 48,000 lines of
+   Unix-only tests across 96 files were deleted, including the modules for
+   partitions, quoting, links, mount points and process limits. The WASI test
+   machinery went with them: the `uutests_procs` proc-macro crate, its 205
+   `wasi_ignore`/`wasip2_ignore` attributes and the `UUTESTS_WASM_RUNNER`
+   wasmtime branch in the harness. Feature, `target_arch` and pointer-width
+   gates are kept, because they still select Windows code.
 
 </details>
 
@@ -240,6 +256,14 @@ Safe helpers keep the unsafe surface small:
   on the `rayon` pool, then print results in argument order.
 - **`wc` parallelism.** Independent file operands are counted on the `rayon`
   pool and summed for the `total` line, preserving sequential output.
+- **`factor` parallelism.** Independent command-line numbers are factored on the
+  `rayon` pool; each number is formatted into its own buffer and the ready lines
+  are written in argument order, so stdout is byte-identical to the serial run.
+  Standard input stays sequential because it is read incrementally.
+- **Pipelined `cat`.** For regular files the unbuffered copy loop reads the next
+  64 KiB block on a scoped reader thread while the main thread writes and flushes
+  the previous one, with two recycled buffers. Standard input keeps the serial
+  loop, so a broken-pipe write error cannot leave a blocked reader thread behind.
 - **Producer/consumer paths.** `du`, `dd`, `sort` external sorting and `tail`
   follow mode keep their dedicated threads and channels; these are long-lived
   pipelines rather than independent work that `rayon` can schedule safely.

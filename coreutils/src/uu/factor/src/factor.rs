@@ -44,58 +44,88 @@ enum Number {
     BigUint(BigUint),
 }
 
-fn write_factors_str(
+/// The result of factoring a single argument.
+///
+/// Factoring is pure, so it can run on any thread; only [`emit_factors`] touches
+/// the shared writer. This split is what lets the CLI arguments be factored in
+/// parallel while stdout stays byte-for-byte identical to the serial order.
+enum FactorOutcome {
+    /// A complete `N: p e ...` line, ready to be written.
+    Line(Vec<u8>),
+    /// The argument was not a number. Reported non-fatally, in position.
+    Invalid,
+    /// A big integer could not be fully factored. Aborts the run.
+    Incomplete,
+}
+
+/// Factors `num_str`, formatting the result into a fresh buffer.
+fn compute_factors(
     num_str: &[u8],
-    w: &mut io::BufWriter<impl Write>,
-    out: &mut Vec<u8>,
     print_exponents: bool,
-    flush_each: bool,
-) -> UResult<()> {
-    let parsed = parse_num(num_str);
-    let Ok(x) = parsed else {
-        // Keep the factors printed so far ahead of the error message.
-        flush_stdout(w)?;
-        show_if_err!(&parsed);
-        // return Ok(). it's non-fatal and we should try the next number.
-        return Ok(());
+) -> FactorOutcome {
+    let Ok(x) = parse_num(num_str) else {
+        return FactorOutcome::Invalid;
     };
 
-    out.clear();
-    match x {
+    let mut out = Vec::new();
+    let result = match x {
         // use num_prime's factorize64 algorithm for u64 integers
         Number::U64(x) if x > 1 => {
-            write_result(out, &x, factorize64(x), print_exponents)
+            write_result(&mut out, &x, factorize64(x), print_exponents)
         }
         Number::U64(x) => write_result(
-            out,
+            &mut out,
             &x,
             BTreeMap::<u64, usize>::new(),
             print_exponents,
         ),
         // use num_prime's factorize128 algorithm for u128 integers
         Number::U128(x) => {
-            write_result(out, &x, factorize128(x), print_exponents)
+            write_result(&mut out, &x, factorize128(x), print_exponents)
         }
         // use num_prime's fallible factorization for anything greater than u128::MAX
         Number::BigUint(x) => {
-            let (prime_factors, remaining) =
-                factors(x.clone(), None);
+            let (prime_factors, remaining) = factors(x.clone(), None);
             if remaining.is_some() {
-                return Err(USimpleError::new(
-                    1,
-                    translate!(
-                        "factor-error-factorization-incomplete"
-                    ),
-                ));
+                return FactorOutcome::Incomplete;
             }
-            write_result(out, &x, prime_factors, print_exponents)
+            write_result(&mut out, &x, prime_factors, print_exponents)
         }
+    };
+    debug_assert!(result.is_ok(), "writing to a Vec cannot fail");
+    FactorOutcome::Line(out)
+}
+
+/// Writes one computed outcome to `w`, in argument order.
+fn emit_factors(
+    outcome: FactorOutcome,
+    num_str: &[u8],
+    w: &mut io::BufWriter<impl Write>,
+    flush_each: bool,
+) -> UResult<()> {
+    match outcome {
+        FactorOutcome::Line(bytes) => {
+            // Handing BufWriter whole lines means it only ever writes out complete lines,
+            // so parallel runs appending to one file never interleave mid-line.
+            w.write_all(&bytes)
+                .and_then(|()| if flush_each { w.flush() } else { Ok(()) })
+                .map_err_context(|| translate!("factor-error-write-error"))
+        }
+        FactorOutcome::Invalid => {
+            // Keep the factors printed so far ahead of the error message.
+            flush_stdout(w)?;
+            // Re-parsing is far cheaper than factoring and reproduces the exact
+            // diagnostic (and exit code) the serial implementation produced.
+            let parsed = parse_num(num_str);
+            show_if_err!(&parsed);
+            // return Ok(). it's non-fatal and we should try the next number.
+            Ok(())
+        }
+        FactorOutcome::Incomplete => Err(USimpleError::new(
+            1,
+            translate!("factor-error-factorization-incomplete"),
+        )),
     }
-        // Handing BufWriter whole lines means it only ever writes out complete lines,
-        // so parallel runs appending to one file never interleave mid-line.
-        .and_then(|()| w.write_all(out))
-        .and_then(|()| if flush_each { w.flush() } else { Ok(()) })
-        .map_err_context(|| translate!("factor-error-write-error"))
 }
 
 fn flush_stdout(w: &mut impl Write) -> UResult<()> {
@@ -209,18 +239,34 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     // use a smaller buffer here to pass a GNU test.
     let mut w =
         io::BufWriter::with_capacity(4 * 1024, stdout.lock());
-    let mut out = Vec::new();
 
     if let Some(values) = matches.get_many::<String>(options::NUMBER)
     {
-        for number in values {
-            write_factors_str(
-                number.as_bytes(),
-                &mut w,
-                &mut out,
-                print_exponents,
-                flush_each,
-            )?;
+        let numbers: Vec<&[u8]> =
+            values.map(String::as_bytes).collect();
+
+        // Factoring is CPU bound and every argument is independent, so hand the
+        // list to the rayon pool when there is more than one number. Outcomes
+        // are collected in argument order and emitted sequentially below.
+        let outcomes: Vec<FactorOutcome> = if numbers.len() > 1 {
+            use rayon::prelude::*;
+            numbers
+                .par_iter()
+                .map(|number| {
+                    compute_factors(number, print_exponents)
+                })
+                .collect()
+        } else {
+            numbers
+                .iter()
+                .map(|number| {
+                    compute_factors(number, print_exponents)
+                })
+                .collect()
+        };
+
+        for (number, outcome) in numbers.into_iter().zip(outcomes) {
+            emit_factors(outcome, number, &mut w, flush_each)?;
         }
     } else {
         let stdin = stdin();
@@ -250,11 +296,14 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
                         let has_null =
                             line.get(i) == Some(&DELIM_NULL);
                         if display && (prev != i || has_null) {
-                            write_factors_str(
+                            let outcome = compute_factors(
+                                &line[prev..i],
+                                print_exponents,
+                            );
+                            emit_factors(
+                                outcome,
                                 &line[prev..i],
                                 &mut w,
-                                &mut out,
-                                print_exponents,
                                 flush_each,
                             )?;
                         }

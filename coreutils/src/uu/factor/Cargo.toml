@@ -18,6 +18,7 @@ fluent = { workspace = true }
 memchr = { workspace = true }
 num-bigint = { workspace = true }
 num-prime = { workspace = true }
+rayon = { workspace = true }
 uucore = { workspace = true }
 
 [[bin]]

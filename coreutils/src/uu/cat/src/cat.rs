@@ -13,6 +13,8 @@ use memchr::memchr2;
 use std::ffi::OsString;
 use std::fs::{metadata, File};
 use std::io::{self, BufWriter, ErrorKind, IsTerminal, Read, Write};
+use std::sync::mpsc;
+use std::thread;
 
 use uucore::display::Quotable;
 use uucore::error::{strip_errno, UResult};
@@ -356,13 +358,14 @@ pub fn uu_app() -> Command {
         )
 }
 
-fn cat_handle<R: FdReadable>(
+fn cat_handle<R: FdReadable + Send>(
     handle: &mut InputHandle<R>,
     options: &OutputOptions,
     state: &mut OutputState,
+    pipeline: bool,
 ) -> CatResult<()> {
     if options.can_print_fast() {
-        print_fast(handle)
+        print_fast(handle, pipeline)
     } else {
         print_lines(handle, options, state)
     }
@@ -385,7 +388,9 @@ fn cat_path(
                 reader: stdin,
                 is_interactive,
             };
-            cat_handle(&mut handle, options, state)
+            // Standard input may block indefinitely, so keep it serial: a
+            // pipelined reader could then outlive a broken-pipe write error.
+            cat_handle(&mut handle, options, state, false)
         }
         InputType::Directory => Err(CatError::IsDirectory),
 
@@ -398,7 +403,7 @@ fn cat_path(
                 reader: file,
                 is_interactive: false,
             };
-            cat_handle(&mut handle, options, state)
+            cat_handle(&mut handle, options, state, true)
         }
     }
 }
@@ -479,42 +484,104 @@ fn get_input_type(path: &OsString) -> CatResult<InputType> {
 
 /// Writes handle to stdout with no configuration. This allows a
 /// simple memory copy.
-fn print_fast<R: FdReadable>(
-    handle: &mut InputHandle<R>
+fn print_fast<R: FdReadable + Send>(
+    handle: &mut InputHandle<R>,
+    pipeline: bool,
 ) -> CatResult<()> {
     let stdout = io::stdout();
 
     // Fall back on the portable unbuffered writer.
-    print_unbuffered(handle, stdout)
+    print_unbuffered(handle, stdout, pipeline)
 }
 
 // splice fast-path does not require this allocation
-fn print_unbuffered<R: FdReadable>(
+/// Copies the input to stdout without buffering, overlapping I/O with copying.
+///
+/// POSIX requires `cat` to write each block as soon as it is read, so the writer
+/// cannot buffer. On a single thread that leaves every read syscall waiting for
+/// the previous write (and its flush) to finish. When `pipeline` is set (regular
+/// files, which never block indefinitely) a scoped reader thread keeps one chunk
+/// in flight while the main thread writes the previous one; chunks keep their
+/// order, so the bytes on stdout are unchanged. Two recycled buffers ping-pong
+/// between the threads, which keeps memory use flat.
+fn print_unbuffered<R: FdReadable + Send>(
     handle: &mut InputHandle<R>,
     stdout: io::Stdout,
+    pipeline: bool,
 ) -> CatResult<()> {
+    const BUF_SIZE: usize = 64 * 1024;
+
     // use raw syscall to remove buffering
     let mut stdout = stdout.lock();
-    let mut buf = [0; 1024 * 64];
-    loop {
-        match handle.reader.read(&mut buf) {
-            Ok(0) => return Ok(()),
-            Ok(n) => {
-                stdout
-                    .write_all(&buf[..n])
-                    .map_err(CatError::Write)?;
-                // cannot use rustix::io on Windows
-                // really bad workaround for unbuffered write <https://github.com/uutils/coreutils/issues/12188>
-                stdout
-                    .flush()
-                    .map_err(CatError::Write)?;
+
+    if !pipeline {
+        let mut buf = [0; BUF_SIZE];
+        loop {
+            match handle.reader.read(&mut buf) {
+                Ok(0) => return Ok(()),
+                Ok(n) => {
+                    stdout
+                        .write_all(&buf[..n])
+                        .map_err(CatError::Write)?;
+                    // cannot use rustix::io on Windows
+                    // really bad workaround for unbuffered write <https://github.com/uutils/coreutils/issues/12188>
+                    stdout.flush().map_err(CatError::Write)?;
+                }
+                Err(e) if e.kind() != ErrorKind::Interrupted => {
+                    return Err(e.into());
+                }
+                _ => {}
             }
-            Err(e) if e.kind() != ErrorKind::Interrupted => {
-                return Err(e.into());
-            }
-            _ => {}
         }
     }
+
+    let (chunk_tx, chunk_rx) =
+        mpsc::sync_channel::<io::Result<Vec<u8>>>(2);
+    let (recycle_tx, recycle_rx) = mpsc::channel::<Vec<u8>>();
+    let reader = &mut handle.reader;
+
+    thread::scope(|scope| {
+        scope.spawn(move || {
+            let mut buf = vec![0; BUF_SIZE];
+            loop {
+                match reader.read(&mut buf) {
+                    Ok(0) => return,
+                    Ok(n) => {
+                        if chunk_tx
+                            .send(Ok(buf[..n].to_vec()))
+                            .is_err()
+                        {
+                            return;
+                        }
+                    }
+                    Err(e)
+                        if e.kind() == ErrorKind::Interrupted => {}
+                    Err(e) => {
+                        let _ = chunk_tx.send(Err(e));
+                        return;
+                    }
+                }
+                // Reuse the allocation handed back by the writer once it no
+                // longer needs it; otherwise keep growing the pool to two.
+                if let Ok(mut next) = recycle_rx.try_recv() {
+                    next.resize(BUF_SIZE, 0);
+                    buf = next;
+                }
+            }
+        });
+
+        for chunk in &chunk_rx {
+            let chunk = chunk?;
+            stdout
+                .write_all(&chunk)
+                .map_err(CatError::Write)?;
+            // cannot use rustix::io on Windows
+            // really bad workaround for unbuffered write <https://github.com/uutils/coreutils/issues/12188>
+            stdout.flush().map_err(CatError::Write)?;
+            let _ = recycle_tx.send(chunk);
+        }
+        Ok(())
+    })
 }
 
 /// Outputs file contents to stdout in a line-by-line fashion,
