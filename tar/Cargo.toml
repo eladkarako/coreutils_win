@@ -29,13 +29,13 @@ feat_common_core = [
 
 [dependencies]
 clap = { workspace = true }
-ctor = { workspace = true }
 uucore = { workspace = true }
 
 uu_tar = { workspace = true, optional = true }
 
 [dev-dependencies]
 chrono = { workspace = true }
+ctor = { workspace = true }
 divan = { workspace = true }
 flate2 = { workspace = true }
 pretty_assertions = { workspace = true }

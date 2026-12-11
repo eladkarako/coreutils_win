@@ -6,8 +6,8 @@
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use tar::operations;
-use tar::CompressionMode;
+use uu_tar::operations;
+use uu_tar::CompressionMode;
 use tempfile::TempDir;
 
 fn main() {
@@ -231,6 +231,6 @@ fn extract_archive_20_files(bencher: divan::Bencher) {
 #[divan::bench]
 fn build_cli_command(bencher: divan::Bencher) {
     bencher.bench_local(|| {
-        divan::black_box(tar::uu_app());
+        divan::black_box(uu_tar::uu_app());
     });
 }

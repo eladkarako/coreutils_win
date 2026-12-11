@@ -954,7 +954,7 @@ mod tests {
 
         let dbreader = DbReader::new(&db).unwrap();
 
-        let stats = Statistics::new();
+        let stats = Statistics::new(false);
         let mut out = Vec::new();
         stats
             .print(&mut out, &dbreader)

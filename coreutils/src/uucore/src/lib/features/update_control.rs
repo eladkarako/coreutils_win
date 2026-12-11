@@ -128,7 +128,7 @@ pub mod arguments {
 ///     let update_mode = update_control::determine_update_mode(&matches);
 ///     assert_eq!(update_mode, UpdateMode::All)
 /// }
-
+/// ```
 pub fn determine_update_mode(matches: &ArgMatches) -> UpdateMode {
     if let Some(mode) =
         matches.get_one::<String>(arguments::OPT_UPDATE)

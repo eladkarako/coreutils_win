@@ -16,6 +16,8 @@ use std::ffi::OsString;
 
 use std::{borrow::Cow, ffi::OsStr};
 
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
+
 use u16 as NativeIntCharU;
 
 pub type NativeCharInt = NativeIntCharU;

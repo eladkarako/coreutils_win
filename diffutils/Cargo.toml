@@ -30,7 +30,6 @@ same-file = "1.0.6"
 unicode-width = "0.2.3"
 
 [dev-dependencies]
-ctor = "1.0"
 divan = { version = "6.1.0", package = "codspeed-divan-compat" }
 pretty_assertions = "1.4.1"
 rand = "0.10.4"

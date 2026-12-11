@@ -665,32 +665,6 @@ mod tests {
         assert_eq!(chunk.as_str().unwrap(), "hello world");
     }
 
-    #[rstest]
-    #[case::test_fields_mut_on_mmap_input_valid_utf8(
-        "foo", "foo\n", "bar", "foobar"
-    )]
-    #[case::test_fields_mut_on_utf8_multibyte(
-        "Ζωντανά!",
-        "Ζωντανά!\n",
-        " Δεδομένα",
-        "Ζωντανά! Δεδομένα"
-    )]
-    #[rstest]
-    #[case::subrange(
-        b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ",
-        b"",
-        10,
-        16,
-        b"ABCDEFGHIJKLMNOP"
-    )]
-    #[case::appends_after_existing_data(
-        b"abcdefghijklmnopqrstuvwxyz",
-        b"PRE:",
-        5,
-        10,
-        b"PRE:fghijklmno"
-    )]
-
     ///////////////////////////////
     // Unit tests for write_chunk()
     ///////////////////////////////

@@ -14,8 +14,10 @@ pub mod test_helpers;
 // specific binary pass it explicitly via TestScenario::cmd(BINARY_PATH).
 #[ctor::ctor(unsafe)]
 fn init() {
-    std::env::set_var(
-        "UUTESTS_BINARY_PATH",
-        env!("CARGO_BIN_EXE_find"),
-    );
+    unsafe {
+        std::env::set_var(
+            "UUTESTS_BINARY_PATH",
+            env!("CARGO_BIN_EXE_find"),
+        );
+    }
 }

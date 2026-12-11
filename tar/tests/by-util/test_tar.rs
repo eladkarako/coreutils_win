@@ -1411,7 +1411,7 @@ fn test_extract_created_from_absolute_path() {
         })
         .map(|c| c.as_os_str().display().to_string())
         .collect::<Vec<_>>()
-        .join(std::path::MAIN_SEPARATOR_STR);
+        .join(path::MAIN_SEPARATOR_STR);
 
     assert!(at.file_exists(&expected_path));
 
@@ -2007,17 +2007,17 @@ fn test_create_gzip_archive() {
         .no_output();
 
     let mut decoder = flate2::read::GzDecoder::new(
-        std::io::Cursor::new(at.read_bytes("archive.tar.gz")),
+        Cursor::new(at.read_bytes("archive.tar.gz")),
     );
     let mut decoded = Vec::new();
-    std::io::Read::read_to_end(&mut decoder, &mut decoded).unwrap();
+    Read::read_to_end(&mut decoder, &mut decoded).unwrap();
 
     let mut archive =
-        tar_crate::Archive::new(std::io::Cursor::new(decoded));
+        tar_crate::Archive::new(Cursor::new(decoded));
     let mut entries = archive.entries().unwrap();
     let mut entry = entries.next().unwrap().unwrap();
     let mut contents = String::new();
-    std::io::Read::read_to_string(&mut entry, &mut contents)
+    Read::read_to_string(&mut entry, &mut contents)
         .unwrap();
 
     assert_eq!(entry.path().unwrap().to_str(), Some("file1.txt"));

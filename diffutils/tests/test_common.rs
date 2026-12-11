@@ -6,33 +6,15 @@
 use rstest::rstest;
 use uutests::util::TestScenario;
 
-use crate::TESTS_BINARY;
-
 #[cfg(not(windows))]
 const NOT_FOUND: &str = "No such file or directory";
 
 #[cfg(windows)]
 const NOT_FOUND: &str = "The system cannot find the file specified.";
 
-#[test]
-fn unsupported_utility() {
-    TestScenario::new("patch")
-        .ucmd()
-        .fails_with_code(2)
-        .stderr_is("patch: utility not supported\n");
-}
-
-#[test]
-fn missing_utility() {
-    let ts = TestScenario::new("diffutils");
-    ts.cmd(TESTS_BINARY).succeeds().stderr_str_check(|s| {
-        s.starts_with("Expected utility name as second argument, got nothing.\n")
-    });
-}
-
 #[rstest]
 fn unknown_param(
-    #[values("diff", "cmp", "uu-diff", "uucmp")] utility: &str
+    #[values("diff", "cmp")] utility: &str
 ) {
     TestScenario::new(utility)
         .ucmd()

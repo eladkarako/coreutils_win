@@ -11,10 +11,9 @@ pub const TESTS_BINARY: &str = env!("CARGO_BIN_EXE_tar");
 fn init() {
     unsafe {
         // Necessary for uutests to be able to find the binary
-        std::env::set_var("UUTESTS_BINARY_PATH", TESTS_BINARY);
+        env::set_var("UUTESTS_BINARY_PATH", TESTS_BINARY);
     }
 }
 
-#[cfg(feature = "tar")]
 #[path = "by-util/test_tar.rs"]
 mod test_tar;
