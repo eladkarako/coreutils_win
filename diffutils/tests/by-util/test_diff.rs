@@ -6,7 +6,6 @@
 use diffutilslib::assert_diff_eq;
 
 use rstest::rstest;
-use std::fs::File;
 use uutests::{at_and_ts, new_ucmd};
 
 #[rstest]
@@ -478,8 +477,8 @@ fn compare_directories() {
     let left = "left";
     let right = "right";
     for dir in [left, right] {
-        at.mkdir_all(&format!("{dir}/nested/inner"));
-        at.write(&format!("{dir}/equal"), "same\n");
+        at.mkdir_all(format!("{dir}/nested/inner"));
+        at.write(format!("{dir}/equal"), "same\n");
     }
     at.write("left/changed", "old\n");
     at.write("right/changed", "new\n");
@@ -561,10 +560,10 @@ fn directory_name_matching() {
     at.mkdir_all("left/lib");
     at.mkdir_all("right/lib");
     for name in ["Readme", "notes", "lib/early"] {
-        at.write(&format!("{left}/{name}"), "v1\n");
+        at.write(format!("{left}/{name}"), "v1\n");
     }
     for name in ["readme", "Notes", "Todo", "lib/EARLY"] {
-        at.write(&format!("{right}/{name}"), "v1\n");
+        at.write(format!("{right}/{name}"), "v1\n");
     }
     // Names differing only by case can only coexist on case-sensitive file
     // systems; there, they pair in byte order.

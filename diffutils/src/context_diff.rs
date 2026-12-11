@@ -920,7 +920,7 @@ mod tests {
                                 if alef.is_empty() && bet.is_empty()
                                 {
                                     continue;
-                                };
+                                }
                                 // This test diff is intentionally reversed.
                                 // We want it to turn the alef into bet.
                                 let patched =

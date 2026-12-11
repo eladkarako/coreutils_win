@@ -2254,12 +2254,12 @@ fn test_uppercase_delete_prevents_automatic_printing() {
 #[case::block_simple_range(
     &[
         "-e",
-        r#"
+        r"
 4,12 {
 	s/^/^/
 	s/$/$/
 	s/_/T/
-}"#,
+}",
         LINES1
     ],
     "block_simple_range"
@@ -2267,12 +2267,12 @@ fn test_uppercase_delete_prevents_automatic_printing() {
 #[case::block_negative_range(
     &[
         "-e",
-        r#"
+        r"
 4,12 !{
 	s/^/^/
 	s/$/$/
 	s/_/T/
-}"#,
+}",
         LINES1
     ],
     "block_negative_range"
@@ -2280,12 +2280,12 @@ fn test_uppercase_delete_prevents_automatic_printing() {
 #[case::block_negative_range_2(
     &[
         "-e",
-        r#"
+        r"
 4,12 !{
 	s/^/^/
 	s/$/$/
 	s/_/T/
-}"#,
+}",
         LINES1,
         LINES2
     ],
@@ -2294,14 +2294,14 @@ fn test_uppercase_delete_prevents_automatic_printing() {
 #[case::block_nested_selection(
     &[
         "-e",
-        r#"
+        r"
 4,12 {
 	s/^/^/
 	/6/,/10/ {
 		s/$/$/
 		/8/ s/_/T/
 	}
-}"#,
+}",
         LINES1
     ],
     "block_nested_selection"
@@ -2309,14 +2309,14 @@ fn test_uppercase_delete_prevents_automatic_printing() {
 #[case::block_nested_negative_selection(
     &[
         "-e",
-        r#"
+        r"
 4,12 !{
 	s/^/^/
 	/6/,/10/ !{
 		s/$/$/
 		/8/ !s/_/T/
 	}
-}"#,
+}",
         LINES1
     ],
     "block_nested_negative_selection"
@@ -2333,7 +2333,7 @@ fn command_blocks(
     &[
         "-n",
         "-e",
-        r#"
+        r"
 b label4
 :label3
 s/^/label3_/p
@@ -2348,7 +2348,7 @@ b
 s/^/label2_/p
 b label3
 :end
-"#,
+",
         LINES1
     ],
     "branch_plain"
@@ -2357,13 +2357,13 @@ b label3
     &[
         "-n",
         "-e",
-        r#"
+        r"
 s/l1_/l2_/
 t ok
 b
 :ok
 s/^/tested /p
-"#,
+",
         LINES1,
         LINES2
     ],
@@ -2374,14 +2374,14 @@ s/^/tested /p
     &[
         "-n",
         "-e",
-        r#"
+        r"
 5,8b inside
 1,5 {
 	s/^/^/p
 	:inside
 	s/$/$/p
 }
-"#,
+",
         LINES1
     ],
     "branch_to_block"
@@ -2391,7 +2391,7 @@ s/^/tested /p
     &[
         "-n",
         "-e",
-        r#"
+        r"
 1,8s/^/^/
 t l1
 :l1
@@ -2400,7 +2400,7 @@ s/$/$/p
 b
 :l2
 s/^/ERROR/
-"#,
+",
         LINES1
     ],
     "branch_test_clears"
@@ -2410,14 +2410,14 @@ s/^/ERROR/
     &[
         "-n",
         "-e",
-        r#"
+        r"
 t l2
 1,8s/^/^/p
 2,7N
 b
 :l2
 s/^/ERROR/p
-"#,
+",
         LINES1
     ],
     "branch_cycle_clears"
@@ -2425,12 +2425,12 @@ s/^/ERROR/p
 #[case::branch_conditional_boundary(
     &[
         "-e",
-        r#"
+        r"
 {
 :b
 }
 s/l/m/
-tb"#,
+tb",
         LINES1
     ],
     "branch_conditional_boundary"
@@ -2443,13 +2443,13 @@ tb"#,
     &[
         "-n",
         "-e",
-        r#"
+        r"
 s/2$/X/
 Tskip
 s/^/SUB /
 :skip
 p
-"#,
+",
         LINES1
     ],
     "branch_no_sub_simple"
@@ -2463,7 +2463,7 @@ p
     &[
         "-n",
         "-e",
-        r#"
+        r"
 s/^/^/
 Tx
 Ty
@@ -2472,7 +2472,7 @@ s/^/NOTCLEARED /p
 b
 :y
 s/^/CLEARED /p
-"#,
+",
         LINES1
     ],
     "branch_no_sub_clears"
@@ -2505,10 +2505,10 @@ fn test_branch_no_sub_non_posix() {
 #[case::text_simple_insert(
     &[
         "-e",
-        r#"
+        r"
 2,4i\
 extra
-"#,
+",
         LINES1
     ],
     "text_simple_insert"
@@ -2516,10 +2516,10 @@ extra
 #[case::text_simple_append(
     &[
         "-e",
-        r#"
+        r"
 2,4a\
 extra
-"#,
+",
         LINES1
     ],
     "text_simple_append"
@@ -2542,11 +2542,11 @@ fn text_commands(
 #[case::text_insert_quit(
     &[
         "-e",
-        r#"
+        r"
 5i\
 hello
 5q
-"#,
+",
         LINES1
     ],
     "text_insert_quit"
@@ -2555,12 +2555,12 @@ hello
     &[
         "-n",
         "-e",
-        r#"
+        r"
 s/^/before_i/p
 20i\
 inserted
 s/^/after_i/p
-"#,
+",
         LINES1,
         LINES2
     ],
@@ -2570,13 +2570,13 @@ s/^/after_i/p
     &[
         "-n",
         "-e",
-        r#"
+        r"
 5,12s/^/5-12/
 s/^/before_a/p
 /5-12/a\
 appended
 s/^/after_a/p
-"#,
+",
         LINES1,
         LINES2
     ],
@@ -2586,13 +2586,13 @@ s/^/after_a/p
     &[
         "-n",
         "-e",
-        r#"
+        r"
 s/^/^/p
 /l1_/a\
 appended
 8,10N
 s/$/$/p
-"#,
+",
         LINES1,
         LINES2
     ],
@@ -2602,10 +2602,10 @@ s/$/$/p
     &[
         "-n",
         "-e",
-        r#"
+        r"
 c\
 hello
-"#,
+",
         LINES1
     ],
     "text_change_global"
@@ -2613,10 +2613,10 @@ hello
 #[case::text_change_line(
     &[
         "-e",
-        r#"
+        r"
 8c\
 hello
-"#,
+",
         LINES1
     ],
     "text_change_line"
@@ -2624,10 +2624,10 @@ hello
 #[case::text_change_range(
     &[
         "-e",
-        r#"
+        r"
 3,14c\
 hello
-"#,
+",
         LINES1
     ],
     "text_change_range"
@@ -2635,10 +2635,10 @@ hello
 #[case::text_change_reverse_range(
     &[
         "-e",
-        r#"
+        r"
 8,3c\
 hello
-"#,
+",
         LINES1
     ],
     "text_change_reverse_range"
@@ -2648,11 +2648,11 @@ hello
     &[
         "-n",
         "-e",
-        r#"
+        r"
 c\
 changed
 p
-"#,
+",
         LINES1
     ],
     "text_change_print"
@@ -2838,14 +2838,14 @@ fn write_dev_stdout_with_in_place() -> std::io::Result<()> {
     // With -i, /dev/stdout is still the terminal, not the edited file.
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("input");
-    std::fs::write(&path, "a\nb\n")?;
+    fs::write(&path, "a\nb\n")?;
 
     new_ucmd!()
         .args(&["-i", "s/a/X/w /dev/stdout", path.to_str().unwrap()])
         .succeeds()
         .stdout_is("X\n");
 
-    assert_eq!(std::fs::read_to_string(&path)?, "X\nb\n");
+    assert_eq!(fs::read_to_string(&path)?, "X\nb\n");
     Ok(())
 }
 
@@ -3288,7 +3288,7 @@ fn in_place_edit_replace() -> std::io::Result<()> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("input");
 
-    std::fs::write(&path, "hello, world\n")?;
+    fs::write(&path, "hello, world\n")?;
 
     new_ucmd!()
         .args(&[
@@ -3299,7 +3299,7 @@ fn in_place_edit_replace() -> std::io::Result<()> {
         ])
         .succeeds();
 
-    let actual = std::fs::read_to_string(&path)?;
+    let actual = fs::read_to_string(&path)?;
 
     assert_eq!(actual, "hello, universe\n");
     Ok(())
@@ -3311,13 +3311,13 @@ fn in_place_edit_script_after_bare_i() -> std::io::Result<()> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("input");
 
-    std::fs::write(&path, "hello, world\n")?;
+    fs::write(&path, "hello, world\n")?;
 
     new_ucmd!()
         .args(&["-i", "s/world/universe/", path.to_str().unwrap()])
         .succeeds();
 
-    let actual = std::fs::read_to_string(&path)?;
+    let actual = fs::read_to_string(&path)?;
     assert_eq!(actual, "hello, universe\n");
     Ok(())
 }
@@ -3336,7 +3336,7 @@ fn in_place_edit_detached_suffix_is_not_suffix(
 ) -> std::io::Result<()> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("input");
-    std::fs::write(&path, "hello, world\n")?;
+    fs::write(&path, "hello, world\n")?;
 
     new_ucmd!()
         .args(args)
@@ -3353,7 +3353,7 @@ fn in_place_edit_backup() -> std::io::Result<()> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("input");
 
-    std::fs::write(&path, b"hello, world\n")?;
+    fs::write(&path, b"hello, world\n")?;
 
     new_ucmd!()
         .args(&[
@@ -3365,7 +3365,7 @@ fn in_place_edit_backup() -> std::io::Result<()> {
         .succeeds();
 
     // Read edited file
-    let actual = std::fs::read_to_string(&path)?;
+    let actual = fs::read_to_string(&path)?;
     assert_eq!(actual, "hello, universe\n");
 
     // Read backup file
@@ -3375,7 +3375,7 @@ fn in_place_edit_backup() -> std::io::Result<()> {
             .unwrap()
             .to_string_lossy()
     ));
-    let backup = std::fs::read_to_string(&backup_path)?;
+    let backup = fs::read_to_string(&backup_path)?;
     assert_eq!(backup, "hello, world\n");
 
     Ok(())
@@ -3397,15 +3397,15 @@ fn in_place_edit_backup_forms(
 ) -> std::io::Result<()> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("input");
-    std::fs::write(&path, "hello, world\n")?;
+    fs::write(&path, "hello, world\n")?;
 
     new_ucmd!()
         .args(&[arg, "s/world/universe/p", path.to_str().unwrap()])
         .succeeds();
 
-    assert_eq!(std::fs::read_to_string(&path)?, expected);
+    assert_eq!(fs::read_to_string(&path)?, expected);
     assert_eq!(
-        std::fs::read_to_string(dir.path().join("input.bak"))?,
+        fs::read_to_string(dir.path().join("input.bak"))?,
         "hello, world\n"
     );
     Ok(())
@@ -3415,11 +3415,11 @@ fn in_place_edit_backup_forms(
 #[test]
 fn script_file_named_like_in_place_option() -> std::io::Result<()> {
     let dir = tempfile::tempdir()?;
-    std::fs::write(
+    fs::write(
         dir.path().join("-ifoo.sed"),
         "s/world/universe/\n",
     )?;
-    std::fs::write(dir.path().join("input"), "hello, world\n")?;
+    fs::write(dir.path().join("input"), "hello, world\n")?;
 
     new_ucmd!()
         .current_dir(dir.path())
@@ -3428,7 +3428,7 @@ fn script_file_named_like_in_place_option() -> std::io::Result<()> {
         .stdout_is("hello, universe\n");
 
     assert_eq!(
-        std::fs::read_to_string(dir.path().join("input"))?,
+        fs::read_to_string(dir.path().join("input"))?,
         "hello, world\n"
     );
     Ok(())
@@ -3449,8 +3449,8 @@ fn two_inputs(
     let dir = tempfile::tempdir()?;
     let path1 = dir.path().join("input1");
     let path2 = dir.path().join("input2");
-    std::fs::write(&path1, first)?;
-    std::fs::write(&path2, second)?;
+    fs::write(&path1, first)?;
+    fs::write(&path2, second)?;
     Ok((dir, path1, path2))
 }
 
@@ -3534,12 +3534,12 @@ fn in_place_edit_separate(
     new_ucmd!().args(&argv).succeeds();
 
     assert_eq!(
-        std::fs::read_to_string(&path1)?,
+        fs::read_to_string(&path1)?,
         expected1,
         "first file"
     );
     assert_eq!(
-        std::fs::read_to_string(&path2)?,
+        fs::read_to_string(&path2)?,
         expected2,
         "second file"
     );
@@ -3561,14 +3561,14 @@ fn in_place_edit_separate_backup() -> std::io::Result<()> {
         ])
         .succeeds();
 
-    assert_eq!(std::fs::read_to_string(&path1)?, "a1\na2\n");
-    assert_eq!(std::fs::read_to_string(&path2)?, "b1\nb2\n");
+    assert_eq!(fs::read_to_string(&path1)?, "a1\na2\n");
+    assert_eq!(fs::read_to_string(&path2)?, "b1\nb2\n");
     assert_eq!(
-        std::fs::read_to_string(dir.path().join("input1.bak"))?,
+        fs::read_to_string(dir.path().join("input1.bak"))?,
         "a1\na2\na3\n"
     );
     assert_eq!(
-        std::fs::read_to_string(dir.path().join("input2.bak"))?,
+        fs::read_to_string(dir.path().join("input2.bak"))?,
         "b1\nb2\nb3\n"
     );
     Ok(())

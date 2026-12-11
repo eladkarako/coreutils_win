@@ -108,7 +108,7 @@ fn find_ok_declined() {
 
 #[test]
 fn find_exec() {
-    let temp_dir = tempfile::Builder::new()
+    let temp_dir = Builder::new()
         .prefix("find_exec")
         .tempdir()
         .unwrap();
@@ -205,7 +205,7 @@ fn find_execdir() {
 
 #[test]
 fn find_exec_multi() {
-    let temp_dir = tempfile::Builder::new()
+    let temp_dir = Builder::new()
         .prefix("find_exec_multi")
         .tempdir()
         .unwrap();

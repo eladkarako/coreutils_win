@@ -824,7 +824,7 @@ mod tests {
     #[test]
     fn parse_args_handles_single_dash() {
         // Apparently "-" should be treated as a directory name.
-        let parsed_info = super::parse_args(&["-"])
+        let parsed_info = parse_args(&["-"])
             .expect("parsing should succeed");
         assert_eq!(parsed_info.paths, ["-"]);
     }
@@ -832,7 +832,7 @@ mod tests {
     #[test]
     fn parse_args_bad_flag() {
         //
-        let result = super::parse_args(&["-asdadsafsfsadcs"]);
+        let result = parse_args(&["-asdadsafsfsadcs"]);
         if let Err(e) = result {
             assert_eq!(
                 e.to_string(),
@@ -845,41 +845,41 @@ mod tests {
 
     #[test]
     fn parse_optimize_flag() {
-        let parsed_info = super::parse_args(&["-O0", ".", "-print"])
+        let parsed_info = parse_args(&["-O0", ".", "-print"])
             .expect("parsing should succeed");
         assert_eq!(parsed_info.paths, ["."]);
     }
 
     #[test]
     fn parse_h_flag() {
-        let parsed_info = super::parse_args(&["-H"])
+        let parsed_info = parse_args(&["-H"])
             .expect("parsing should succeed");
         assert_eq!(parsed_info.config.follow, Follow::Roots);
     }
 
     #[test]
     fn parse_l_flag() {
-        let parsed_info = super::parse_args(&["-L"])
+        let parsed_info = parse_args(&["-L"])
             .expect("parsing should succeed");
         assert_eq!(parsed_info.config.follow, Follow::Always);
     }
 
     #[test]
     fn parse_p_flag() {
-        let parsed_info = super::parse_args(&["-P"])
+        let parsed_info = parse_args(&["-P"])
             .expect("parsing should succeed");
         assert_eq!(parsed_info.config.follow, Follow::Never);
     }
 
     #[test]
     fn parse_flag_then_double_dash() {
-        super::parse_args(&["-P", "--"])
+        parse_args(&["-P", "--"])
             .expect("parsing should succeed");
     }
 
     #[test]
     fn parse_double_dash_then_flag() {
-        super::parse_args(&["--", "-P"])
+        parse_args(&["--", "-P"])
             .err()
             .expect("parsing should fail");
     }
@@ -1440,7 +1440,7 @@ mod tests {
 
         for &x in &x_options {
             for &y in &y_options {
-                let arg = &format!("-newer{x}{y}").to_string();
+                let arg = &format!("-newer{x}{y}");
                 let deps = FakeDependencies::new();
                 let rc = find_main(
                     &[

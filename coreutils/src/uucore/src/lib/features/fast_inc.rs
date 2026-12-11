@@ -129,89 +129,89 @@ mod tests {
 
     #[test]
     fn test_fast_inc_simple() {
-        let mut val = Vec::from("...0_".as_bytes());
+        let mut val = Vec::from(b"...0_");
         let mut start: usize = 3;
-        let inc = "4".as_bytes();
+        let inc = b"4";
         fast_inc(val.as_mut(), &mut start, 4, inc);
         assert_eq!(start, 3);
-        assert_eq!(val, "...4_".as_bytes());
+        assert_eq!(val, b"...4_");
         fast_inc(val.as_mut(), &mut start, 4, inc);
         assert_eq!(start, 3);
-        assert_eq!(val, "...8_".as_bytes());
+        assert_eq!(val, b"...8_");
         fast_inc(val.as_mut(), &mut start, 4, inc);
         assert_eq!(start, 2); // carried 1 more digit
-        assert_eq!(val, "..12_".as_bytes());
+        assert_eq!(val, b"..12_");
 
-        let mut val = Vec::from("0_".as_bytes());
+        let mut val = Vec::from(b"0_");
         let mut start: usize = 0;
-        let inc = "2".as_bytes();
+        let inc = b"2";
         fast_inc(val.as_mut(), &mut start, 1, inc);
         assert_eq!(start, 0);
-        assert_eq!(val, "2_".as_bytes());
+        assert_eq!(val, b"2_");
         fast_inc(val.as_mut(), &mut start, 1, inc);
         assert_eq!(start, 0);
-        assert_eq!(val, "4_".as_bytes());
+        assert_eq!(val, b"4_");
         fast_inc(val.as_mut(), &mut start, 1, inc);
         assert_eq!(start, 0);
-        assert_eq!(val, "6_".as_bytes());
+        assert_eq!(val, b"6_");
     }
 
     // Check that we handle increment > val correctly.
     #[test]
     fn test_fast_inc_large_inc() {
-        let mut val = Vec::from("...7_".as_bytes());
+        let mut val = Vec::from(b"...7_");
         let mut start: usize = 3;
-        let inc = "543".as_bytes();
+        let inc = b"543";
         fast_inc(val.as_mut(), &mut start, 4, inc);
         assert_eq!(start, 1); // carried 2 more digits
-        assert_eq!(val, ".550_".as_bytes());
+        assert_eq!(val, b".550_");
         fast_inc(val.as_mut(), &mut start, 4, inc);
         assert_eq!(start, 0); // carried 1 more digit
-        assert_eq!(val, "1093_".as_bytes());
+        assert_eq!(val, b"1093_");
     }
 
     // Check that we handle longer carries
     #[test]
     fn test_fast_inc_carry() {
-        let mut val = Vec::from(".999_".as_bytes());
+        let mut val = Vec::from(b".999_");
         let mut start: usize = 1;
-        let inc = "1".as_bytes();
+        let inc = b"1";
         fast_inc(val.as_mut(), &mut start, 4, inc);
         assert_eq!(start, 0);
-        assert_eq!(val, "1000_".as_bytes());
+        assert_eq!(val, b"1000_");
 
-        let mut val = Vec::from(".999_".as_bytes());
+        let mut val = Vec::from(b".999_");
         let mut start: usize = 1;
-        let inc = "11".as_bytes();
+        let inc = b"11";
         fast_inc(val.as_mut(), &mut start, 4, inc);
         assert_eq!(start, 0);
-        assert_eq!(val, "1010_".as_bytes());
+        assert_eq!(val, b"1010_");
     }
 
     #[test]
     fn test_fast_inc_one_simple() {
-        let mut val = Vec::from("...8_".as_bytes());
+        let mut val = Vec::from(b"...8_");
         let mut start: usize = 3;
         fast_inc_one(val.as_mut(), &mut start, 4);
         assert_eq!(start, 3);
-        assert_eq!(val, "...9_".as_bytes());
+        assert_eq!(val, b"...9_");
         fast_inc_one(val.as_mut(), &mut start, 4);
         assert_eq!(start, 2); // carried 1 more digit
-        assert_eq!(val, "..10_".as_bytes());
+        assert_eq!(val, b"..10_");
         fast_inc_one(val.as_mut(), &mut start, 4);
         assert_eq!(start, 2);
-        assert_eq!(val, "..11_".as_bytes());
+        assert_eq!(val, b"..11_");
 
-        let mut val = Vec::from("0_".as_bytes());
+        let mut val = Vec::from(b"0_");
         let mut start: usize = 0;
         fast_inc_one(val.as_mut(), &mut start, 1);
         assert_eq!(start, 0);
-        assert_eq!(val, "1_".as_bytes());
+        assert_eq!(val, b"1_");
         fast_inc_one(val.as_mut(), &mut start, 1);
         assert_eq!(start, 0);
-        assert_eq!(val, "2_".as_bytes());
+        assert_eq!(val, b"2_");
         fast_inc_one(val.as_mut(), &mut start, 1);
         assert_eq!(start, 0);
-        assert_eq!(val, "3_".as_bytes());
+        assert_eq!(val, b"3_");
     }
 }

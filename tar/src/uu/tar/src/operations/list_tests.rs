@@ -21,13 +21,13 @@ fn write_zstd_tar(archive_path: &Path) {
             .append_data(
                 &mut header,
                 "listed.txt",
-                std::io::Cursor::new("hello"),
+                io::Cursor::new("hello"),
             )
             .unwrap();
         builder.finish().unwrap();
     }
     let compressed =
-        zstd::stream::encode_all(std::io::Cursor::new(tar_bytes), 0)
+        zstd::stream::encode_all(io::Cursor::new(tar_bytes), 0)
             .unwrap();
     fs::write(archive_path, compressed).unwrap();
 }

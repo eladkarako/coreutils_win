@@ -1596,6 +1596,34 @@ pub struct TestScenario {
     pub util_name: String,
     pub fixtures: AtPath,
     tmpd: Rc<TempDir>,
+}
+
+impl TestScenario {
+    pub fn new<T>(util_name: T) -> Self
+    where
+        T: AsRef<str>,
+    {
+        let tmpd = Rc::new(TempDir::new().unwrap());
+        println!("bin: {:?}", get_tests_binary!());
+        let ts = Self {
+            bin_path: PathBuf::from(get_tests_binary!()),
+            util_name: util_name.as_ref().into(),
+            fixtures: AtPath::new(tmpd.as_ref().path()),
+            tmpd,
+        };
+        let mut fixture_path_builder = env::current_dir().unwrap();
+        fixture_path_builder.push(TESTS_DIR);
+        fixture_path_builder.push(FIXTURES_DIR);
+        fixture_path_builder.push(util_name.as_ref());
+        if fs::metadata(&fixture_path_builder)
+            .is_ok_and(|m| m.is_dir())
+        {
+            recursive_copy(&fixture_path_builder, &ts.fixtures.subdir)
+                .unwrap();
+        }
+        ts
+    }
+
     /// Returns builder for invoking the target uutils binary. Paths given are
     /// treated relative to the environment's unique temporary test directory.
     pub fn ucmd(&self) -> UCommand {
@@ -1636,12 +1664,6 @@ pub struct TestScenario {
     ) -> UCommand {
         UCommand::with_util(util_name, self.tmpd.clone())
     }
-
-}
-
-impl Drop for TestScenario {
-    fn drop(&mut self) {
-    }
 }
 
 /// A `UCommand` is a builder wrapping an individual Command that provides several additional features:
@@ -1674,6 +1696,25 @@ pub struct UCommand {
     stdout: Option<Stdio>,
     stderr: Option<Stdio>,
     bytes_into_stdin: Option<Vec<u8>>,
+    stderr_to_stdout: bool,
+    timeout: Option<Duration>,
+    tmpd: Option<Rc<TempDir>>, // drop last
+}
+
+impl UCommand {
+    /// Create a new plain [`UCommand`].
+    ///
+    /// Executes a command that must be given as argument (for example with [`UCommand::arg`] in a
+    /// shell (`sh -c` on unix platforms or `cmd /C` on windows).
+    ///
+    /// Per default the environment is cleared and the working directory is set to an individual
+    /// temporary directory for safety purposes.
+    pub fn new() -> Self {
+        Self {
+            ..Default::default()
+        }
+    }
+
     /// Create a [`UCommand`] for a specific uutils utility.
     ///
     /// Sets the temporary directory to `tmpd` and the execution binary to the path where

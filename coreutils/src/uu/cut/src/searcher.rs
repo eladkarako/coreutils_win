@@ -51,16 +51,16 @@ mod exact_searcher_tests {
 
     #[test]
     fn test_normal() {
-        let matcher = ExactMatcher::new("a".as_bytes());
-        let iter = Searcher::new(&matcher, "a.a.a".as_bytes());
+        let matcher = ExactMatcher::new(b"a");
+        let iter = Searcher::new(&matcher, b"a.a.a");
         let items: Vec<(usize, usize)> = iter.collect();
         assert_eq!(vec![(0, 1), (2, 3), (4, 5)], items);
     }
 
     #[test]
     fn test_empty() {
-        let matcher = ExactMatcher::new("a".as_bytes());
-        let iter = Searcher::new(&matcher, "".as_bytes());
+        let matcher = ExactMatcher::new(b"a");
+        let iter = Searcher::new(&matcher, b"");
         let items: Vec<(usize, usize)> = iter.collect();
         assert!(items.is_empty());
     }
@@ -69,7 +69,7 @@ mod exact_searcher_tests {
         line: &[u8],
         expected: &[(usize, usize)],
     ) {
-        let matcher = ExactMatcher::new("ab".as_bytes());
+        let matcher = ExactMatcher::new(b"ab");
         let iter = Searcher::new(&matcher, line);
         let items: Vec<(usize, usize)> = iter.collect();
         assert_eq!(expected, items);
@@ -78,35 +78,35 @@ mod exact_searcher_tests {
     #[test]
     fn test_multibyte_normal() {
         test_multibyte(
-            "...ab...ab...".as_bytes(),
+            b"...ab...ab...",
             &[(3, 5), (8, 10)],
         );
     }
 
     #[test]
     fn test_multibyte_needle_head_at_end() {
-        test_multibyte("a".as_bytes(), &[]);
+        test_multibyte(b"a", &[]);
     }
 
     #[test]
     fn test_multibyte_starting_needle() {
-        test_multibyte("ab...ab...".as_bytes(), &[(0, 2), (5, 7)]);
+        test_multibyte(b"ab...ab...", &[(0, 2), (5, 7)]);
     }
 
     #[test]
     fn test_multibyte_trailing_needle() {
-        test_multibyte("...ab...ab".as_bytes(), &[(3, 5), (8, 10)]);
+        test_multibyte(b"...ab...ab", &[(3, 5), (8, 10)]);
     }
 
     #[test]
     fn test_multibyte_first_byte_false_match() {
-        test_multibyte("aA..aCaC..ab..aD".as_bytes(), &[(10, 12)]);
+        test_multibyte(b"aA..aCaC..ab..aD", &[(10, 12)]);
     }
 
     #[test]
     fn test_searcher_with_exact_matcher() {
-        let matcher = ExactMatcher::new("<>".as_bytes());
-        let haystack = "<><>a<>b<><>cd<><>".as_bytes();
+        let matcher = ExactMatcher::new(b"<>");
+        let haystack = b"<><>a<>b<><>cd<><>";
         let mut searcher = Searcher::new(&matcher, haystack);
         assert_eq!(searcher.next(), Some((0, 2)));
         assert_eq!(searcher.next(), Some((2, 4)));
@@ -128,7 +128,7 @@ mod whitespace_searcher_tests {
     #[test]
     fn test_space() {
         let matcher = WhitespaceMatcher {};
-        let iter = Searcher::new(&matcher, " . . ".as_bytes());
+        let iter = Searcher::new(&matcher, b" . . ");
         let items: Vec<(usize, usize)> = iter.collect();
         assert_eq!(vec![(0, 1), (2, 3), (4, 5)], items);
     }
@@ -136,7 +136,7 @@ mod whitespace_searcher_tests {
     #[test]
     fn test_tab() {
         let matcher = WhitespaceMatcher {};
-        let iter = Searcher::new(&matcher, "\t.\t.\t".as_bytes());
+        let iter = Searcher::new(&matcher, b"\t.\t.\t");
         let items: Vec<(usize, usize)> = iter.collect();
         assert_eq!(vec![(0, 1), (2, 3), (4, 5)], items);
     }
@@ -144,7 +144,7 @@ mod whitespace_searcher_tests {
     #[test]
     fn test_empty() {
         let matcher = WhitespaceMatcher {};
-        let iter = Searcher::new(&matcher, "".as_bytes());
+        let iter = Searcher::new(&matcher, b"");
         let items: Vec<(usize, usize)> = iter.collect();
         assert!(items.is_empty());
     }
@@ -162,25 +162,25 @@ mod whitespace_searcher_tests {
     #[test]
     fn test_multispace_normal() {
         test_multispace(
-            "...  ... \t...\t ... \t ...".as_bytes(),
+            b"...  ... \t...\t ... \t ...",
             &[(3, 5), (8, 10), (13, 15), (18, 21)],
         );
     }
 
     #[test]
     fn test_multispace_begin() {
-        test_multispace(" \t\t...".as_bytes(), &[(0, 3)]);
+        test_multispace(b" \t\t...", &[(0, 3)]);
     }
 
     #[test]
     fn test_multispace_end() {
-        test_multispace("...\t  ".as_bytes(), &[(3, 6)]);
+        test_multispace(b"...\t  ", &[(3, 6)]);
     }
 
     #[test]
     fn test_searcher_with_whitespace_matcher() {
         let matcher = WhitespaceMatcher {};
-        let haystack = "\t a b \t cd\t\t".as_bytes();
+        let haystack = b"\t a b \t cd\t\t";
         let mut searcher = Searcher::new(&matcher, haystack);
         assert_eq!(searcher.next(), Some((0, 2)));
         assert_eq!(searcher.next(), Some((3, 4)));

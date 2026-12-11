@@ -532,7 +532,7 @@ pub mod testcmds {
         ) -> Result<(), String> {
             // Note catch_unwind() does _not_ hide error messages, stack traces, etc.
             catch_unwind(|| {
-                let _ = (cmd.validate)(cmd);
+                let () = (cmd.validate)(cmd);
             })
                 .map_err(find_panic_message)
         }
@@ -566,10 +566,7 @@ pub mod testcmds {
             let output = Command::new(myself.cmd)
                 .arg("--version")
                 .output()
-                .expect(
-                    format!("`{} --version` failed", myself.cmd)
-                        .as_str(),
-                );
+                .unwrap_or_else(|_| panic!("`{} --version` failed", myself.cmd));
             // Non-GNU versions have subtle differences. When some newlines are missing in some test
             // patches, the macOS version can even stall the whole test run.
             assert!(output.stdout.starts_with(b"GNU patch"));

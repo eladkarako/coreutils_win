@@ -334,9 +334,7 @@ mod tests {
             _ => panic!("expected UpToLine pattern"),
         }
         match patterns.get(1) {
-            Some(Pattern::UpToLine(42, ExecutePattern::Always)) => {
-                ()
-            }
+            Some(Pattern::UpToLine(42, ExecutePattern::Always)) => {}
             _ => panic!("expected UpToLine pattern"),
         }
         match patterns.get(2) {

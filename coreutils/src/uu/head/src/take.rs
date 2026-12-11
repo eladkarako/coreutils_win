@@ -449,7 +449,7 @@ mod tests {
         assert_eq!(take_all_buffer.remaining_bytes(), 0);
         assert_eq!(
             take_all_buffer.remaining_buffer(),
-            "".as_bytes()
+            b""
         );
     }
 
@@ -480,7 +480,7 @@ mod tests {
         assert_eq!(take_all_buffer.remaining_bytes(), 0);
         assert_eq!(
             take_all_buffer.remaining_buffer(),
-            "".as_bytes()
+            b""
         );
 
         // Now do a write_all on an empty TakeAllBuffer. Confirm correct behavior.
@@ -537,7 +537,7 @@ mod tests {
         assert_eq!(take_all_buffer.remaining_bytes(), 0);
         assert_eq!(
             take_all_buffer.remaining_buffer(),
-            "".as_bytes()
+            b""
         );
 
         // Write 1 more byte - i.e. confirm behavior on already empty buffer.
@@ -552,7 +552,7 @@ mod tests {
         assert_eq!(take_all_buffer.remaining_bytes(), 0);
         assert_eq!(
             take_all_buffer.remaining_buffer(),
-            "".as_bytes()
+            b""
         );
     }
 
@@ -587,7 +587,7 @@ mod tests {
         assert_eq!(write_result.terminated_lines, lines_to_write);
         assert_eq!(
             output_reader.get_ref().as_slice(),
-            "a\n".as_bytes()
+            b"a\n"
         );
         assert!(!take_all_lines_buffer.is_empty());
         assert_eq!(take_all_lines_buffer.terminated_lines(), 2);
@@ -606,7 +606,7 @@ mod tests {
         assert_eq!(write_result.terminated_lines, lines_to_write);
         assert_eq!(
             output_reader.get_ref().as_slice(),
-            "b\n".as_bytes()
+            b"b\n"
         );
         assert!(!take_all_lines_buffer.is_empty());
         assert_eq!(take_all_lines_buffer.terminated_lines(), 1);
@@ -625,7 +625,7 @@ mod tests {
         assert_eq!(write_result.terminated_lines, 1);
         assert_eq!(
             output_reader.get_ref().as_slice(),
-            "c\ndef".as_bytes()
+            b"c\ndef"
         );
         assert!(take_all_lines_buffer.is_empty());
         assert_eq!(take_all_lines_buffer.terminated_lines(), 0);

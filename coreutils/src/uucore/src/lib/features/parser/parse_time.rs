@@ -169,7 +169,7 @@ mod tests {
     fn test_units() {
         assert_eq!(
             from_str("2d", true),
-            Ok(Duration::from_secs(60 * 60 * 24 * 2))
+            Ok(Duration::from_hours(48))
         );
         assert!(from_str("2d", false).is_err());
     }
@@ -337,7 +337,7 @@ mod tests {
         );
         assert_eq!(
             from_str("0xfh", true),
-            Ok(Duration::from_secs(15 * 3600))
+            Ok(Duration::from_hours(15))
         );
     }
 

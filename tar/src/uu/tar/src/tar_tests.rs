@@ -59,9 +59,9 @@ fn test_keystring_rejects_empty() {
 
 // --- expand_posix_keystring ---
 
-fn osvec(v: &[&str]) -> Vec<std::ffi::OsString> {
+fn osvec(v: &[&str]) -> Vec<OsString> {
     v.iter()
-     .map(std::ffi::OsString::from)
+     .map(OsString::from)
      .collect()
 }
 
@@ -140,7 +140,7 @@ fn test_expand_cbf() {
 fn test_uumain_dispatches_zstd_create_list_extract() {
     let tempdir = tempdir().unwrap();
     let _guard =
-        crate::operations::TestDirGuard::enter(tempdir.path());
+        operations::TestDirGuard::enter(tempdir.path());
     fs::write("file.txt", "hello").unwrap();
 
     let create_args = vec![

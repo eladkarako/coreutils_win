@@ -3843,6 +3843,7 @@ dependencies = [
  "memchr",
  "num-bigint",
  "num-prime",
+ "rayon",
  "uucore",
 ]
 
@@ -4760,16 +4761,6 @@ dependencies = [
  "regex",
  "tempfile",
  "uucore",
- "uutests_procs",
-]
-
-[[package]]
-name = "uutests_procs"
-version = "26.12.9"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 3.0.10",
 ]
 
 [[package]]

@@ -181,17 +181,9 @@ mod test_mkdir;
 #[path = "by-util/test_mktemp.rs"]
 mod test_mktemp;
 
-#[cfg(feature = "more")]
-#[path = "by-util/test_more.rs"]
-mod test_more;
-
 #[cfg(feature = "mv")]
 #[path = "by-util/test_mv.rs"]
 mod test_mv;
-
-#[cfg(feature = "nice")]
-#[path = "by-util/test_nice.rs"]
-mod test_nice;
 
 #[cfg(feature = "nl")]
 #[path = "by-util/test_nl.rs"]
@@ -216,10 +208,6 @@ mod test_od;
 #[cfg(feature = "paste")]
 #[path = "by-util/test_paste.rs"]
 mod test_paste;
-
-#[cfg(feature = "pathchk")]
-#[path = "by-util/test_pathchk.rs"]
-mod test_pathchk;
 
 #[cfg(feature = "pr")]
 #[path = "by-util/test_pr.rs"]

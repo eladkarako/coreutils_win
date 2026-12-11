@@ -165,9 +165,9 @@ fn test_create_no_recursion() {
 
     at.mkdir("dir1");
     at.mkdir(format!("dir1{separator}dir2"));
-    at.write(&format!("dir1{separator}file1.txt"), "test content 1");
+    at.write(format!("dir1{separator}file1.txt"), "test content 1");
     at.write(
-        &format!("dir1{separator}dir2{separator}file2.txt"),
+        format!("dir1{separator}dir2{separator}file2.txt"),
         "test content 2",
     );
 
@@ -509,7 +509,7 @@ fn test_create_absolute_path() {
     let mut file_abs_path = PathBuf::from(at.root_dir_resolved());
     file_abs_path.push("file1.txt");
 
-    at.write(&file_abs_path.display().to_string(), "content1");
+    at.write(file_abs_path.display().to_string(), "content1");
 
     // Trim leading '/'
     ucmd.args(&[
@@ -1118,7 +1118,7 @@ fn test_large_number_of_files() {
     // Create 100 files
     let num_files = 100;
     for i in 0..num_files {
-        at.write(&format!("file{i}.txt"), &format!("content {i}"));
+        at.write(format!("file{i}.txt"), &format!("content {i}"));
     }
 
     // Collect file names for archive creation
@@ -1147,7 +1147,7 @@ fn test_extract_created_from_absolute_path() {
     let mut file_abs_path = PathBuf::from(at.root_dir_resolved());
     file_abs_path.push("file1.txt");
 
-    at.write(&file_abs_path.display().to_string(), "content1");
+    at.write(file_abs_path.display().to_string(), "content1");
     ucmd.args(&[
         "-cf",
         "archive-trimed.tar",
@@ -1491,7 +1491,7 @@ fn test_create_absolute_path_to_stdout_uses_stderr_for_normalization_notice()
     let mut file_abs_path = PathBuf::from(at.root_dir_resolved());
     file_abs_path.push("file1.txt");
 
-    at.write(&file_abs_path.display().to_string(), "content1");
+    at.write(file_abs_path.display().to_string(), "content1");
 
     let result = ucmd
         .args(&["-cf", "-", &file_abs_path.display().to_string()])

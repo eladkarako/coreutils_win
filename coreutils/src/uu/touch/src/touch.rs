@@ -970,7 +970,7 @@ mod tests {
             Err(e) => panic!(
                 "Expected TouchError::InvalidFiletime, got {e}"
             ),
-            Ok(_) => panic!(
+            Ok(()) => panic!(
                 "Expected to error with TouchError::InvalidFiletime but succeeded"
             ),
         }

@@ -549,7 +549,7 @@ mod tests {
     }
 
     #[test]
-    fn test_stream_read() -> std::io::Result<()> {
+    fn test_stream_read() -> io::Result<()> {
         // Create temporary file with known contents
         let mut tmp = NamedTempFile::new()?;
         write!(tmp, "first line\nsecond line\nlast line\n")?;
@@ -669,7 +669,7 @@ mod tests {
     // Unit tests for write_chunk()
     ///////////////////////////////
 
-    fn new_for_test() -> (OutputBuffer, std::fs::File) {
+    fn new_for_test() -> (OutputBuffer, File) {
         let file = tempfile().unwrap();
         let buf = OutputBuffer {
             out: BufWriter::new(Box::new(file.try_clone().unwrap())),

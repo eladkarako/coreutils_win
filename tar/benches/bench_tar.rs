@@ -32,7 +32,7 @@ fn create_sample_files(
 fn collect_files(dir: &Path) -> Vec<PathBuf> {
     let mut paths: Vec<PathBuf> = fs::read_dir(dir)
         .unwrap()
-        .filter_map(|e| e.ok())
+        .filter_map(std::result::Result::ok)
         .map(|e| e.path())
         .filter(|p| p.is_file())
         .collect();
@@ -48,7 +48,7 @@ fn build_archive(
     let files = collect_files(source_dir);
     let refs: Vec<&Path> = files
         .iter()
-        .map(|p| p.as_path())
+        .map(std::path::PathBuf::as_path)
         .collect();
     let output = File::create(archive_path).unwrap();
     let status_output = io::sink();
@@ -80,7 +80,7 @@ fn create_archive_10_files(bencher: divan::Bencher) {
     bencher.bench_local(|| {
         let refs: Vec<&Path> = files
             .iter()
-            .map(|p| p.as_path())
+            .map(std::path::PathBuf::as_path)
             .collect();
         let output = File::create(&archive_path).unwrap();
         let status_output = io::sink();
@@ -109,7 +109,7 @@ fn create_archive_100_files(bencher: divan::Bencher) {
     bencher.bench_local(|| {
         let refs: Vec<&Path> = files
             .iter()
-            .map(|p| p.as_path())
+            .map(std::path::PathBuf::as_path)
             .collect();
         let output = File::create(&archive_path).unwrap();
         let status_output = io::sink();

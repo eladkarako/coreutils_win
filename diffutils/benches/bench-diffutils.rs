@@ -11,7 +11,7 @@
 
 /// Generate test files with these sizes in KB.
 const FILE_SIZE_KILO_BYTES: [u64; 4] =
-    [100, 1 * MB, 10 * MB, 25 * MB];
+    [100, MB, 10 * MB, 25 * MB];
 // const FILE_SIZE_KILO_BYTES: [u64; 3] = [100, 1 * MB, 5 * MB];
 // Empty String to use TempDir (files will be removed after test) or specify dir to keep generated files
 const TEMP_DIR: &str = "";
@@ -29,7 +29,7 @@ mod diffutils_cmp {
 
     #[cfg(not(codspeed))]
     use crate::binary;
-    use crate::{prepare::*, FILE_SIZE_KILO_BYTES};
+    use crate::{prepare::{get_context, str_to_options}, FILE_SIZE_KILO_BYTES};
 
     #[divan::bench(args = FILE_SIZE_KILO_BYTES)]
     fn cmp_compare_files_equal(
@@ -47,7 +47,7 @@ mod diffutils_cmp {
             // .with_inputs(|| prepare::cmp_params_identical_testfiles(lines))
             .with_inputs(|| params.clone())
             .bench_refs(|params| {
-                black_box(cmp::cmp(&params).unwrap())
+                black_box(cmp::cmp(params).unwrap())
             });
     }
 
@@ -69,7 +69,7 @@ mod diffutils_cmp {
             // .with_inputs(|| prepare::cmp_params_identical_testfiles(lines))
             .with_inputs(|| params.clone())
             .bench_refs(|params| {
-                black_box(cmp::cmp(&params).unwrap())
+                black_box(cmp::cmp(params).unwrap())
             });
     }
 
@@ -118,7 +118,7 @@ mod diffutils_diff {
 
     #[cfg(not(codspeed))]
     use crate::binary;
-    use crate::{prepare::*, FILE_SIZE_KILO_BYTES, MB};
+    use crate::{prepare::{str_to_options, get_context}, FILE_SIZE_KILO_BYTES, MB};
     use diffutilslib::{normal_diff, params};
     use divan::Bencher;
 
@@ -219,7 +219,7 @@ mod parser {
     #[divan::bench]
     fn cmp_parser(bencher: Bencher) {
         let cmd = "cmd file_1.txt file_2.txt -bl n10M --ignore-initial=100KiB:1MiB";
-        let args = str_to_options(&cmd)
+        let args = str_to_options(cmd)
             .into_iter()
             .peekable();
         bencher
@@ -239,7 +239,7 @@ mod parser {
     #[divan::bench]
     fn diff_parser(bencher: Bencher) {
         let cmd = "diff file_1.txt file_2.txt -s --brief --expand-tabs --width=100";
-        let args = str_to_options(&cmd)
+        let args = str_to_options(cmd)
             .into_iter()
             .peekable();
         bencher
@@ -331,7 +331,7 @@ mod prepare {
                         .expect("Path {path} could not be created");
                 }
                 ctx.dir = TEMP_DIR.to_string();
-            };
+            }
 
             // generate test bytes
             for kb in FILE_SIZE_KILO_BYTES {
@@ -359,10 +359,9 @@ mod prepare {
 
     pub fn str_to_options(opt: &str) -> Vec<OsString> {
         let s: Vec<OsString> = opt
-            .split(" ")
-            .into_iter()
+            .split(' ')
             .filter(|s| !s.is_empty())
-            .map(|s| OsString::from(s))
+            .map(OsString::from)
             .collect();
 
         s
@@ -380,7 +379,7 @@ mod prepare {
         id: &str,
     ) -> std::io::Result<(String, String)> {
         let id = if id.is_empty() {
-            "".to_string()
+            String::new()
         } else {
             format!("{id}_")
         };
@@ -455,7 +454,7 @@ mod prepare {
 
         // create last line
         let missing =
-            (bytes - n_lines as u64 * LINE_LENGTH as u64) as usize;
+            (bytes - n_lines * LINE_LENGTH as u64) as usize;
         if missing > 0 {
             for word_idx in 0..10 {
                 let start = word_idx * 6; // Each word + space block is 6 bytes

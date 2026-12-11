@@ -23,9 +23,9 @@ mod common;
 /// How `find` names itself in errors.
 const PROGRAM: &str = "find";
 
-/// How uucore heads an expression report: argv[0]'s base name, which keeps the
-/// `.exe` on Windows.
-const REPORT_PROGRAM: &str = "find.exe";
+/// How uucore heads an expression report: argv[0]'s base name with a trailing
+/// `.exe` removed, so the name matches the Unix spelling.
+const REPORT_PROGRAM: &str = "find";
 
 /// Returns a UCommand for `find` with the working directory set to the
 /// repository root, so that tests using relative `test_data/` paths work.
@@ -925,7 +925,7 @@ fn empty_files() {
         )));
 
     let subdir_path = temp_dir.path().join("subdir");
-    std::fs::create_dir(&subdir_path).unwrap();
+    fs::create_dir(&subdir_path).unwrap();
 
     ucmd()
         .args(&[temp_dir_path, "-empty", "-sorted"])
@@ -1035,6 +1035,11 @@ fn find_printf() {
             [
                 "link-d subdir l d\n",
                 "link-f abbbc l f\n",
+                "link-missing missing l N\n",
+                "link-notdir abbbc/x l ?\n",
+            ]
+            .join(""),
+        );
 }
 
 #[test]
@@ -1402,6 +1407,8 @@ fn find_time() {
 
     let tests = [
         "-atime",
+        "-mtime",
+    ];
     for flag in &tests {
         for arg in &args {
             ucmd()
@@ -1433,6 +1440,8 @@ fn find_newer_xy() {
     let options = [
         "a",
         "B",
+        "m",
+    ];
     for x in options {
         for y in options {
             let arg = &format!("-newer{x}{y}");
@@ -1450,6 +1459,8 @@ fn find_newer_xy() {
     let args = [
         "-newerat",
         "-newerBt",
+        "-newermt",
+    ];
     let times = [
         "jan 01, 2000",
         "jan 01, 2000 00:00:00",
@@ -1711,6 +1722,7 @@ fn find_fprint_dev_stderr_writes_to_standard_error() {
 
 #[test]
 fn find_follow() {
+    create_printf_links();
     ucmd()
         .args(&["test_data/links/link-f", "-follow"])
         .succeeds()
@@ -2093,7 +2105,7 @@ fn version_write_error_is_handled() {
 
     struct BrokenWriter;
 
-    impl std::io::Write for BrokenWriter {
+    impl Write for BrokenWriter {
         fn write(
             &mut self,
             _buf: &[u8],
@@ -2150,7 +2162,7 @@ fn print_write_error_is_reported_not_swallowed() {
 
     struct BrokenWriter;
 
-    impl std::io::Write for BrokenWriter {
+    impl Write for BrokenWriter {
         fn write(
             &mut self,
             _buf: &[u8],

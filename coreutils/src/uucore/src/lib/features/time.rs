@@ -140,7 +140,7 @@ mod tests {
     #[test]
     fn test_large_system_time() {
         let time =
-            UNIX_EPOCH + Duration::from_secs(67_768_036_191_763_200);
+            UNIX_EPOCH + Duration::from_hours(18824454497712);
         let mut out = Vec::new();
         format_system_time(
             &mut out,
@@ -155,7 +155,7 @@ mod tests {
         );
 
         let time =
-            UNIX_EPOCH - Duration::from_secs(67_768_040_922_076_800);
+            UNIX_EPOCH - Duration::from_hours(18824455811688);
         let mut out = Vec::new();
         format_system_time(
             &mut out,

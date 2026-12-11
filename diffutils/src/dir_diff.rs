@@ -583,7 +583,7 @@ mod tests {
         #[case] to: &[&str],
         #[case] expected: &[&str],
     ) {
-        assert_eq!(paired(from, to, |a, b| a.cmp(b)), expected);
+        assert_eq!(paired(from, to, Ord::cmp), expected);
     }
 
     #[rstest]
