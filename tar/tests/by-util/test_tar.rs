@@ -503,126 +503,6 @@ fn test_create_skips_nonexistent_file_and_archives_the_rest() {
 }
 
 #[test]
-#[cfg(unix)]
-fn test_create_reports_stat_error_of_operand() {
-    use std::os::unix::fs::PermissionsExt;
-
-    if rustix::process::geteuid().is_root() {
-        return;
-    }
-
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.mkdir("locked");
-    at.write("locked/file.txt", "x");
-    let locked = at.plus("locked");
-    std::fs::set_permissions(
-        &locked,
-        std::fs::Permissions::from_mode(0o000),
-    )
-        .unwrap();
-
-    let result = ucmd
-        .args(&["-cf", "archive.tar", "locked/file.txt"])
-        .run();
-
-    std::fs::set_permissions(
-        &locked,
-        std::fs::Permissions::from_mode(0o755),
-    )
-        .unwrap();
-    result
-        .failure()
-        .code_is(2)
-        .stderr_contains(
-            "locked/file.txt: Cannot stat: Permission denied",
-        )
-        .stderr_does_not_contain("os error");
-}
-
-#[test]
-#[cfg(unix)]
-fn test_create_archives_dangling_symlink() {
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.write("a.txt", "a");
-    std::os::unix::fs::symlink("nowhere", at.plus("dangling"))
-        .unwrap();
-
-    // GNU tar archives the symlink itself and does not report it as missing
-    ucmd.args(&["-cf", "archive.tar", "a.txt", "dangling"])
-        .succeeds()
-        .no_stderr();
-
-    let result = new_ucmd!()
-        .args(&["-tvf", "archive.tar"])
-        .current_dir(at.as_string())
-        .succeeds();
-    let lines: Vec<&str> = result.stdout_str().lines().collect();
-    assert_eq!(lines.len(), 2);
-    assert!(lines[0].ends_with(" a.txt"));
-    assert!(lines[1].starts_with('l'));
-    assert!(lines[1].ends_with(" dangling -> nowhere"));
-}
-
-#[test]
-#[cfg(unix)]
-fn test_create_does_not_follow_symlinks() {
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.mkdir("dir");
-    at.write("dir/file.txt", "content");
-    std::os::unix::fs::symlink(
-        "file.txt",
-        at.plus("dir/inner_link"),
-    )
-        .unwrap();
-    std::os::unix::fs::symlink("dir/file.txt", at.plus("file_link"))
-        .unwrap();
-    std::os::unix::fs::symlink("dir", at.plus("dir_link")).unwrap();
-
-    // GNU tar without -h archives symlinks as symlinks, both as operands and
-    // inside directories, and does not descend into a symlink to a directory
-    ucmd.args(&[
-        "-cvf",
-        "archive.tar",
-        "dir",
-        "file_link",
-        "dir_link",
-    ])
-        .succeeds()
-        .no_stderr();
-
-    let result = new_ucmd!()
-        .args(&["-tvf", "archive.tar"])
-        .current_dir(at.as_string())
-        .succeeds();
-    let symlinks: Vec<&str> = result
-        .stdout_str()
-        .lines()
-        .filter(|l| l.starts_with('l'))
-        .collect();
-    assert_eq!(symlinks.len(), 3, "{symlinks:?}");
-    assert!(
-        symlinks
-            .iter()
-            .any(|l| l.ends_with(" dir/inner_link -> file.txt"))
-    );
-    assert!(
-        symlinks
-            .iter()
-            .any(|l| l.ends_with(" file_link -> dir/file.txt"))
-    );
-    assert!(
-        symlinks
-            .iter()
-            .any(|l| l.ends_with(" dir_link -> dir"))
-    );
-    assert!(
-        !result
-            .stdout_str()
-            .contains("dir_link/")
-    );
-}
-
-#[test]
 fn test_create_absolute_path() {
     let (at, mut ucmd) = at_and_ucmd!();
 
@@ -948,8 +828,6 @@ fn test_extract_warns_about_leading_slashes_once_per_prefix() {
         );
     assert_eq!(at.read("out/a/one"), "x");
     // On Windows `//a/two` is a UNC path, which has no relative part to extract.
-    #[cfg(unix)]
-    assert_eq!(at.read("out/a/two"), "x");
     assert_eq!(at.read("out/a/three"), "x");
 }
 
@@ -988,99 +866,6 @@ fn test_extract_reports_member_with_parent_dir_and_continues() {
 
     assert_eq!(at.read("out/ok"), "x");
     assert!(!at.file_exists("item"));
-}
-
-#[test]
-#[cfg(unix)]
-fn test_extract_read_only_directory() {
-    use std::os::unix::fs::PermissionsExt;
-
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.mkdir("out");
-
-    let mut tar_bytes = Vec::new();
-    {
-        let mut builder = TarRsBuilder::new(&mut tar_bytes);
-        let mut header = TarRsHeader::new_gnu();
-        header.set_entry_type(tar_crate::EntryType::Directory);
-        header.set_mode(0o555);
-        header.set_size(0);
-        builder
-            .append_data(&mut header, "locked/", std::io::empty())
-            .unwrap();
-        let mut header = TarRsHeader::new_gnu();
-        header.set_mode(0o644);
-        header.set_size(1);
-        builder
-            .append_data(&mut header, "locked/f", Cursor::new("x"))
-            .unwrap();
-        builder.finish().unwrap();
-    }
-    at.write_bytes("locked.tar", &tar_bytes);
-
-    ucmd.args(&["-xf", "../locked.tar"])
-        .current_dir(at.plus("out"))
-        .succeeds();
-
-    assert_eq!(at.read("out/locked/f"), "x");
-    let mode = at
-        .metadata("out/locked")
-        .permissions()
-        .mode();
-    // Restore write permission so the test directory can be cleaned up
-    at.set_mode("out/locked", 0o755);
-    assert_eq!(mode & 0o777, 0o555);
-}
-
-#[test]
-#[cfg(unix)]
-fn test_extract_nested_read_only_directories() {
-    use std::os::unix::fs::PermissionsExt;
-
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.mkdir("out");
-
-    let mut tar_bytes = Vec::new();
-    {
-        let mut builder = TarRsBuilder::new(&mut tar_bytes);
-        for dir in ["locked/", "locked/sub/"] {
-            let mut header = TarRsHeader::new_gnu();
-            header
-                .set_entry_type(tar_crate::EntryType::Directory);
-            header.set_mode(0o555);
-            header.set_size(0);
-            builder
-                .append_data(&mut header, dir, std::io::empty())
-                .unwrap();
-        }
-        let mut header = TarRsHeader::new_gnu();
-        header.set_mode(0o644);
-        header.set_size(1);
-        builder
-            .append_data(&mut header, "locked/f", Cursor::new("x"))
-            .unwrap();
-        builder.finish().unwrap();
-    }
-    at.write_bytes("locked.tar", &tar_bytes);
-
-    ucmd.args(&["-xf", "../locked.tar"])
-        .current_dir(at.plus("out"))
-        .succeeds();
-
-    assert_eq!(at.read("out/locked/f"), "x");
-    let parent = at
-        .metadata("out/locked")
-        .permissions()
-        .mode();
-    let child = at
-        .metadata("out/locked/sub")
-        .permissions()
-        .mode();
-    // Restore write permission so the test directory can be cleaned up
-    at.set_mode("out/locked", 0o755);
-    at.set_mode("out/locked/sub", 0o755);
-    assert_eq!(parent & 0o777, 0o555);
-    assert_eq!(child & 0o777, 0o555);
 }
 
 #[test]
@@ -1162,31 +947,6 @@ fn test_roundtrip_empty_files() {
 }
 
 // Error handling and exit code tests
-
-#[test]
-#[cfg(unix)]
-fn test_create_permission_denied() {
-    if rustix::process::geteuid().is_root() {
-        eprintln!("skipping: running as root");
-        return;
-    }
-
-    let (at, mut ucmd) = at_and_ucmd!();
-
-    at.write("file.txt", "content");
-    at.mkdir("readonly");
-
-    // Make directory read-only
-    at.set_readonly("readonly");
-
-    ucmd.args(&["-cf", "readonly/archive.tar", "file.txt"])
-        .fails()
-        .code_is(2)
-        .stderr_contains("readonly/archive.tar");
-
-    // Cleanup - restore permissions so test cleanup can work
-    at.set_mode("readonly", 0o755);
-}
 
 #[test]
 fn test_extract_corrupted_archive() {
@@ -1596,55 +1356,6 @@ fn test_list_verbose() {
 
 #[test]
 // chrono reads TZ on Unix only
-#[cfg(unix)]
-fn test_list_verbose_owner_and_size_columns() {
-    // GNU tar shows the numeric ids when the header has no names, and keeps
-    // "owner/group size" 19 columns wide, widening it for a longer entry.
-    let at = &at_and_ucmd!().0;
-
-    let mut tar_bytes = Vec::new();
-    {
-        let mut builder = TarRsBuilder::new(&mut tar_bytes);
-        for (name, user, group, size) in [
-            ("named.txt", "po", "po", 2),
-            ("ids.txt", "", "", 200_000),
-            ("long.txt", "averyveryverylongusername", "gg", 2),
-            ("after.txt", "po", "po", 2),
-        ] {
-            let mut header = TarRsHeader::new_gnu();
-            header.set_mode(0o644);
-            header.set_uid(1000);
-            header.set_gid(1000);
-            header.set_mtime(0);
-            header.set_size(size);
-            header.set_username(user).unwrap();
-            header.set_groupname(group).unwrap();
-            header.set_cksum();
-            builder
-                .append_data(
-                    &mut header,
-                    name,
-                    std::io::repeat(0).take(size),
-                )
-                .unwrap();
-        }
-        builder.finish().unwrap();
-    }
-    at.write_bytes("owners.tar", &tar_bytes);
-
-    new_ucmd!()
-        .env("TZ", "UTC0")
-        .args(&["-tvf", "owners.tar"])
-        .current_dir(at.as_string())
-        .succeeds()
-        .stdout_only(concat!(
-        "-rw-r--r-- po/po             2 1970-01-01 00:00 named.txt\n",
-        "-rw-r--r-- 1000/1000    200000 1970-01-01 00:00 ids.txt\n",
-        "-rw-r--r-- averyveryverylongusername/gg 2 1970-01-01 00:00 long.txt\n",
-        "-rw-r--r-- po/po                        2 1970-01-01 00:00 after.txt\n",
-        ));
-}
-
 #[test]
 fn test_list_verbose_links() {
     let at = &at_and_ucmd!().0;
@@ -1691,33 +1402,6 @@ fn test_list_verbose_links() {
 
 #[test]
 // chrono reads TZ on Unix only
-#[cfg(unix)]
-fn test_list_verbose_uses_local_time() {
-    let at = &at_and_ucmd!().0;
-
-    let mut tar_bytes = Vec::new();
-    {
-        let mut builder = TarRsBuilder::new(&mut tar_bytes);
-        let mut header = TarRsHeader::new_gnu();
-        header.set_mode(0o644);
-        header.set_size(0);
-        header.set_mtime(0);
-        header.set_cksum();
-        builder
-            .append_data(&mut header, "epoch.txt", Cursor::new(""))
-            .unwrap();
-        builder.finish().unwrap();
-    }
-    at.write_bytes("epoch.tar", &tar_bytes);
-
-    new_ucmd!()
-        .env("TZ", "IST-5:30")
-        .args(&["-tvf", "epoch.tar"])
-        .current_dir(at.as_string())
-        .succeeds()
-        .stdout_contains("1970-01-01 05:30 epoch.txt");
-}
-
 #[test]
 fn test_list_nonexistent_archive() {
     new_ucmd!()

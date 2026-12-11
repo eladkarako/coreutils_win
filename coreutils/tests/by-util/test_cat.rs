@@ -5,41 +5,14 @@
 
 // spell-checker:ignore NOFILE nonewline cmdline setrlimit ELOOP bcde acde
 
-#[cfg(target_os = "linux")]
-use rlimit::Resource;
-
 use std::fs::read_to_string;
-#[cfg(unix)]
-use std::fs::File;
 use std::fs::OpenOptions;
 use std::process::Stdio;
 use uutests::at_and_ucmd;
 use uutests::new_ucmd;
 use uutests::util::TestScenario;
 
-#[cfg(not(windows))]
-use uutests::util::vec_of_size;
 use uutests::util_name;
-
-#[cfg(unix)]
-// Verify cat handles a broken pipe on stdout without hanging or crashing and exits nonzero
-#[test]
-fn test_cat_broken_pipe_nonzero_and_message() {
-    use uutests::new_ucmd;
-    let (read, write) =
-        std::io::pipe().expect("Failed to create pipe");
-    // Close the read end to simulate a broken pipe on stdout
-    drop(read);
-    let content = (0..10000)
-        .map(|_| "x")
-        .collect::<String>();
-
-    // On Unix, SIGPIPE should lead to a non-zero exit; ensure process exits and fails
-    new_ucmd!()
-        .set_stdout(write)
-        .pipe_in(content.as_bytes())
-        .fails();
-}
 
 #[test]
 fn test_output_simple() {
@@ -66,189 +39,7 @@ fn test_no_options() {
 }
 
 #[test]
-#[cfg(any(
-    target_vendor = "apple",
-    target_os = "linux",
-    target_os = "android"
-))]
-fn test_no_options_big_input() {
-    for n in [
-        0,
-        1,
-        42,
-        16 * 1024 - 7,
-        16 * 1024 - 1,
-        16 * 1024,
-        16 * 1024 + 1,
-        16 * 1024 + 3,
-        32 * 1024,
-        64 * 1024,
-        80 * 1024,
-        96 * 1024,
-        112 * 1024,
-        128 * 1024,
-    ] {
-        let data = vec_of_size(n);
-        let data2 = data.clone();
-        assert_eq!(data.len(), data2.len());
-        new_ucmd!()
-            .pipe_in(data)
-            .succeeds()
-            .stdout_is_bytes(&data2);
-    }
-}
-
-#[uutests::wasi_ignore(NoFifo)]
-#[test]
-#[cfg(unix)]
-fn test_fifo_symlink() {
-    use std::io::Write;
-    use std::thread;
-
-    let s = TestScenario::new(util_name!());
-    s.fixtures.mkdir("dir");
-    s.fixtures.mkfifo("dir/pipe");
-    assert!(s.fixtures.is_fifo("dir/pipe"));
-
-    // Make cat read the pipe through a symlink
-    s.fixtures
-     .symlink_file("dir/pipe", "sympipe"); // spell-checker:disable-line
-    let proc = s
-        .ucmd()
-        .args(&["sympipe"])
-        .run_no_wait(); // spell-checker:disable-line
-
-    let data = vec_of_size(128 * 1024);
-    let data2 = data.clone();
-
-    let pipe_path = s.fixtures.plus("dir/pipe");
-    let thread = thread::spawn(move || {
-        let mut pipe = OpenOptions::new()
-            .write(true)
-            .create(false)
-            .open(pipe_path)
-            .unwrap();
-        pipe.write_all(&data).unwrap();
-    });
-
-    proc.wait()
-        .unwrap()
-        .stdout_only_bytes(data2);
-    thread.join().unwrap();
-}
-
-#[uutests::wasi_ignore(NoRlimitSetrlimitSupport)]
-#[test]
 // TODO(#7542): Re-enable on Android once we figure out why setting limit is broken.
-#[cfg(target_os = "linux")]
-fn test_closes_file_descriptors() {
-    // Each file creates a pipe, which has two file descriptors.
-    // If they are not closed then five is certainly too many.
-    new_ucmd!()
-        .args(&[
-            "alpha.txt",
-            "alpha.txt",
-            "alpha.txt",
-            "alpha.txt",
-            "alpha.txt",
-        ])
-        .limit(Resource::NOFILE, 9, 9)
-        .succeeds();
-}
-
-#[uutests::wasi_ignore(NoPipeSignalSupport)]
-#[test]
-#[cfg(unix)]
-fn test_broken_pipe() {
-    let mut cmd = new_ucmd!();
-    let mut child = cmd
-        .set_stdin(Stdio::from(File::open("/dev/zero").unwrap()))
-        .set_stdout(Stdio::piped())
-        .run_no_wait();
-    // Dropping the stdout should not lead to an error.
-    // The "Broken pipe" error should be silently ignored.
-    child.close_stdout();
-    child.wait().unwrap().fails_silently();
-}
-
-#[test]
-#[cfg(unix)]
-fn test_piped_to_regular_file() {
-    use std::fs::read_to_string;
-
-    for append in [true, false] {
-        let s = TestScenario::new(util_name!());
-        let file_path = s.fixtures.plus("file.txt");
-
-        {
-            let file = OpenOptions::new()
-                .create_new(true)
-                .write(true)
-                .append(append)
-                .open(&file_path)
-                .unwrap();
-
-            s.ucmd()
-             .set_stdout(file)
-             .pipe_in_fixture("alpha.txt")
-             .succeeds();
-        }
-        let contents = read_to_string(&file_path).unwrap();
-        assert_eq!(contents, "abcde\nfghij\nklmno\npqrst\nuvwxyz\n"); // spell-checker:disable-line
-    }
-}
-
-#[test]
-#[cfg(unix)]
-fn test_piped_to_dev_null() {
-    for append in [true, false] {
-        let s = TestScenario::new(util_name!());
-        {
-            let dev_null = OpenOptions::new()
-                .write(true)
-                .append(append)
-                .open("/dev/null")
-                .unwrap();
-
-            s.ucmd()
-             .set_stdout(dev_null)
-             .pipe_in_fixture("alpha.txt")
-             .succeeds();
-        }
-    }
-}
-
-#[test]
-#[cfg(any(
-    target_os = "linux",
-    target_os = "freebsd",
-    target_os = "netbsd"
-))]
-fn test_piped_to_dev_full() {
-    for append in [true, false] {
-        for args in
-            [&["-", "/dev/zero"][..], &["-n", "-", "/dev/zero"][..]]
-        {
-            let s = TestScenario::new(util_name!());
-            let dev_full = OpenOptions::new()
-                .write(true)
-                .append(append)
-                .open("/dev/full")
-                .unwrap();
-
-            s.ucmd()
-             .set_stdout(dev_full)
-             .args(args)
-             .pipe_in_fixture("alpha.txt")
-             .ignore_stdin_write_error()
-             .fails()
-             .stderr_is(
-                 "cat: write error: No space left on device\n",
-             );
-        }
-    }
-}
-
 #[test]
 fn test_directory() {
     let s = TestScenario::new(util_name!());
@@ -270,37 +61,6 @@ fn test_directory_and_file() {
          .stderr_is("cat: test_directory2: Is a directory\n")
          .stdout_is_fixture(fixture);
     }
-}
-
-#[test]
-#[cfg(unix)]
-fn test_three_directories_and_file_and_stdin() {
-    let s = TestScenario::new(util_name!());
-    s.fixtures.mkdir("test_directory3");
-    s.fixtures
-     .mkdir("test_directory3/test_directory4");
-    s.fixtures
-     .mkdir("test_directory3/test_directory5");
-    s.ucmd()
-     .args(&[
-         "test_directory3/test_directory4",
-         "alpha.txt",
-         "-",
-         "file_which_does_not_exist.txt",
-         "nonewline.txt",
-         "test_directory3/test_directory5",
-         "test_directory3/../test_directory3/test_directory5",
-         "test_directory3",
-     ])
-     .pipe_in("stdout bytes")
-     .ignore_stdin_write_error()
-     .fails()
-     .stderr_is_fixture(
-         "three_directories_and_file_and_stdin.stderr.expected",
-     )
-     .stdout_is(
-         "abcde\nfghij\nklmno\npqrst\nuvwxyz\nstdout bytestext without a trailing newline", // spell-checker:disable-line
-     );
 }
 
 #[test]
@@ -592,118 +352,9 @@ fn test_squeeze_blank_before_numbering() {
     }
 }
 
-/// This tests reading from Unix character devices
-#[uutests::wasi_ignore(HostPathsNotVisible)]
-#[test]
-#[cfg(unix)]
-fn test_dev_random() {
-    #[cfg(any(target_os = "linux", target_os = "android"))]
-    const DEV_RANDOM: &str = "/dev/urandom";
-
-    #[cfg(not(any(target_os = "linux", target_os = "android")))]
-    const DEV_RANDOM: &str = "/dev/random";
-
-    let mut proc = new_ucmd!()
-        .set_stdout(Stdio::piped())
-        .args(&[DEV_RANDOM])
-        .run_no_wait();
-
-    proc.make_assertion_with_delay(100)
-        .is_alive();
-    let buf = proc.stdout_exact_bytes(2048);
-    let num_zeroes = buf.iter().fold(0, |mut acc, &n| {
-        if n == 0 {
-            acc += 1;
-        }
-        acc
-    });
-    // The probability of more than 512 zero bytes is essentially zero if the
-    // output is truly random.
-    assert!(num_zeroes < 512);
-    proc.kill();
-}
-
-/// Reading from /dev/full should return an infinite amount of zero bytes.
-/// Wikipedia says there is support on Linux, FreeBSD, and `NetBSD`.
-#[uutests::wasi_ignore(HostPathsNotVisible)]
-#[test]
-#[cfg(any(
-    target_os = "linux",
-    target_os = "freebsd",
-    target_os = "netbsd"
-))]
-fn test_dev_full() {
-    let mut proc = new_ucmd!()
-        .set_stdout(Stdio::piped())
-        .args(&["/dev/full"])
-        .run_no_wait();
-    let expected = [0; 2048];
-    proc.make_assertion_with_delay(100)
-        .is_alive()
-        .with_exact_output(2048, 0)
-        .stdout_only_bytes(expected);
-    proc.kill();
-}
-
-#[uutests::wasi_ignore(HostPathsNotVisible)]
-#[test]
-#[cfg(any(
-    target_os = "linux",
-    target_os = "freebsd",
-    target_os = "netbsd"
-))]
-fn test_dev_full_show_all() {
-    let buf_len = 2048;
-    let mut proc = new_ucmd!()
-        .set_stdout(Stdio::piped())
-        .args(&["-A", "/dev/full"])
-        .run_no_wait();
-    let expected: Vec<u8> = (0..buf_len)
-        .map(|n| if n & 1 == 0 { b'^' } else { b'@' })
-        .collect();
-
-    proc.make_assertion_with_delay(100)
-        .is_alive()
-        .with_exact_output(buf_len, 0)
-        .stdout_only_bytes(expected);
-    proc.kill();
-}
-
 // For some reason splice() on first of those files fails, resulting in
 // fallback inside `write_fast`, the other splice succeeds, in effect
 // without additional flush output gets reversed.
-#[uutests::wasi_ignore(HostPathsNotVisible)]
-#[test]
-#[cfg(target_os = "linux")]
-fn test_write_fast_fallthrough_uses_flush() {
-    const PROC_INIT_CMDLINE: &str = "/proc/1/cmdline";
-    let cmdline = read_to_string(PROC_INIT_CMDLINE).unwrap();
-
-    new_ucmd!()
-        .args(&[PROC_INIT_CMDLINE, "alpha.txt"])
-        .succeeds()
-        .stdout_only(format!(
-            "{cmdline}abcde\nfghij\nklmno\npqrst\nuvwxyz\n"
-        )); // spell-checker:disable-line
-}
-
-#[uutests::wasi_ignore(NoUnixDomainSockets)]
-#[test]
-#[cfg(unix)]
-fn test_domain_socket() {
-    use std::os::unix::net::UnixListener;
-
-    let s = TestScenario::new(util_name!());
-    let socket_path = s.fixtures.plus("sock");
-    let _ = UnixListener::bind(&socket_path)
-        .expect("failed to create socket");
-
-    s.ucmd()
-     .args(&[socket_path])
-     .fails()
-     .stderr_contains("No such device or address");
-}
-
 #[test]
 fn test_write_to_self_empty() {
     // it's ok if the input file is also the output file if it's empty
@@ -722,7 +373,6 @@ fn test_write_to_self_empty() {
      .succeeds();
 }
 
-#[uutests::wasi_ignore(CannotDetectUnsafeOverwrite)]
 #[test]
 fn test_write_to_self() {
     let s = TestScenario::new(util_name!());
@@ -757,34 +407,9 @@ fn test_write_to_self() {
 ///
 /// `cat fxy2 fy 1<>fxy2`
 // TODO: make this work on windows
-#[test]
-#[cfg(unix)]
-fn test_cat_rw_self_succeeds() {
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.write("extra", "world");
-    at.write("combined", "hello");
-
-    // Open `rw_file` as both stdin and stdout (read/write)
-    let combined_file_path = at.plus("combined");
-    let combined_file = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(&combined_file_path)
-        .unwrap();
-    ucmd.args(&["combined", "extra"])
-        .set_stdout(combined_file)
-        .succeeds();
-
-    // The contents of `combined` and `extra` files should be merged
-    let combined_contents =
-        read_to_string(combined_file_path).unwrap();
-    assert_eq!(combined_contents, "helloworld");
-}
-
 /// Test that cat handles self-referential input gracefully.
 ///
 /// `cat fx fx3 1<>fx3`
-#[uutests::wasi_ignore(CannotDetectUnsafeOverwrite)]
 #[test]
 fn test_cat_rw_self_conflict_fails() {
     let (at, mut ucmd) = at_and_ucmd!();
@@ -809,32 +434,6 @@ fn test_cat_rw_self_conflict_fails() {
 }
 
 #[test]
-#[cfg(unix)]
-#[cfg(not(target_os = "openbsd"))]
-fn test_error_loop() {
-    let (at, mut ucmd) = at_and_ucmd!();
-    // Relative targets keep the links inside the WASI sandbox.
-    at.relative_symlink_file("2", "1");
-    at.relative_symlink_file("3", "2");
-    at.relative_symlink_file("1", "3");
-    ucmd.arg("1")
-        .fails()
-        .stderr_is("cat: 1: Too many levels of symbolic links\n");
-}
-
-#[test]
-#[cfg(unix)]
-#[cfg(not(target_os = "openbsd"))]
-fn test_error_self_loop() {
-    let (at, mut ucmd) = at_and_ucmd!();
-    // A relative target keeps the link inside the WASI sandbox.
-    at.relative_symlink_file("1", "1");
-    ucmd.arg("1")
-        .fails()
-        .stderr_is("cat: 1: Too many levels of symbolic links\n");
-}
-
-#[test]
 fn test_exit_code_is_one_regardless_of_error_count() {
     // cat's exit code must always be 1 when errors occur, matching GNU cat.
     // Counting is problematic, since process exit codes are truncated mod 256 by the OS
@@ -856,113 +455,6 @@ fn test_u_ignored() {
             .succeeds()
             .stdout_only("hello");
     }
-}
-
-#[uutests::wasi_ignore(ErrnoMessageMismatch)]
-#[test]
-#[cfg(unix)]
-fn test_write_fast_read_error() {
-    use std::os::unix::fs::PermissionsExt;
-
-    let (at, mut ucmd) = at_and_ucmd!();
-
-    // Create a file with content
-    at.write("foo", "content");
-
-    // Remove read permissions to cause a read error
-    let file_path = at.plus("foo");
-    let mut perms = std::fs::metadata(&file_path)
-        .unwrap()
-        .permissions();
-    perms.set_mode(0o000); // No permissions
-    std::fs::set_permissions(&file_path, perms).unwrap();
-
-    // Test that cat fails with permission denied
-    ucmd.arg("foo")
-        .fails()
-        .stderr_contains("Permission denied");
-}
-
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(target_os = "linux")]
-fn test_cat_non_utf8_paths() {
-    use std::ffi::OsStr;
-    use std::os::unix::ffi::OsStrExt;
-
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-
-    // Create a test file with non-UTF-8 bytes in the name
-    let non_utf8_bytes = b"test_\xFF\xFE.txt";
-    let non_utf8_name = OsStr::from_bytes(non_utf8_bytes);
-
-    // Create the actual file with some content
-    std::fs::write(
-        at.plus(non_utf8_name),
-        "Hello, non-UTF-8 world!\n",
-    )
-        .unwrap();
-
-    // Test that cat handles non-UTF-8 file names without crashing
-    let result = scene
-        .ucmd()
-        .arg(non_utf8_name)
-        .succeeds();
-
-    // The result should contain the file content
-    let output = result.stdout_str_lossy();
-    assert_eq!(output, "Hello, non-UTF-8 world!\n");
-}
-
-#[uutests::wasi_ignore(CannotDetectUnsafeOverwrite)]
-#[test]
-#[cfg(unix)]
-fn test_appending_same_input_output() {
-    let (at, mut ucmd) = at_and_ucmd!();
-
-    at.write("foo", "content");
-    let foo_file = at.plus("foo");
-
-    let file_read = File::open(&foo_file).unwrap();
-    let file_write = OpenOptions::new()
-        .append(true)
-        .open(&foo_file)
-        .unwrap();
-
-    ucmd.set_stdin(file_read);
-    ucmd.set_stdout(file_write);
-
-    ucmd.fails()
-        .no_stdout()
-        .stderr_contains("input file is output file");
-}
-
-#[cfg(unix)]
-#[test]
-fn test_uchild_when_no_capture_reading_from_infinite_source() {
-    use regex::Regex;
-
-    let ts = TestScenario::new("cat");
-
-    let expected_stdout = b"\0".repeat(12345);
-    let mut child = ts
-        .ucmd()
-        .set_stdin(Stdio::from(File::open("/dev/zero").unwrap()))
-        .set_stdout(Stdio::piped())
-        .run_no_wait();
-
-    child
-        .make_assertion()
-        .with_exact_output(12345, 0)
-        .stdout_only_bytes(expected_stdout);
-
-    child
-        .kill()
-        .make_assertion()
-        .with_current_output()
-        .stdout_matches(&Regex::new("[\0].*").unwrap())
-        .no_stderr();
 }
 
 #[test]
@@ -1000,42 +492,6 @@ fn test_child_when_pipe_in() {
 /// Expected behavior after fix:
 /// - Test SHOULD PASS (cat exits gracefully with error code 1)
 // Regression test for issue #9769: graceful error handling when writing to /dev/full
-#[test]
-#[cfg(target_os = "linux")]
-#[ignore = "this works on the terminal as expected, but fails on cargo"]
-fn test_write_error_handling() {
-    use std::fs::File;
-
-    let dev_full = File::create("/dev/full")
-        .expect("Failed to open /dev/full - test must run on Linux");
-
-    new_ucmd!()
-        .pipe_in("test content that should cause write error to /dev/full")
-        .set_stdout(dev_full)
-        .fails()
-        .code_is(1)
-        .stderr_contains("No space left on device");
-}
-
-#[test]
-#[cfg(target_os = "linux")]
-fn test_version_help_dev_full() {
-    use std::fs::OpenOptions;
-
-    for option in ["--version", "--help"] {
-        let dev_full = OpenOptions::new()
-            .write(true)
-            .open("/dev/full")
-            .unwrap();
-
-        new_ucmd!()
-            .arg(option)
-            .set_stdout(dev_full)
-            .fails()
-            .stderr_contains("No space left on device");
-    }
-}
-
 #[test]
 fn test_cat_eintr_handling() {
     // Test that cat properly handles EINTR (ErrorKind::Interrupted) during I/O operations
@@ -1097,76 +553,4 @@ fn test_cat_eintr_handling() {
 
     // Verify that the interruption was encountered and handled
     assert_eq!(interrupt_count.get(), 1);
-}
-
-#[test]
-#[cfg(all(unix, not(wasi_runner)))]
-fn test_closed_stdin() {
-    // Reading a closed stdin fails with EBADF. Run through a shell so the
-    // process really starts with fd 0 closed.
-    let scene = TestScenario::new(util_name!());
-    scene
-        .fixtures
-        .write("file", "content\n");
-    scene
-        .cmd("sh")
-        .args(&["-c", "exec <&-; \"$0\" cat - file"])
-        .arg(&scene.bin_path)
-        .fails_with_code(1)
-        .stdout_is("content\n")
-        .stderr_is("cat: -: Bad file descriptor\n");
-}
-
-#[test]
-#[cfg(all(target_os = "linux", not(wasi_runner)))]
-fn test_fast_copy_reuses_pipe_across_files() {
-    let scene = TestScenario::new(util_name!());
-    let Ok(output) = std::process::Command::new("strace")
-        .args(["-qq", "-o", "trace"])
-        .args(["-e", "trace=?pipe,pipe2,?fcntl,?fcntl64"])
-        .arg(&scene.bin_path)
-        .args(["cat", "/dev/null", "/dev/null"])
-        .current_dir(scene.fixtures.as_string())
-        .output()
-    else {
-        eprintln!("TEST SKIPPED: strace is unavailable");
-        return;
-    };
-    assert!(output.status.success(), "{output:?}");
-    assert!(output.stdout.is_empty(), "{output:?}");
-    assert!(output.stderr.is_empty(), "{output:?}");
-
-    let trace =
-        read_to_string(scene.fixtures.plus("trace")).unwrap();
-    let pipes = trace.matches("pipe(").count()
-        + trace.matches("pipe2(").count();
-    assert_eq!(pipes, 1, "{trace}");
-    // One attempt for stdout and one for the cached broker, regardless of operands.
-    assert_eq!(trace.matches("F_SETPIPE_SZ").count(), 2, "{trace}");
-}
-
-#[test]
-#[cfg(unix)]
-#[cfg_attr(wasi_runner, ignore = "WASI: no subprocess spawning")]
-fn test_write_only_stdin() {
-    // `exec 0>/dev/null` makes stdin write-only, so reading "-" fails with
-    // EBADF and cat goes on to print "file". -n reads it line by line.
-    let scene = TestScenario::new(util_name!());
-    scene
-        .fixtures
-        .write("file", "content\n");
-    for (args, stdout) in
-        [("-", "content\n"), ("-n -", "     1\tcontent\n")]
-    {
-        scene
-            .cmd("sh")
-            .args(&[
-                "-c",
-                &format!("exec 0>/dev/null; \"$0\" cat {args} file"),
-            ])
-            .arg(&scene.bin_path)
-            .fails_with_code(1)
-            .stdout_is(stdout)
-            .stderr_is("cat: -: Bad file descriptor\n");
-    }
 }

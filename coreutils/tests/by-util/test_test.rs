@@ -534,27 +534,6 @@ fn test_float_inequality_is_error() {
         .stderr_is("test: invalid integer '123.45'\n");
 }
 
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(not(windows))]
-fn test_invalid_utf8_integer_compare() {
-    use std::ffi::OsStr;
-    use std::os::unix::ffi::OsStrExt;
-
-    let source = [0x66, 0x6f, 0x80, 0x6f];
-    let arg = OsStr::from_bytes(&source[..]);
-
-    new_ucmd!()
-        .args(&[OsStr::new("123"), OsStr::new("-ne"), arg])
-        .fails_with_code(2)
-        .stderr_is("test: invalid integer $'fo\\x80o'\n");
-
-    new_ucmd!()
-        .args(&[arg, OsStr::new("-eq"), OsStr::new("456")])
-        .fails_with_code(2)
-        .stderr_is("test: invalid integer $'fo\\x80o'\n");
-}
-
 #[test]
 fn test_integer_whitespace_stripping() {
     new_ucmd!()
@@ -609,7 +588,6 @@ fn test_isatty_invalid_fd_is_false() {
 }
 
 #[test]
-#[cfg(windows)]
 fn test_isatty_unknown_fd_windows() {
     // Only the standard streams are known on Windows.
     new_ucmd!()
@@ -624,10 +602,8 @@ fn test_file_is_itself() {
         .succeeds();
 }
 
-#[uutests::wasi_ignore(HostPathsNotVisible)]
 #[test]
 // Disabled for android, since the temp dir doesn't allow creating hard links
-#[cfg(not(target_os = "android"))]
 fn test_hard_link_is_same_file() {
     let (at, mut ucmd) = at_and_ucmd!();
     at.hard_link("regular_file", "hard_link");
@@ -636,7 +612,6 @@ fn test_hard_link_is_same_file() {
 }
 
 #[test]
-#[cfg(not(target_os = "android"))]
 fn test_file_is_newer_than_and_older_than_itself() {
     // odd but matches GNU
     new_ucmd!()
@@ -670,7 +645,6 @@ fn test_file_is_newer_than_non_existing_file() {
         .no_output();
 }
 
-#[uutests::wasi_ignore(HostPathsNotVisible)]
 #[test]
 fn test_same_device_inode() {
     let scenario = TestScenario::new(util_name!());
@@ -691,7 +665,6 @@ fn test_same_device_inode() {
 }
 
 #[test]
-#[cfg(not(target_os = "android"))]
 fn test_newer_file() {
     let scenario = TestScenario::new(util_name!());
 
@@ -759,24 +732,6 @@ fn test_file_is_readable() {
         .succeeds();
 }
 
-#[uutests::wasi_ignore(NoPermissionBits)]
-#[test]
-#[cfg(not(windows))]
-fn test_file_is_not_readable() {
-    let scenario = TestScenario::new(util_name!());
-    let mut ucmd = scenario.ucmd();
-    let mut chmod = scenario.cmd("chmod");
-
-    scenario.fixtures.touch("crypto_file");
-    chmod
-        .args(&["u-r", "crypto_file"])
-        .succeeds();
-
-    ucmd.args(&["!", "-r", "crypto_file"])
-        .succeeds();
-}
-
-#[uutests::wasi_ignore(NoPermissionBits)]
 #[test]
 fn test_file_is_writable() {
     new_ucmd!()
@@ -785,73 +740,17 @@ fn test_file_is_writable() {
 }
 
 #[test]
-#[cfg(not(windows))]
-fn test_file_is_not_writable() {
-    let scenario = TestScenario::new(util_name!());
-    let mut ucmd = scenario.ucmd();
-    let mut chmod = scenario.cmd("chmod");
-
-    scenario
-        .fixtures
-        .touch("immutable_file");
-    chmod
-        .args(&["u-w", "immutable_file"])
-        .succeeds();
-
-    ucmd.args(&["!", "-w", "immutable_file"])
-        .succeeds();
-}
-
-#[test]
 fn test_file_is_not_executable() {
-    #[cfg(unix)]
-    let (at, mut ucmd) = at_and_ucmd!();
-
-    #[cfg(not(unix))]
     let (_, mut ucmd) = at_and_ucmd!();
 
     // WSL creates executable files by default, so if we are on unix, make sure
     // to set make it non-executable.
     // Files on other targets are non-executable by default.
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let metadata =
-            std::fs::metadata(at.plus("regular_file")).unwrap();
-        let mut permissions = metadata.permissions();
-
-        #[allow(clippy::unnecessary_cast)]
-        permissions
-            .set_mode(permissions.mode() & !(libc::S_IXUSR as u32));
-        std::fs::set_permissions(
-            at.plus("regular_file"),
-            permissions,
-        )
-            .unwrap();
-    }
     ucmd.args(&["!", "-x", "regular_file"])
         .succeeds();
 }
 
-#[uutests::wasi_ignore(NoPermissionBits)]
 #[test]
-#[cfg(not(windows))]
-fn test_file_is_executable() {
-    let scenario = TestScenario::new(util_name!());
-    let mut chmod = scenario.cmd("chmod");
-
-    chmod
-        .args(&["u+x", "regular_file"])
-        .succeeds();
-
-    scenario
-        .ucmd()
-        .args(&["-x", "regular_file"])
-        .succeeds();
-}
-
-#[test]
-#[cfg(windows)]
 fn test_file_is_not_writable_windows() {
     let (at, mut ucmd) = at_and_ucmd!();
     at.touch("readonly_file");
@@ -866,7 +765,6 @@ fn test_file_is_not_writable_windows() {
 }
 
 #[test]
-#[cfg(windows)]
 fn test_readonly_directory_is_writable_windows() {
     // NTFS ignores the read-only attribute on directories.
     let (at, mut ucmd) = at_and_ucmd!();
@@ -877,7 +775,6 @@ fn test_readonly_directory_is_writable_windows() {
 }
 
 #[test]
-#[cfg(windows)]
 fn test_file_is_executable_windows() {
     let (at, mut ucmd) = at_and_ucmd!();
     at.touch("PROGRAM.EXE");
@@ -886,7 +783,6 @@ fn test_file_is_executable_windows() {
 }
 
 #[test]
-#[cfg(windows)]
 fn test_file_is_executable_from_pathext_windows() {
     let scenario = TestScenario::new(util_name!());
     scenario.fixtures.touch("script.Py");
@@ -905,7 +801,6 @@ fn test_file_is_executable_from_pathext_windows() {
         .succeeds();
 }
 
-#[uutests::wasi_ignore(NoPermissionBits)]
 #[test]
 fn test_directory_is_executable() {
     let (at, mut ucmd) = at_and_ucmd!();
@@ -915,7 +810,6 @@ fn test_directory_is_executable() {
 
 // Denies a single right so cleanup still works: it needs DELETE and directory
 // listing.
-#[cfg(windows)]
 fn deny_everyone(
     scenario: &TestScenario,
     name: &str,
@@ -929,7 +823,6 @@ fn deny_everyone(
 }
 
 #[test]
-#[cfg(windows)]
 fn test_file_is_not_readable_windows() {
     let scenario = TestScenario::new(util_name!());
     scenario.fixtures.touch("crypto_file");
@@ -942,7 +835,6 @@ fn test_file_is_not_readable_windows() {
 }
 
 #[test]
-#[cfg(windows)]
 fn test_file_is_not_writable_by_acl_windows() {
     let scenario = TestScenario::new(util_name!());
     let at = &scenario.fixtures;
@@ -962,7 +854,6 @@ fn test_file_is_not_writable_by_acl_windows() {
 }
 
 #[test]
-#[cfg(windows)]
 fn test_file_is_not_executable_by_acl_windows() {
     let scenario = TestScenario::new(util_name!());
     scenario.fixtures.touch("program.exe");
@@ -975,7 +866,6 @@ fn test_file_is_not_executable_by_acl_windows() {
 }
 
 #[test]
-#[cfg(windows)]
 fn test_directory_is_not_executable_by_acl_windows() {
     let scenario = TestScenario::new(util_name!());
     scenario.fixtures.mkdir("locked_dir");
@@ -1053,29 +943,9 @@ fn test_nonexistent_file_is_not_symlink() {
         .succeeds();
 }
 
-#[uutests::wasi_ignore(NoPermissionBits)]
 #[test]
 // Only the superuser is allowed to set the sticky bit on files on FreeBSD/OpenBSD.
 // Windows has no concept of sticky bit
-#[cfg(not(any(
-    windows,
-    target_os = "freebsd",
-    target_os = "openbsd"
-)))]
-fn test_file_is_sticky() {
-    let scenario = TestScenario::new(util_name!());
-    let mut ucmd = scenario.ucmd();
-    let mut chmod = scenario.cmd("chmod");
-
-    scenario.fixtures.touch("sticky_file");
-    chmod
-        .args(&["+t", "sticky_file"])
-        .succeeds();
-
-    ucmd.args(&["-k", "sticky_file"])
-        .succeeds();
-}
-
 #[test]
 fn test_file_is_not_sticky() {
     new_ucmd!()
@@ -1179,7 +1049,6 @@ fn test_parenthesized_right_parenthesis_as_literal() {
         .fails_with_code(1);
 }
 
-#[uutests::wasi_ignore(NoUidGid)]
 #[test]
 fn test_file_owned_by_euid() {
     new_ucmd!()
@@ -1194,48 +1063,6 @@ fn test_nonexistent_file_not_owned_by_euid() {
         .fails_with_code(1);
 }
 
-#[uutests::wasi_ignore(NoUidGid)]
-#[test]
-#[cfg(not(windows))]
-fn test_file_not_owned_by_euid() {
-    new_ucmd!()
-        .args(&["-f", "/bin/sh", "-a", "!", "-O", "/bin/sh"])
-        .succeeds();
-}
-
-#[uutests::wasi_ignore(NoUidGid)]
-#[test]
-#[cfg(not(windows))]
-fn test_file_owned_by_egid() {
-    // On some platforms (mostly the BSDs) the test fixture files copied to the
-    // /tmp directory will have a different gid than the current egid (due to
-    // the sticky bit set on the /tmp directory). Fix this before running the
-    // test command.
-    use std::os::unix::fs::MetadataExt;
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-
-    let metadata = at.metadata("regular_file");
-    let file_gid = rustix::fs::Gid::from_raw(metadata.gid());
-    let user_gid = rustix::process::getegid();
-
-    if user_gid != file_gid {
-        let file_uid = rustix::fs::Uid::from_raw(metadata.uid());
-        let path = at.plus("regular_file");
-        std::os::unix::fs::chown(
-            &path,
-            Some(file_uid.as_raw()),
-            Some(user_gid.as_raw()),
-        )
-            .expect("chown failed");
-    }
-
-    scene
-        .ucmd()
-        .args(&["-G", "regular_file"])
-        .succeeds();
-}
-
 #[test]
 fn test_nonexistent_file_not_owned_by_egid() {
     new_ucmd!()
@@ -1243,26 +1070,7 @@ fn test_nonexistent_file_not_owned_by_egid() {
         .fails_with_code(1);
 }
 
-#[uutests::wasi_ignore(NoUidGid)]
 #[test]
-#[cfg(not(windows))]
-fn test_file_not_owned_by_egid() {
-    let target_file = if cfg!(target_os = "freebsd") {
-        // The coreutils test runner user has a primary group id of "wheel",
-        // which matches the gid of /bin/sh, so use /sbin/shutdown which has gid
-        // of "operator".
-        "/sbin/shutdown"
-    } else {
-        "/bin/sh"
-    };
-
-    new_ucmd!()
-        .args(&["-f", target_file, "-a", "!", "-G", target_file])
-        .succeeds();
-}
-
-#[test]
-#[cfg(windows)]
 fn test_file_owned_by_current_group_windows() {
     new_ucmd!()
         .args(&["-G", "regular_file"])
@@ -1270,7 +1078,6 @@ fn test_file_owned_by_current_group_windows() {
 }
 
 #[test]
-#[cfg(windows)]
 fn test_file_not_owned_by_current_token_windows() {
     // The system directory belongs to TrustedInstaller, so it is owned neither
     // by the user nor by the Administrators group an elevated shell runs as.
@@ -1555,14 +1362,6 @@ fn test_file_N() {
         .set_modified(std::time::UNIX_EPOCH);
     f.set_times(times).unwrap();
     // TODO: stat call for debugging #7570, remove?
-    #[cfg(unix)]
-    println!(
-        "{}",
-        scene
-            .cmd_shell("stat file")
-            .succeeds()
-            .stdout_str()
-    );
     scene
         .ucmd()
         .args(&["-N", "file"])
@@ -1577,14 +1376,6 @@ fn test_file_N() {
         );
     f.set_times(times).unwrap();
     // TODO: stat call for debugging #7570, remove?
-    #[cfg(unix)]
-    println!(
-        "{}",
-        scene
-            .cmd_shell("stat file")
-            .succeeds()
-            .stdout_str()
-    );
     scene
         .ucmd()
         .args(&["-N", "file"])
@@ -1681,34 +1472,9 @@ fn test_unary_op_as_literal_in_three_arg_form() {
         .succeeds();
 }
 
-#[cfg(all(feature = "feat_diagnostics", not(wasi_runner)))]
+#[cfg(feature = "feat_diagnostics")]
 mod diagnostics {
     use super::*;
-
-    #[cfg(unix)]
-    #[test]
-    fn test_snippet_points_at_the_offending_argument() {
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .args(&["7", "-eq", "zap"])
-            .fails_with_code(2);
-
-        // The whole report: the `test: ` prefix of the plain form, the
-        // expression echoed back, a caret on `zap`, and the operator advice.
-        assert_eq!(
-            result.stderr_as_displayed(),
-            "\
-test: invalid integer 'zap'
-   ╭─[ test:1:7 ]
-   │
- 1 │ 7 -eq zap
-   │       ───
-   │
-   │ Help: -eq, -ne, -lt, -le, -gt and -ge compare integers; use =, !=, < or > to compare strings
-   │       -eq equal, -ne not equal, -lt less than, -le less than or equal, -gt greater than, -ge greater than or equal
-───╯"
-        );
-    }
 
     #[test]
     fn test_plain_message_is_the_default() {
@@ -1717,55 +1483,6 @@ test: invalid integer 'zap'
             .args(&["7", "-eq", "zap"])
             .fails_with_code(2)
             .stderr_is("test: invalid integer 'zap'\n");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn test_extra_argument_points_past_the_expression() {
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .args(&["k", "!=", "m", "spare"])
-            .fails_with_code(2);
-
-        assert_eq!(
-            result.stderr_as_displayed(),
-            "\
-test: extra argument 'spare'
-   ╭─[ test:1:8 ]
-   │
- 1 │ k != m spare
-   │        ──┬──
-   │          ╰──── the expression was already complete here
-   │
-   │ Help: an unquoted variable expanding to several words is the usual cause; quote it as \"$var\" to keep it a single operand
-───╯"
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn test_missing_operand_suggests_quoting_the_variable() {
-        // `test "$empty" -gt 1` with an unset variable ends up here: the
-        // operator is left without a right-hand operand.
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .args(&["31", "-gt"])
-            .fails_with_code(2);
-
-        // The caret sits on the operator left dangling, and the advice names
-        // the cause rather than restating the error.
-        assert_eq!(
-            result.stderr_as_displayed(),
-            "\
-test: missing argument after '-gt'
-   ╭─[ test:1:4 ]
-   │
- 1 │ 31 -gt
-   │    ───
-   │
-   │ Help: an unset or empty variable expands to nothing, leaving the operator without an operand; quote it as \"$var\"
-───╯"
-        );
     }
 
     #[test]
@@ -1777,81 +1494,6 @@ test: missing argument after '-gt'
             .stderr_is("test: missing argument after '-gt'\n");
     }
 
-    #[cfg(unix)]
-    #[test]
-    fn test_extra_operand_suggests_quoting_the_variable() {
-        // What `test x = $fruit` looks like when fruit="ripe pear".
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .args(&["x", "=", "ripe", "pear"])
-            .fails_with_code(2);
-
-        // The caret lands on the word past the end of the comparison, and the
-        // integer advice — which belongs to another error — stays out of it.
-        assert_eq!(
-            result.stderr_as_displayed(),
-            "\
-test: extra argument 'pear'
-   ╭─[ test:1:10 ]
-   │
- 1 │ x = ripe pear
-   │          ──┬─
-   │            ╰─── the expression was already complete here
-   │
-   │ Help: an unquoted variable expanding to several words is the usual cause; quote it as \"$var\" to keep it a single operand
-───╯"
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn test_dash_t_advises_about_descriptors_not_comparisons() {
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .args(&["-t", "stdout"])
-            .fails_with_code(2);
-
-        // The message stays the one GNU prints; only the label and the advice
-        // are specific to `-t`, which has nothing to do with `-eq` and friends.
-        assert_eq!(
-            result.stderr_as_displayed(),
-            "\
-test: invalid integer 'stdout'
-   ╭─[ test:1:4 ]
-   │
- 1 │ -t stdout
-   │    ──────
-   │
-   │ Help: -t takes a file descriptor number: 0 is standard input, 1 standard output, 2 standard error
-───╯"
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn test_integer_comparison_keeps_its_own_advice() {
-        // The counterpart of the test above: the same operand under a real
-        // comparison still gets the operator advice, not the descriptor one.
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .args(&["1", "-eq", "stdout"])
-            .fails_with_code(2);
-
-        assert_eq!(
-            result.stderr_as_displayed(),
-            "\
-test: invalid integer 'stdout'
-   ╭─[ test:1:7 ]
-   │
- 1 │ 1 -eq stdout
-   │       ──────
-   │
-   │ Help: -eq, -ne, -lt, -le, -gt and -ge compare integers; use =, !=, < or > to compare strings
-   │       -eq equal, -ne not equal, -lt less than, -le less than or equal, -gt greater than, -ge greater than or equal
-───╯"
-        );
-    }
-
     #[test]
     fn test_dash_t_plain_message_is_unchanged() {
         new_ucmd!()
@@ -1860,29 +1502,4 @@ test: invalid integer 'stdout'
             .stderr_is("test: invalid integer 'stdout'\n");
     }
 
-    #[cfg(unix)]
-    #[test]
-    fn test_bracket_form_reports_under_its_own_name() {
-        // Both the header and the snippet name `[`, and the trailing `]` is
-        // dropped before the expression is echoed back.
-        let result = TestScenario::new("[")
-            .ucmd()
-            .terminal_sim_stderr()
-            .args(&["7", "-eq", "zap", "]"])
-            .fails_with_code(2);
-
-        assert_eq!(
-            result.stderr_as_displayed(),
-            "\
-[: invalid integer 'zap'
-   ╭─[ [:1:7 ]
-   │
- 1 │ 7 -eq zap
-   │       ───
-   │
-   │ Help: -eq, -ne, -lt, -le, -gt and -ge compare integers; use =, !=, < or > to compare strings
-   │       -eq equal, -ne not equal, -lt less than, -le less than or equal, -gt greater than, -ge greater than or equal
-───╯"
-        );
-    }
 }

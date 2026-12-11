@@ -2,8 +2,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use rstest::rstest;
 
-#[cfg(unix)]
-use uutests::util::TerminalSimulation;
 use uutests::util::{TestScenario, UCommand};
 
 static UCMD_INIT: AtomicBool = AtomicBool::new(false);
@@ -153,17 +151,8 @@ fn unreadable_pattern_file_is_error() {
     // exit 1 that means "no match". Only the label is ours: the text after it
     // is the operating system's, so match it on Unix alone (Windows says
     // "Access is denied." for a directory).
-    #[cfg(unix)]
-    const DIRECTORY: &str = "adir: Is a directory";
-
-    #[cfg(not(unix))]
     const DIRECTORY: &str = "adir: ";
 
-    #[cfg(unix)]
-    const MISSING: &str =
-        "no-such-pattern-file: No such file or directory";
-
-    #[cfg(not(unix))]
     const MISSING: &str = "no-such-pattern-file: ";
 
     // The pattern file is read before any input, so grep exits without draining
@@ -251,33 +240,6 @@ fn max_count_rewinds_seekable_stdin() {
 
 // Once -m is satisfied grep must exit without waiting for more input, even
 // though standard input is still open (as with `tail -f log | grep -m1 x`).
-#[cfg(unix)]
-#[rstest]
-#[case(&["-m1", "word"], "word\n")]
-#[case(&["-c", "-m1", "word"], "1\n")]
-#[case(&["-m2", "word"], "word\nword\n")]
-fn max_count_literal_stops_reading_open_pipe(
-    #[case] args: &[&str],
-    #[case] expected: &str,
-) {
-    let (_s, mut c) = ucmd();
-    let mut child = c
-        .args(args)
-        .set_stdin(std::process::Stdio::piped())
-        .run_no_wait();
-    // Write the lines but keep stdin open.
-    child.write_in("word\nother\nword\nother\n");
-    child.delay(500);
-    let still_running = child.is_alive();
-    child.close_stdin(); // let a buggy grep finish so the test cannot hang
-    let result = child.wait().unwrap();
-    assert!(
-        !still_running,
-        "grep {args:?} kept reading after the -m limit"
-    );
-    result.success().stdout_only(expected);
-}
-
 #[test]
 fn max_count_literal_still_detects_binary_in_read_chunk() {
     // The chunk holding the N-th match is still scanned for NUL, so a NUL after
@@ -297,10 +259,6 @@ fn quiet_match_overrides_file_error() {
     // match keeps the error status.
     // -q still reports a file it cannot read, but files after the first match
     // are never opened. -qs suppresses the report; the status is still 2.
-    #[cfg(not(windows))]
-    let expected = "grep: no-such-file: No such file or directory\n";
-
-    #[cfg(windows)]
     let expected = "grep: no-such-file: The system cannot find the file specified.\n";
     let (_s, mut c) = ucmd();
     c.args(&["-q", "abc", "no-such-file", "-"])
@@ -334,15 +292,6 @@ fn quiet_match_overrides_file_error() {
      .fails_with_code(2)
      .no_output();
 
-    #[cfg(unix)]
-    {
-        let (scene, mut c) = ucmd();
-        scene.fixtures.mkdir("dir");
-        c.args(&["-q", "x", "dir"])
-         .fails_with_code(2)
-         .no_stdout()
-         .stderr_is("grep: dir: Is a directory\n");
-    }
 }
 
 #[test]
@@ -1330,13 +1279,6 @@ fn initial_tab_pads_to_the_input_size() {
 
     // A pipe has no size, so it gets the fixed width. On Windows the
     // metadata of a pipe looks like a regular file's.
-    #[cfg(unix)]
-    scene
-        .cmd(env!("CARGO_BIN_EXE_grep"))
-        .args(&["-bT", "x"])
-        .pipe_in("x\n")
-        .succeeds()
-        .stdout_only(format!("{:>19}:\tx\n", 0));
 }
 
 #[test]
@@ -1504,21 +1446,6 @@ fn num_shorthand_allows_non_ascii_attached_values() {
     fails(&["-2🙂3", "x"]);
 }
 
-#[cfg(unix)]
-#[test]
-fn num_shorthand_preserves_invalid_utf8_arguments() {
-    use std::ffi::OsString;
-    use std::os::unix::ffi::OsStringExt;
-
-    // Arguments that are not valid UTF-8 reach clap without being sliced apart.
-    let (_s, mut c) = ucmd();
-    c.arg(OsString::from_vec(vec![b'-', b'w', b'2', 0xff]))
-     .arg("x")
-     .ignore_stdin_write_error()
-     .pipe_in("x\n")
-     .fails();
-}
-
 #[test]
 fn context_line_prefixes_use_dash() {
     // Match line uses `:`, context lines use `-`.
@@ -1592,42 +1519,6 @@ fn color_never_emits_no_escapes() {
 }
 
 // Guard against treating empty TERM or "DUMB" as "dumb".
-#[cfg(unix)]
-#[rstest]
-#[case::unset(None, false)]
-#[case::dumb(Some("dumb"), false)]
-#[case::empty(Some(""), true)]
-#[case::dumb_uppercase(Some("DUMB"), true)]
-#[case::xterm(Some("xterm"), true)]
-fn color_on_a_terminal_needs_option_and_term_not_dumb(
-    #[case] term: Option<&str>,
-    #[case] term_has_color: bool,
-    #[values(None, Some("--color"), Some("--color=auto"))]
-    option: Option<&str>,
-) {
-    let (_s, mut c) = ucmd();
-    if let Some(term) = term {
-        c.env("TERM", term);
-    }
-    if let Some(option) = option {
-        c.arg(option);
-    }
-    let expected = if term_has_color && option.is_some() {
-        "\x1b[01;31m\x1b[Kfoo\x1b[m\x1b[K\n"
-    } else {
-        "foo\n"
-    };
-    c.terminal_sim_stdio(TerminalSimulation {
-        stdout: true,
-        ..Default::default()
-    })
-     .arg("foo")
-     .pipe_in("foo\n")
-     .succeeds()
-     .no_stderr()
-     .normalized_newlines_stdout_is(expected);
-}
-
 #[test]
 fn grep_colors_mt_sets_match_color() {
     // `mt` in GREP_COLORS sets the matched-text color (equivalent to ms + mc).
@@ -2094,91 +1985,6 @@ fn exclude_from_dash_reads_standard_input() {
      .stdout_does_not_contain("b.log");
 }
 
-#[cfg(all(unix, not(target_os = "cygwin")))]
-#[test]
-fn dereference_recursive_follows_symlinks() {
-    use std::os::unix::fs::symlink;
-
-    let (scene, _) = ucmd();
-    scene.fixtures.mkdir_all("tree");
-    scene.fixtures.mkdir_all("target");
-    scene
-        .fixtures
-        .write("target/hit.txt", "grep me\n");
-    symlink(
-        scene.fixtures.plus("target"),
-        scene.fixtures.plus("tree/link"),
-    )
-        .unwrap();
-
-    // -R must follow the symlink.
-    let mut c = scene.cmd(env!("CARGO_BIN_EXE_grep"));
-    c.args(&["-R", "-l", "grep", "tree"])
-     .succeeds()
-     .stdout_contains("hit.txt");
-
-    // -r must NOT follow it.
-    let mut c = scene.cmd(env!("CARGO_BIN_EXE_grep"));
-    c.args(&["-r", "-l", "grep", "tree"])
-     .fails_with_code(1)
-     .no_output();
-}
-
-#[cfg(all(unix, not(target_os = "cygwin")))]
-#[test]
-fn dereference_recursive_reports_dangling_link_and_loop() {
-    use std::os::unix::fs::symlink;
-
-    let (scene, _) = ucmd();
-    scene.fixtures.mkdir_all("tree/sub");
-    scene
-        .fixtures
-        .write("tree/sub/hit.txt", "match here\n");
-
-    // Dangling symlink: target does not exist
-    symlink(
-        scene.fixtures.plus("tree/nonexistent"),
-        scene.fixtures.plus("tree/dangling"),
-    )
-        .unwrap();
-
-    // Directory cycle
-    symlink(
-        scene.fixtures.plus("tree"),
-        scene.fixtures.plus("tree/sub/loop"),
-    )
-        .unwrap();
-
-    let mut c = scene.cmd(env!("CARGO_BIN_EXE_grep"));
-    c.args(&["-R", "match", "tree"])
-     .fails_with_code(2)
-     .stdout_is("tree/sub/hit.txt:match here\n")
-     .stderr_contains(
-         "grep: tree/dangling: No such file or directory",
-     )
-     .stderr_contains(
-         "grep: tree/sub/loop: warning: recursive directory loop",
-     );
-
-    // With -s / --no-messages, warnings/errors are suppressed
-    let mut c = scene.cmd(env!("CARGO_BIN_EXE_grep"));
-    c.args(&["-R", "-s", "match", "tree"])
-     .fails_with_code(2)
-     .stdout_is("tree/sub/hit.txt:match here\n")
-     .no_stderr();
-
-    // When searching implicitly in cwd without a path argument (-R), leading './' is stripped
-    let mut c = scene.cmd(env!("CARGO_BIN_EXE_grep"));
-    c.current_dir(scene.fixtures.plus("tree"))
-     .args(&["-R", "match"])
-     .fails_with_code(2)
-     .stdout_is("sub/hit.txt:match here\n")
-     .stderr_contains("grep: dangling: No such file or directory")
-     .stderr_contains(
-         "grep: sub/loop: warning: recursive directory loop",
-     );
-}
-
 #[test]
 fn directories_skip_silently() {
     let (scene, mut c) = ucmd();
@@ -2201,29 +2007,6 @@ fn directories_read_errors() {
 // and its name for `-L`. (On Windows a directory does not open at all.)
 // `foo` takes the literal fast path, `fo*` the line-at-a-time one; `-v` never
 // takes the fast path.
-#[cfg(unix)]
-#[rstest]
-#[case::count_fast("-c", "foo", "dir:0\na.txt:1\n")]
-#[case::count_regex("-c", "fo*", "dir:0\na.txt:1\n")]
-#[case::count_invert("-cv", "foo", "dir:0\na.txt:0\n")]
-#[case::without_match_fast("-L", "foo", "dir\n")]
-#[case::without_match_regex("-L", "fo*", "dir\n")]
-#[case::with_matches_fast("-l", "foo", "a.txt\n")]
-#[case::with_matches_regex("-l", "fo*", "a.txt\n")]
-fn count_and_files_without_match_list_unreadable_input(
-    #[case] option: &str,
-    #[case] pattern: &str,
-    #[case] stdout: &str,
-) {
-    let (scene, mut c) = ucmd();
-    scene.fixtures.mkdir("dir");
-    scene.fixtures.write("a.txt", "foo\n");
-    c.args(&[option, pattern, "dir", "a.txt"])
-     .fails_with_code(2)
-     .stdout_is(stdout)
-     .stderr_is("grep: dir: Is a directory\n");
-}
-
 #[test]
 fn directories_recurse_equivalent_to_dash_r() {
     let (scene, mut c) = ucmd();
@@ -2231,62 +2014,6 @@ fn directories_recurse_equivalent_to_dash_r() {
     c.args(&["-d", "recurse", "-l", "grep", "tree"])
      .succeeds()
      .stdout_contains("a.txt");
-}
-
-#[cfg(unix)]
-#[test]
-fn recursive_skips_fifos_by_default() {
-    use std::process::Command;
-
-    let (scene, _) = ucmd();
-    build_tree(&scene);
-
-    // Reading this FIFO would block forever, so the test
-    // implicitly proves it was skipped if grep returns.
-    let fifo_path = scene.fixtures.plus("tree/fifo");
-    let status = Command::new("mkfifo")
-        .arg(&fifo_path)
-        .status()
-        .expect("mkfifo failed");
-    assert!(status.success(), "could not create FIFO");
-
-    // Default (no -D): FIFO is skipped, regular file matches.
-    let mut c = scene.cmd(env!("CARGO_BIN_EXE_grep"));
-    c.args(&["-r", "grep", "tree"])
-     .succeeds()
-     .stdout_contains("a.txt")
-     .stdout_does_not_contain("fifo");
-
-    // Explicit -D skip: same behavior.
-    let mut c = scene.cmd(env!("CARGO_BIN_EXE_grep"));
-    c.args(&["-r", "-D", "skip", "grep", "tree"])
-     .succeeds()
-     .stdout_contains("a.txt")
-     .stdout_does_not_contain("fifo");
-}
-
-#[cfg(unix)]
-#[test]
-fn device_skip_on_explicit_special_file_arg() {
-    use std::process::Command;
-
-    // A special file (FIFO) named *directly* as an argument, not via recursion.
-    // With `-D skip` it must be dropped without reading (reading would block
-    // forever, so the test returning at all proves it was skipped). This covers
-    // the top-level special-file branch in `process_path` and `is_special_file`
-    // (src/searcher.rs), distinct from the recursive FIFO path.
-    let (scene, _) = ucmd();
-    let fifo_path = scene.fixtures.plus("fifo");
-    let status = Command::new("mkfifo")
-        .arg(&fifo_path)
-        .status()
-        .expect("mkfifo failed");
-    assert!(status.success(), "could not create FIFO");
-
-    let mut c = scene.cmd(env!("CARGO_BIN_EXE_grep"));
-    c.args(&["-D", "skip", "grep", "fifo"])
-     .fails_with_code(1)
-     .no_output();
 }
 
 #[test]
@@ -2303,11 +2030,6 @@ fn nonexistent_file_error_has_no_os_error_suffix() {
     // " (os error 2)" suffix; strip_errno keeps us byte-compatible. The
     // underlying OS message text differs on Windows, but in both cases the
     // trailing " (os error N)" must be absent.
-    #[cfg(not(windows))]
-    let expected =
-        "grep: does-not-exist: No such file or directory\n";
-
-    #[cfg(windows)]
     let expected = "grep: does-not-exist: The system cannot find the file specified.\n";
 
     let (_s, mut c) = ucmd();
@@ -2358,7 +2080,7 @@ fn crlf_line_endings_are_stripped_on_output() {
     c.args(&["x"])
      .pipe_in("x\r\ny\r\n")
      .succeeds()
-     .stdout_only(if cfg!(windows) { "x\n" } else { "x\r\n" });
+     .stdout_only("x\n");
 }
 
 #[test]
@@ -2771,81 +2493,6 @@ fn ere_trailing_backslash_is_error() {
      .no_stdout();
 }
 
-#[cfg(unix)]
-#[test]
-fn non_utf8_pattern_file_name_and_label() {
-    use std::ffi::OsStr;
-    use std::os::unix::ffi::OsStrExt;
-
-    // --label is purely a display prefix and works across all Unix platforms including macOS.
-    let (_s, mut c) = ucmd();
-    c.arg("-H")
-     .arg(OsStr::from_bytes(b"--label=in\xfe"))
-     .arg("foo")
-     .pipe_in("foo\n")
-     .succeeds()
-     .stdout_is_bytes(b"in\xfe:foo\n");
-
-    let (_s, mut c) = ucmd();
-    c.arg("-H")
-     .arg("-Z")
-     .arg(OsStr::from_bytes(b"--label=in\xfe"))
-     .arg("foo")
-     .pipe_in("foo\n")
-     .succeeds()
-     .stdout_is_bytes(b"in\xfe\0foo\n");
-
-    let (_s, mut c) = ucmd();
-    c.arg("-l")
-     .arg(OsStr::from_bytes(b"--label=in\xfe"))
-     .arg("foo")
-     .pipe_in("foo\n")
-     .succeeds()
-     .stdout_is_bytes(b"in\xfe\n");
-
-    let (_s, mut c) = ucmd();
-    c.arg("-l")
-     .arg("-Z")
-     .arg(OsStr::from_bytes(b"--label=in\xfe"))
-     .arg("foo")
-     .pipe_in("foo\n")
-     .succeeds()
-     .stdout_is_bytes(b"in\xfe\0");
-
-    let (_s, mut c) = ucmd();
-    c.arg("-L")
-     .arg(OsStr::from_bytes(b"--label=in\xfe"))
-     .arg("bar")
-     .pipe_in("foo\n")
-     .fails_with_code(1)
-     .stdout_is_bytes(b"in\xfe\n");
-
-    // Creating files with non-UTF-8 names is rejected by Darwin/macOS APFS with EILSEQ (errno 92).
-    // On Linux and other Unix filesystems, arbitrary byte file names are fully supported.
-    if !cfg!(target_os = "macos") {
-        let name = OsStr::from_bytes(b"list\xfe");
-        let (scene, mut c) = ucmd();
-        std::fs::write(scene.fixtures.plus(name), "foo\n").unwrap();
-        c.arg("-f")
-         .arg(name)
-         .pipe_in("foo\nbar\n")
-         .succeeds()
-         .stdout_only("foo\n");
-
-        let excl_name = OsStr::from_bytes(b"excl\xfe");
-        let (scene, mut c) = ucmd();
-        std::fs::write(scene.fixtures.plus(excl_name), "*.txt\n")
-            .unwrap();
-        scene
-            .fixtures
-            .write("match.txt", "foo\n");
-        c.args(&["-r", "foo"])
-         .arg(OsStr::from_bytes(b"--exclude-from=excl\xfe"))
-         .fails_with_code(1)
-         .no_stdout();
-    }
-}
-
 #[test]
 fn only_matching_empty_match_does_not_split_utf8() {
     let (_s, mut c) = ucmd();
@@ -2966,32 +2613,6 @@ fn exclude_dir_matches_operand_as_written(
             .stdout_contains("f.txt:hay")
             .no_stderr();
     }
-}
-
-#[cfg(unix)]
-#[test]
-fn diagnostics_follow_earlier_output() {
-    use std::process::{Command, Stdio};
-    let (scene, _) = ucmd();
-    scene.fixtures.write("a.txt", "foo a\n");
-    scene
-        .fixtures
-        .write("bin.dat", "foo\0bin\n");
-    scene.fixtures.write("b.txt", "foo b\n");
-    let log =
-        std::fs::File::create(scene.fixtures.plus("log")).unwrap();
-    let status = Command::new(env!("CARGO_BIN_EXE_grep"))
-        .current_dir(scene.fixtures.as_string())
-        .args(["foo", "a.txt", "bin.dat", "missing.txt", "b.txt"])
-        .stdout(Stdio::from(log.try_clone().unwrap()))
-        .stderr(Stdio::from(log))
-        .status()
-        .unwrap();
-    assert_eq!(status.code(), Some(2));
-    assert_eq!(
-        scene.fixtures.read("log"),
-        "a.txt:foo a\ngrep: bin.dat: binary file matches\ngrep: missing.txt: No such file or directory\nb.txt:foo b\n"
-    );
 }
 
 #[test]

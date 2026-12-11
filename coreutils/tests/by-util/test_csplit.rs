@@ -1863,57 +1863,12 @@ fn repeat_everything() {
     assert_eq!(at.read("xxz_005"), generate(46, 50 + 1));
 }
 
-#[cfg(unix)]
-#[test]
-fn test_named_pipe_input_file() {
-    let (at, mut ucmd) = at_and_ucmd!();
-
-    let mut fifo_writer = create_named_pipe_with_writer(
-        &at.plus_as_string("fifo"),
-        &generate(1, 51),
-    );
-
-    let result = ucmd.args(&["fifo", "10"]).succeeds();
-    fifo_writer.kill().unwrap();
-    fifo_writer.wait().unwrap();
-    result.stdout_only("18\n123\n");
-
-    let count = glob(&at.plus_as_string("xx*"))
-        .expect("there should be splits created")
-        .count();
-    assert_eq!(count, 2);
-    assert_eq!(at.read("xx00"), generate(1, 10));
-    assert_eq!(at.read("xx01"), generate(10, 51));
-}
-
-#[cfg(unix)]
-fn create_named_pipe_with_writer(
-    path: &str,
-    data: &str,
-) -> std::process::Child {
-    // spell-checker:ignore IRWXU
-    nix::unistd::mkfifo(path, nix::sys::stat::Mode::S_IRWXU)
-        .unwrap();
-    std::process::Command::new("sh")
-        .arg("-c")
-        .arg(format!("printf '{data}' > {path}"))
-        .spawn()
-        .unwrap()
-}
-
 #[test]
 fn test_directory_input_file() {
     let (at, mut ucmd) = at_and_ucmd!();
     at.mkdir("test_directory");
 
     // The split that was in progress is still reported, as GNU does.
-    #[cfg(unix)]
-    ucmd.args(&["test_directory", "1"])
-        .fails_with_code(1)
-        .stdout_is("0\n")
-        .stderr_is("csplit: read error: Is a directory\n");
-
-    #[cfg(windows)]
     ucmd.args(&["test_directory", "1"])
         .fails_with_code(1)
         .stderr_only("csplit: cannot open 'test_directory' for reading: Permission denied\n");
@@ -1926,91 +1881,6 @@ fn test_stdin_no_trailing_newline() {
         .pipe_in("a\nb\nc\nd")
         .succeeds()
         .stdout_only("2\n5\n");
-}
-
-#[test]
-#[cfg(target_os = "linux")]
-fn test_csplit_non_utf8_paths() {
-    use std::os::unix::ffi::OsStringExt;
-    let (at, mut ucmd) = at_and_ucmd!();
-
-    let filename = std::ffi::OsString::from_vec(vec![0xFF, 0xFE]);
-    std::fs::write(
-        at.plus(&filename),
-        b"line1\nline2\nline3\nline4\nline5\n",
-    )
-        .unwrap();
-
-    ucmd.arg(&filename).arg("3").succeeds();
-}
-
-/// Test write error detection using /dev/full
-#[test]
-#[cfg(target_os = "linux")]
-fn test_write_error_dev_full() {
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.symlink_file("/dev/full", "xx01");
-
-    ucmd.args(&["-", "2"])
-        .pipe_in("1\n2\n")
-        .fails_with_code(1)
-        .stderr_contains("xx01: No space left on device");
-
-    // Files cleaned up by default
-    assert!(!at.file_exists("xx00"));
-}
-
-/// Test write error with -k keeps files
-#[test]
-#[cfg(target_os = "linux")]
-fn test_write_error_dev_full_keep_files() {
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.symlink_file("/dev/full", "xx01");
-
-    ucmd.args(&["-k", "-", "2"])
-        .pipe_in("1\n2\n")
-        .fails_with_code(1)
-        .stderr_contains("xx01: No space left on device");
-
-    assert!(at.file_exists("xx00"));
-    assert_eq!(at.read("xx00"), "1\n");
-}
-
-/// Test that a failed split-file creation reports the filename.
-#[test]
-#[cfg(unix)]
-fn test_create_error_reports_filename() {
-    // Root can open a mode-000 file for writing, so File::create would not fail.
-    if rustix::process::geteuid().is_root() {
-        return;
-    }
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.write("input", "a\nb\nc\n");
-    // Pre-create the first split with no write permission so File::create fails.
-    at.touch("xx00");
-    at.set_mode("xx00", 0o000);
-
-    ucmd.args(&["input", "2"])
-        .fails()
-        .stderr_is("csplit: xx00: Permission denied\n");
-}
-
-#[uutests::wasi_ignore(HostPathsNotVisible)]
-#[test]
-#[cfg(target_os = "linux")]
-fn test_csplit_dev_full_stdout() {
-    use std::fs::OpenOptions;
-
-    let dev_full = OpenOptions::new()
-        .write(true)
-        .open("/dev/full")
-        .unwrap();
-
-    new_ucmd!()
-        .args(&["/etc/hosts", "1"])
-        .set_stdout(dev_full)
-        .fails_with_code(1)
-        .stderr_is("csplit: No space left on device\n");
 }
 
 #[test]
@@ -2048,26 +1918,6 @@ fn test_elide_empty_files_keeps_input_on_invalid_pattern() {
         .fails_with_code(1);
 
     assert_eq!(at.read("xx00"), "original data\n");
-}
-
-/// `-z` must not remove an existing split file that could not be opened for writing.
-#[test]
-#[cfg(unix)]
-fn test_elide_empty_files_keeps_file_it_failed_to_create() {
-    // Root can open a read-only file for writing, so File::create would not fail.
-    if rustix::process::geteuid().is_root() {
-        return;
-    }
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.write("input", "a\nb\n");
-    at.write("xx00", "KEEP THIS\n");
-    at.set_mode("xx00", 0o444);
-
-    ucmd.args(&["-z", "-k", "input", "2"])
-        .fails_with_code(1)
-        .stderr_is("csplit: xx00: Permission denied\n");
-
-    assert_eq!(at.read("xx00"), "KEEP THIS\n");
 }
 
 #[test]

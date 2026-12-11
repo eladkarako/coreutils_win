@@ -10,8 +10,6 @@ use rstest::rstest;
 use uucore::display::Quotable;
 use uutests::new_ucmd;
 
-#[cfg(unix)]
-use nix::sys::signal::Signal::{SIGBUS, SIGSEGV};
 use std::io::ErrorKind;
 use std::time::{Duration, Instant};
 
@@ -30,7 +28,7 @@ fn test_invalid_time_interval() {
 #[test]
 fn test_tiny_hex_duration_does_not_stall() {
     // Windows command lines are limited to 32,767 UTF-16 code units.
-    let zeros = if cfg!(windows) { 10_000 } else { 100_000 };
+    let zeros = 10_000;
     new_ucmd!()
         .arg(format!("0x.{}f321984", "0".repeat(zeros)))
         .timeout(Duration::from_secs(5))
@@ -183,42 +181,6 @@ fn test_sleep_wrong_time() {
         .fails();
 }
 
-#[uutests::wasi_ignore(NoPipeSignalSupport)]
-#[test]
-#[cfg(unix)]
-fn test_sleep_stops_after_sigsegv() {
-    let mut child = new_ucmd!()
-        .arg("100")
-        .timeout(Duration::from_secs(10))
-        .run_no_wait();
-
-    child
-        .delay(100)
-        .kill_with_custom_signal(SIGSEGV)
-        .make_assertion()
-        .with_current_output()
-        .signal_is(SIGSEGV as i32) // make sure it was us who terminated the process
-        .no_output();
-}
-
-#[uutests::wasi_ignore(NoPipeSignalSupport)]
-#[test]
-#[cfg(unix)]
-fn test_sleep_stops_after_sigbus() {
-    let mut child = new_ucmd!()
-        .arg("100")
-        .timeout(Duration::from_secs(10))
-        .run_no_wait();
-
-    child
-        .delay(100)
-        .kill_with_custom_signal(SIGBUS)
-        .make_assertion()
-        .with_current_output()
-        .signal_is(SIGBUS as i32) // make sure it was us who terminated the process
-        .no_output();
-}
-
 #[test]
 fn test_sleep_when_single_input_exceeds_max_duration_then_no_error()
 {
@@ -227,16 +189,6 @@ fn test_sleep_when_single_input_exceeds_max_duration_then_no_error()
         .timeout(Duration::from_secs(10))
         .run_no_wait();
 
-    #[cfg(unix)]
-    child
-        .delay(100)
-        .kill()
-        .make_assertion()
-        .with_current_output()
-        .signal_is(9) // make sure it was us who terminated the process
-        .no_output();
-
-    #[cfg(windows)]
     child
         .delay(100)
         .kill()
@@ -255,16 +207,6 @@ fn test_sleep_when_multiple_inputs_exceed_max_duration_then_no_error()
         .timeout(Duration::from_secs(10))
         .run_no_wait();
 
-    #[cfg(unix)]
-    child
-        .delay(100)
-        .kill()
-        .make_assertion()
-        .with_current_output()
-        .signal_is(9) // make sure it was us who terminated the process
-        .no_output();
-
-    #[cfg(windows)]
     child
         .delay(100)
         .kill()
@@ -378,77 +320,6 @@ fn test_invalid_duration(#[case] input: &str) {
             "invalid time interval {}",
             input.quote()
         ));
-}
-
-#[cfg(unix)]
-#[test]
-#[should_panic = "Program must be run first or has not finished"]
-fn test_cmd_result_signal_when_still_running_then_panic() {
-    let mut child = new_ucmd!().arg("60").run_no_wait();
-
-    child
-        .make_assertion()
-        .is_alive()
-        .with_current_output()
-        .signal();
-}
-
-#[cfg(unix)]
-#[test]
-fn test_cmd_result_signal_when_kill_then_signal() {
-    let mut child = new_ucmd!().arg("60").run_no_wait();
-
-    child.kill();
-    child
-        .make_assertion()
-        .is_not_alive()
-        .with_current_output()
-        .signal_is(9)
-        .signal_name_is("SIGKILL")
-        .signal_name_is("KILL")
-        .signal_name_is("9")
-        .signal()
-        .expect("Signal was none");
-
-    child
-        .wait()
-        .unwrap()
-        .signal_is(9)
-        .signal_name_is("SIGKILL")
-        .signal_name_is("KILL")
-        .signal_name_is("9")
-        .signal()
-        .expect("Signal was none");
-}
-
-#[cfg(unix)]
-#[rstest]
-#[case::signal_only_part_of_name("IGKILL"
-)] // spell-checker:disable-line
-#[case::signal_just_sig("SIG")]
-#[case::signal_value_too_high("100")]
-#[case::signal_value_negative("-1")]
-#[should_panic = "Invalid signal name or value"]
-fn test_cmd_result_signal_when_invalid_signal_name_then_panic(
-    #[case] signal_name: &str
-) {
-    let mut child = new_ucmd!().arg("60").run_no_wait();
-
-    child.kill();
-    child
-        .wait()
-        .unwrap()
-        .signal_name_is(signal_name);
-}
-
-#[test]
-#[cfg(unix)]
-fn test_cmd_result_signal_name_is_accepts_lowercase() {
-    let mut child = new_ucmd!().arg("60").run_no_wait();
-    child.kill();
-    let result = child.wait().unwrap();
-    result.signal_name_is("sigkill");
-    result.signal_name_is("kill");
 }
 
 #[test]

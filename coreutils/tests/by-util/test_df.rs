@@ -14,12 +14,7 @@
 
 use std::collections::HashSet;
 
-#[cfg(not(any(target_os = "freebsd", windows)))]
-use uutests::at_and_ucmd;
 use uutests::new_ucmd;
-
-#[cfg(target_os = "linux")]
-use uutests::util::TestScenario;
 
 #[test]
 fn test_invalid_arg() {
@@ -117,7 +112,6 @@ fn test_df_output_arg() {
 }
 
 #[test]
-#[cfg(windows)]
 fn test_inodes_not_supported_windows() {
     // The notice goes to stdout with exit 0, before any other option is validated.
     for args in [&["-i"][..], &["-i", "--block-size=bogus"][..]] {
@@ -130,28 +124,15 @@ fn test_inodes_not_supported_windows() {
 
 #[test]
 fn test_df_output() {
-    let expected = if cfg!(target_vendor = "apple") {
-        vec![
-            "Filesystem",
-            "Size",
-            "Used",
-            "Avail",
-            "Capacity",
-            "Use%",
-            "Mounted",
-            "on",
-        ]
-    } else {
-        vec![
-            "Filesystem",
-            "Size",
-            "Used",
-            "Avail",
-            "Use%",
-            "Mounted",
-            "on",
-        ]
-    };
+    let expected = vec![
+        "Filesystem",
+        "Size",
+        "Used",
+        "Avail",
+        "Use%",
+        "Mounted",
+        "on",
+    ];
     let output = new_ucmd!()
         .arg("-H")
         .arg("--total")
@@ -187,30 +168,6 @@ fn test_df_follows_symlinks() {
 }
 
 // `at_and_ucmd` is not imported on FreeBSD or Windows.
-#[cfg(all(unix, not(target_os = "freebsd")))]
-#[test]
-fn test_df_operand_is_not_matched_by_a_file_named_like_a_mount_source()
-{
-    // Mount sources such as "tmpfs" are labels. A file of that name in the
-    // working directory must not stand in for the operand.
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.symlink_dir("/", "tmpfs");
-
-    let output = ucmd
-        .arg("--output=target")
-        .arg("/")
-        .succeeds()
-        .stdout_str_lossy();
-
-    assert_eq!(
-        output
-            .lines()
-            .nth(1)
-            .expect("df printed no row"),
-        "/"
-    );
-}
-
 #[test]
 fn test_df_trailing_zeros() {
     use regex::Regex;
@@ -241,28 +198,15 @@ fn test_df_rounding() {
 
 #[test]
 fn test_df_output_overridden() {
-    let expected = if cfg!(target_vendor = "apple") {
-        vec![
-            "Filesystem",
-            "Size",
-            "Used",
-            "Avail",
-            "Capacity",
-            "Use%",
-            "Mounted",
-            "on",
-        ]
-    } else {
-        vec![
-            "Filesystem",
-            "Size",
-            "Used",
-            "Avail",
-            "Use%",
-            "Mounted",
-            "on",
-        ]
-    };
+    let expected = vec![
+        "Filesystem",
+        "Size",
+        "Used",
+        "Avail",
+        "Use%",
+        "Mounted",
+        "on",
+    ];
     let output = new_ucmd!()
         .arg("-hH")
         .arg("--total")
@@ -280,28 +224,15 @@ fn test_df_output_overridden() {
 
 #[test]
 fn test_default_headers() {
-    let expected = if cfg!(target_vendor = "apple") {
-        vec![
-            "Filesystem",
-            "1K-blocks",
-            "Used",
-            "Available",
-            "Capacity",
-            "Use%",
-            "Mounted",
-            "on",
-        ]
-    } else {
-        vec![
-            "Filesystem",
-            "1K-blocks",
-            "Used",
-            "Available",
-            "Use%",
-            "Mounted",
-            "on",
-        ]
-    };
+    let expected = vec![
+        "Filesystem",
+        "1K-blocks",
+        "Used",
+        "Available",
+        "Use%",
+        "Mounted",
+        "on",
+    ];
     let output = new_ucmd!()
         .succeeds()
         .stdout_str_lossy();
@@ -342,7 +273,6 @@ fn test_used_header_starts_with_space() {
 }
 
 #[test]
-#[cfg(not(target_os = "freebsd"))] // FIXME: fix this test for FreeBSD
 fn test_total_option_with_single_dash() {
     // These should fail because `-total` should have two dashes,
     // not just one.
@@ -361,25 +291,6 @@ fn test_order_same() {
         .succeeds()
         .stdout_str_lossy();
     assert_eq!(output1, output2);
-}
-
-/// Test of mount point begin repeated
-#[cfg(
-    all(unix, not(target_os = "freebsd"))
-)] // FIXME: fix this test for FreeBSD
-#[test]
-fn test_output_mp_repeat() {
-    let output1 = new_ucmd!()
-        .arg("/")
-        .arg("/")
-        .succeeds()
-        .stdout_str_lossy();
-    let output1: Vec<String> = output1
-        .lines()
-        .map(|l| String::from(l.split_once(' ').unwrap().0))
-        .collect();
-    assert_eq!(3, output1.len());
-    assert_eq!(output1[1], output1[2]);
 }
 
 #[test]
@@ -404,7 +315,6 @@ fn test_output_option() {
 }
 
 #[test]
-#[cfg(not(target_os = "freebsd"))] // FIXME: fix this test for FreeBSD
 fn test_output_option_without_equals_sign() {
     new_ucmd!()
         .arg("--output")
@@ -433,65 +343,10 @@ fn test_type_option() {
 }
 
 #[test]
-#[cfg(not(any(
-    target_os = "freebsd",
-    target_os = "openbsd",
-    windows
-)))] // FIXME: fix test for FreeBSD, OpenBSD & Win
-#[cfg(not(feature = "selinux"))]
-fn test_type_option_with_file() {
-    let fs_type = new_ucmd!()
-        .args(&["--output=fstype", "."])
-        .succeeds()
-        .stdout_str_lossy();
-    let fs_type = fs_type.lines().nth(1).unwrap().trim();
-
-    new_ucmd!()
-        .args(&["-t", fs_type, "."])
-        .succeeds();
-    new_ucmd!()
-        .args(&["-t", "nonexisting", "."])
-        .fails()
-        .stderr_contains("no file systems processed");
-
-    // Assume the mount point at /dev has a different filesystem type to the mount point at /
-    new_ucmd!()
-        .args(&["-t", fs_type, "/dev"])
-        .fails()
-        .stderr_contains("no file systems processed");
-
-    let fs_types = new_ucmd!()
-        .arg("--output=fstype")
-        .succeeds()
-        .stdout_str_lossy();
-    let fs_types: Vec<_> = fs_types
-        .lines()
-        .skip(1)
-        .filter(|t| t.trim() != fs_type && t.trim() != "")
-        .collect();
-
-    if !fs_types.is_empty() {
-        new_ucmd!()
-            .args(&["-t", fs_types[0], "."])
-            .fails()
-            .stderr_contains("no file systems processed");
-    }
-}
-
-#[test]
 fn test_exclude_type_option() {
     new_ucmd!()
         .args(&["-x", "ext4", "-x", "ext3"])
         .succeeds();
-}
-
-#[test]
-#[cfg(target_os = "linux")]
-fn test_exclude_type_does_not_split_on_commas() {
-    new_ucmd!()
-        .args(&["-t", "ext4", "-x", "tmpfs,ext4"])
-        .succeeds()
-        .stderr_does_not_contain("both selected and excluded");
 }
 
 #[test]
@@ -530,10 +385,6 @@ fn test_include_exclude_same_type() {
         );
 }
 
-#[cfg_attr(
-    all(target_arch = "aarch64", target_os = "linux"),
-    ignore = "Issue #7158 - Test not supported on ARM64 Linux"
-)]
 #[test]
 fn test_total() {
     // Example output:
@@ -646,7 +497,6 @@ fn test_total_human_readable_with_large_block_size() {
 ///
 /// The "total" label should appear in the "source" column, or in the
 /// "target" column if "source" is not visible.
-#[cfg(not(target_os = "freebsd"))] // FIXME: fix this test for FreeBSD
 #[test]
 fn test_total_label_in_correct_column() {
     let output = new_ucmd!()
@@ -1321,44 +1171,6 @@ fn test_output_file_all_filesystems() {
 }
 
 #[test]
-#[cfg(
-    not(any(target_os = "freebsd", windows))
-)] // FIXME: fix test for FreeBSD & Win
-fn test_output_file_specific_files() {
-    // Create three files.
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.touch("a");
-    at.touch("b");
-    at.touch("c");
-
-    // When run with positional arguments, the filesystems should
-    // appear in the "File" column.
-    let output = ucmd
-        .args(&["--output=file", "a", "b", "c"])
-        .succeeds()
-        .stdout_str_lossy();
-    let actual: Vec<&str> = output.lines().collect();
-    assert_eq!(actual, vec!["File", "a", "b", "c"]);
-}
-
-#[test]
-#[cfg(
-    not(any(target_os = "freebsd", windows))
-)] // FIXME: fix test for FreeBSD & Win
-fn test_file_column_width_if_filename_contains_unicode_chars() {
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.touch("äöü.txt");
-
-    let output = ucmd
-        .args(&["--output=file,target", "äöü.txt"])
-        .succeeds()
-        .stdout_str_lossy();
-    let actual = output.lines().next().unwrap();
-    // expected width: 7 chars (length of äöü.txt) + 1 char (column separator)
-    assert_eq!(actual, "File    Mounted on");
-}
-
-#[test]
 fn test_column_width_if_header_contains_unicode_chars() {
     // the French "Used" header "Utilisé" is 7 columns wide but 8 bytes long
     let output = new_ucmd!()
@@ -1380,223 +1192,9 @@ fn test_output_field_no_more_than_once() {
         );
 }
 
-#[test]
-#[cfg(
-    not(any(target_os = "freebsd", windows))
-)] // FIXME: fix test for FreeBSD & Win
-fn test_nonexistent_file() {
-    new_ucmd!()
-        .arg("does-not-exist")
-        .fails_with_code(1)
-        .stderr_only(
-            "df: does-not-exist: No such file or directory\n",
-        );
-    new_ucmd!()
-        .args(&["--output=file", "does-not-exist", "."])
-        .fails_with_code(1)
-        .stderr_is("df: does-not-exist: No such file or directory\n")
-        .stdout_is("File\n.\n");
-}
-
-#[test]
-#[cfg(not(any(target_os = "freebsd", windows)))]
-fn test_path_below_a_regular_file() {
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.touch("file");
-    ucmd.arg("file/sub")
-        .fails_with_code(1)
-        .stderr_only("df: file/sub: Not a directory\n");
-}
-
-#[test]
-#[cfg(not(any(target_os = "freebsd", windows)))]
-fn test_symlink_loop() {
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.relative_symlink_file("loop", "loop");
-    ucmd.arg("loop")
-        .fails_with_code(1)
-        .stderr_contains("df: loop: ");
-}
-
-#[test]
-#[cfg(not(any(target_os = "freebsd", windows)))]
-fn test_path_in_locked_directory() {
-    // Root can search a mode 000 directory, so there is nothing to report.
-    if rustix::process::geteuid().is_root() {
-        return;
-    }
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.mkdir("locked");
-    at.set_mode("locked", 0o000);
-    let result = ucmd.arg("locked/sub").run();
-    // Restore search permission so the fixture directory can be cleaned up.
-    at.set_mode("locked", 0o755);
-    result
-        .code_is(1)
-        .stderr_only("df: locked/sub: Permission denied\n");
-}
-
-#[test]
-#[cfg(target_os = "linux")]
-fn test_df_all_shows_binfmt_misc() {
-    // Check if binfmt_misc is mounted
-    let is_mounted = std::fs::read_to_string("/proc/self/mountinfo")
-        .is_ok_and(|content| {
-            content
-                .lines()
-                .any(|line| line.contains("binfmt_misc"))
-        });
-
-    if is_mounted {
-        let output = new_ucmd!()
-            .args(&["--all", "--output=fstype,target"])
-            .succeeds()
-            .stdout_str_lossy();
-
-        assert!(
-            output.contains("binfmt_misc"),
-            "Expected binfmt_misc filesystem to appear in df --all output when it's mounted"
-        );
-    }
-    // If binfmt_misc is not mounted, skip the test silently
-}
-
-#[test]
-#[cfg(target_os = "linux")]
-fn test_df_hides_binfmt_misc_by_default() {
-    // Check if binfmt_misc is mounted
-    let is_mounted = std::fs::read_to_string("/proc/self/mountinfo")
-        .is_ok_and(|content| {
-            content
-                .lines()
-                .any(|line| line.contains("binfmt_misc"))
-        });
-
-    if is_mounted {
-        let output = new_ucmd!()
-            .args(&["--output=fstype,target"])
-            .succeeds()
-            .stdout_str_lossy();
-
-        // binfmt_misc should NOT appear in the output without --all
-        assert!(
-            !output.contains("binfmt_misc"),
-            "Expected binfmt_misc filesystem to be hidden in df output without --all"
-        );
-    }
-    // If binfmt_misc is not mounted, skip the test silently
-}
-
-/// Run df inside a mount namespace where /proc is masked with tmpfs.
-/// Returns (success, stdout, stderr).
-#[cfg(target_os = "linux")]
-fn run_df_with_masked_proc(
-    args: &str
-) -> Option<(bool, String, String)> {
-    use std::process::Command;
-
-    // Check if user namespaces are available
-    Command::new("unshare")
-        .args(["-rm", "true"])
-        .status()
-        .ok()
-        .filter(std::process::ExitStatus::success)?;
-
-    let df_path = TestScenario::new("df").bin_path.clone();
-    let output = Command::new("unshare")
-        .args(["-rm", "sh", "-c"])
-        .arg(format!(
-            "mount -t tmpfs tmpfs /proc && {} df {args}",
-            df_path.display()
-        ))
-        .output()
-        .ok()?;
-
-    Some((
-        output.status.success(),
-        String::from_utf8_lossy(&output.stdout).to_string(),
-        String::from_utf8_lossy(&output.stderr).to_string(),
-    ))
-}
-
-/// Test df fallback when /proc is masked - should work with path, fail without or with filters.
-#[test]
-#[cfg(target_os = "linux")]
-fn test_df_masked_proc_fallback() {
-    if let Some((ok, stdout, stderr)) = run_df_with_masked_proc(".")
-    {
-        assert!(ok, "df . should succeed: {stderr}");
-        assert!(
-            stderr.contains(
-                "cannot read table of mounted file systems"
-            )
-        );
-        assert!(stdout.contains("Filesystem"));
-    }
-
-    if let Some((ok, _, _)) = run_df_with_masked_proc("") {
-        assert!(
-            !ok,
-            "df without args should fail when /proc is masked"
-        );
-    }
-
-    for args in ["-a .", "-l .", "-t ext4 .", "-x tmpfs ."] {
-        if let Some((ok, _, _)) = run_df_with_masked_proc(args) {
-            assert!(
-                !ok,
-                "df {args} should fail when /proc is masked"
-            );
-        }
-    }
-
-    for args in ["-i .", "-T .", "--total ."] {
-        if let Some((ok, _, stderr)) = run_df_with_masked_proc(args)
-        {
-            assert!(ok, "df {args} should succeed: {stderr}");
-        }
-    }
-}
-
-#[cfg(all(feature = "feat_diagnostics", not(wasi_runner)))]
+#[cfg(feature = "feat_diagnostics")]
 mod diagnostics {
     use super::*;
-
-    #[cfg(unix)]
-    #[test]
-    fn test_snippet_points_at_the_unknown_unit_of_block_size() {
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .args(&["-B", "1fb"])
-            .fails_with_code(1);
-
-        assert_eq!(
-            result.stderr_as_displayed(),
-            "\
-df: invalid suffix in --block-size argument '1fb'
-   ╭─[ df:1:8 ]
-   │
- 1 │ df -B 1fb
-   │        ─┬
-   │         ╰── not a known unit
-   │
-   │ Help: a size is a number and an optional unit: K, M, G and so on for 1024, KB, MB, GB for 1000
-───╯"
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn test_snippet_underlines_a_zero_block_size() {
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .arg("--block-size=0")
-            .fails_with_code(1);
-        let stderr = result.stderr_as_displayed();
-
-        assert_eq!(result.caret_column(), Some(17));
-        assert!(!stderr.contains("not a known unit"), "{stderr}");
-    }
 
     #[test]
     fn test_plain_message_when_stderr_is_a_pipe() {

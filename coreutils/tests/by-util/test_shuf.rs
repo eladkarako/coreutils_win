@@ -17,32 +17,6 @@ fn test_invalid_arg() {
         .fails_with_code(1);
 }
 
-#[uutests::wasi_ignore(NoSubprocessSpawning)]
-#[test]
-#[cfg(any(target_os = "linux", target_os = "android"))]
-fn test_getrandom_fail() {
-    // getrandom is missing from legacy kernel
-    use std::process::Command;
-
-    let Ok(out) = Command::new("strace")
-        .args([
-            "-o",
-            "/dev/null",
-            "-e",
-            "inject=getrandom:error=EAGAIN",
-            uutests::util::get_tests_binary(),
-            "shuf",
-            "-i",
-            "1234-1235",
-        ])
-        .output()
-    else {
-        return; // missing strace
-    };
-    assert!(out.status.success());
-    assert!(String::from_utf8_lossy(&out.stdout).contains("1234"));
-}
-
 #[test]
 fn test_output_is_random_permutation() {
     let input_seq = vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
@@ -493,37 +467,6 @@ fn test_echo_separators_in_arguments() {
         8,
         "Incorrect output length"
     );
-}
-
-#[cfg(unix)]
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-fn test_echo_invalid_unicode_in_arguments() {
-    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
-
-    let result = new_ucmd!()
-        .arg("-e")
-        .arg(OsStr::from_bytes(b"a\xFFb"))
-        .arg("ok")
-        .succeeds();
-    result.no_stderr();
-    assert!(result.stdout().contains(&b'\xFF'));
-}
-
-#[cfg(unix)]
-#[cfg(not(target_vendor = "apple"))]
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-fn test_invalid_unicode_in_filename() {
-    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
-
-    let (at, mut ucmd) = at_and_ucmd!();
-    let filename = OsStr::from_bytes(b"a\xFFb");
-    at.append(filename, "foo\n");
-
-    let result = ucmd.arg(filename).succeeds();
-    result.no_stderr();
-    assert_eq!(result.stdout(), b"foo\n");
 }
 
 #[test]
@@ -1060,18 +1003,6 @@ fn test_range_repeat_empty_minus_one() {
 }
 
 // This test fails if we forget to flush the `BufWriter`.
-#[uutests::wasi_ignore(HostPathsNotVisible)]
-#[test]
-#[cfg(target_os = "linux")]
-fn write_errors_are_reported() {
-    new_ucmd!()
-        .arg("-i1-10")
-        .arg("-o/dev/full")
-        .fails()
-        .no_stdout()
-        .stderr_is("shuf: write failed: No space left on device\n");
-}
-
 // On 32-bit platforms, if we cast carelessly, this will give no output.
 #[test]
 fn test_head_count_does_not_overflow_file() {

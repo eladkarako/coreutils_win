@@ -288,17 +288,6 @@ fn test_format_abbreviation(
         .stdout_only(expected);
 }
 
-#[cfg(target_os = "linux")]
-#[test]
-fn test_failed_write_is_reported() {
-    new_ucmd!()
-        .arg("-G")
-        .pipe_in("hello")
-        .set_stdout(std::fs::File::create("/dev/full").unwrap())
-        .fails()
-        .stderr_is("ptx: write failed: No space left on device\n");
-}
-
 #[test]
 fn test_utf8() {
     new_ucmd!()

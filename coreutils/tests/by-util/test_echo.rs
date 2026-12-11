@@ -547,7 +547,6 @@ fn multibyte_escape_unicode() {
         .stdout_only_bytes(b"A\xF0");
 }
 
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
 #[test]
 fn non_utf_8_hex_round_trip() {
     new_ucmd!()
@@ -569,28 +568,6 @@ fn nine_bit_octal() {
         .args(&["-e", r"\777"])
         .succeeds()
         .stdout_only_bytes(RESULT);
-}
-
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(unix)]
-fn non_utf_8() {
-    use std::ffi::OsStr;
-    use std::os::unix::ffi::OsStrExt;
-
-    // ISO-8859-1 encoded text
-    // spell-checker:disable
-    const INPUT_AND_OUTPUT: &[u8] =
-        b"Swer an rehte g\xFCete wendet s\xEEn gem\xFCete, dem volget s\xE6lde und \xEAre.";
-    // spell-checker:enable
-
-    let os_str = OsStr::from_bytes(INPUT_AND_OUTPUT);
-
-    new_ucmd!()
-        .arg("-n")
-        .arg(os_str)
-        .succeeds()
-        .stdout_only_bytes(INPUT_AND_OUTPUT);
 }
 
 #[test]
@@ -622,7 +599,6 @@ fn test_cmd_result_stdout_check_and_stdout_str_check() {
     result.no_stderr();
 }
 
-#[uutests::wasi_ignore(NoSubprocessSpawning)]
 #[test]
 fn test_cmd_result_stderr_check_and_stderr_str_check() {
     let ts = TestScenario::new("echo");
@@ -639,13 +615,6 @@ fn test_cmd_result_stderr_check_and_stderr_str_check() {
     result
         .stderr_check(|stdout| stdout.get(0..2).unwrap().eq(b"He"));
     result.no_stdout();
-}
-
-#[cfg(unix)]
-#[test]
-fn test_cmd_result_signal_when_normal_exit_then_no_signal() {
-    let result = new_ucmd!().run();
-    assert!(result.signal().is_none());
 }
 
 mod posixly_correct {

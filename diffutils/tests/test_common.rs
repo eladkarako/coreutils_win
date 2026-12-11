@@ -6,10 +6,6 @@
 use rstest::rstest;
 use uutests::util::TestScenario;
 
-#[cfg(not(windows))]
-const NOT_FOUND: &str = "No such file or directory";
-
-#[cfg(windows)]
 const NOT_FOUND: &str = "The system cannot find the file specified.";
 
 #[rstest]

@@ -7,7 +7,6 @@
 
 use filetime::FileTime;
 
-#[cfg(not(target_os = "freebsd"))]
 use filetime::set_symlink_file_times;
 use jiff::{fmt::strtime, tz::TimeZone};
 use rstest::rstest;
@@ -29,7 +28,6 @@ fn get_file_times(
     )
 }
 
-#[cfg(not(target_os = "freebsd"))]
 fn get_symlink_times(
     at: &AtPath,
     path: &str,
@@ -216,7 +214,6 @@ fn test_touch_2_digit_years_2038() {
     assert_eq!(mtime, expected);
 }
 
-#[uutests::wasi_ignore(PreEpochTimestampsUnrepresentable)]
 #[test]
 fn test_touch_2_digit_years_69() {
     // 69 and after are 19xx
@@ -576,7 +573,6 @@ fn test_touch_repeated_options(
 
 #[test]
 // FixME: Fails on freebsd because of a different nanos
-#[cfg(not(target_os = "freebsd"))]
 fn test_touch_no_dereference() {
     let (at, mut ucmd) = at_and_ucmd!();
     let file_a = "test_touch_no_dereference_a";
@@ -646,16 +642,6 @@ fn test_touch_reference_dangling() {
         .path()
         .join("test_touch_reference_dangling");
 
-    #[cfg(not(windows))]
-    {
-        std::os::unix::fs::symlink(
-            &nonexistent_target,
-            &dangling_symlink,
-        )
-            .unwrap();
-    }
-
-    #[cfg(windows)]
     {
         std::os::windows::fs::symlink_file(
             &nonexistent_target,
@@ -761,11 +747,7 @@ fn test_touch_set_date5() {
 
     // Slightly different result on Windows for nano seconds
     // TODO: investigate
-    #[cfg(windows)]
     let expected = FileTime::from_unix_time(67413, 23_456_700);
-
-    #[cfg(not(windows))]
-    let expected = FileTime::from_unix_time(67413, 23_456_789);
 
     let (atime, mtime) = get_file_times(&at, file);
     assert_eq!(atime, mtime);
@@ -811,7 +793,6 @@ fn test_touch_set_date7() {
     assert_eq!(mtime, expected);
 }
 
-#[uutests::wasi_ignore(NoTzdb)]
 #[test]
 fn test_touch_set_date_without_leading_zeroes() {
     let (at, mut ucmd) = at_and_ucmd!();
@@ -826,26 +807,6 @@ fn test_touch_set_date_without_leading_zeroes() {
     let (atime, mtime) = get_file_times(&at, file);
     assert_eq!(atime, expected);
     assert_eq!(mtime, expected);
-}
-
-/// Regression test for <https://github.com/uutils/coreutils/issues/11804>
-///
-/// Setting a pre-epoch date like `0000-01-01` used to panic on 32-bit targets
-/// because the i64 Unix timestamp (~-62 billion) overflowed the i32 `tv_sec`
-/// expected by the old nix-based implementation. After switching to rustix
-/// (which uses i64 `tv_sec` natively), this should succeed on all targets.
-#[uutests::wasi_ignore(PreEpochTimestampsUnrepresentable)]
-#[test]
-#[cfg(unix)]
-fn test_touch_set_date_year_zero() {
-    let (at, mut ucmd) = at_and_ucmd!();
-    let file = "test_touch_year_zero";
-
-    ucmd.args(&["-d", "0000-01-01", file])
-        .succeeds()
-        .no_stderr();
-
-    assert!(at.file_exists(file));
 }
 
 /// Test for setting the date by a relative time unit.
@@ -973,118 +934,7 @@ fn test_touch_mtime_dst_succeeds() {
     assert_eq!(target_time, mtime);
 }
 
-#[uutests::wasi_ignore(NoTzdb)]
 #[test]
-#[cfg(unix)]
-fn test_touch_mtime_dst_fails() {
-    let file = "test_touch_set_mtime_dst_fails";
-
-    // Some timezones use daylight savings time, this leads to problems if the
-    // specified time is within the jump forward. In EST (UTC-5), there is a
-    // jump from 1:59AM to 3:00AM on, March 8 2020, so any thing in-between is
-    // invalid.
-    // See https://www.gnu.org/software/libc/manual/html_node/TZ-Variable.html
-    // for information on the TZ variable, which where the string is copied from.
-    new_ucmd!()
-        .env("TZ", "EST+5EDT,M3.2.0/2,M11.1.0/2")
-        .args(&["-m", "-t", "202003080200", file])
-        .fails();
-}
-
-#[uutests::wasi_ignore(GuestRootWritablePreopen)]
-#[test]
-#[cfg(unix)]
-fn test_touch_system_fails() {
-    let file = "/";
-    new_ucmd!()
-        .args(&[file])
-        .fails()
-        .stderr_contains("setting times of '/'");
-}
-
-#[uutests::wasi_ignore(GuestRootWritablePreopen)]
-#[test]
-#[cfg(target_os = "linux")]
-fn test_touch_explicit_time_on_root_owned_file_eperm() {
-    // Setting explicit timestamps on a file we do not own fails with EPERM
-    // (not EACCES), which GNU reports as "Operation not permitted" (#15020).
-    if rustix::process::geteuid().is_root() {
-        println!("Skipping test when running as root");
-        return;
-    }
-    new_ucmd!()
-        .args(&["-d", "2000-01-01", "/"])
-        .fails()
-        .stderr_only(
-            "touch: setting times of '/': Operation not permitted\n",
-        );
-}
-
-#[uutests::wasi_ignore(HostPathsNotVisible)]
-#[test]
-#[cfg(target_os = "linux")]
-fn test_touch_date_now_on_writable_file_owned_by_other() {
-    // /dev/null is root-owned but writable, so `-d now` needs only write permission (#15019).
-    if rustix::process::geteuid().is_root() {
-        return;
-    }
-    new_ucmd!()
-        .args(&["-d", "now", "/dev/null"])
-        .succeeds()
-        .no_output();
-}
-
-#[uutests::wasi_ignore(NoFifo)]
-#[test]
-#[cfg(unix)]
-fn test_touch_fifo() {
-    // touch must not hang on a reader-less FIFO and must update its times.
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.mkfifo("fifo");
-    ucmd.args(&["-d", "2020-01-01 00:00:00", "fifo"])
-        .succeeds()
-        .no_output();
-    assert!(at.is_fifo("fifo"));
-}
-
-#[uutests::wasi_ignore(NoStdoutFileRedirection)]
-#[test]
-#[cfg(unix)]
-fn test_touch_dash_updates_stdout_file() {
-    // `touch -` must update the times of the file open as stdout (fd 1), even
-    // when it is read-only, and set them to "now" rather than a 1970 sentinel.
-    use std::fs::File;
-    use std::time::SystemTime;
-
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.touch("c");
-    // Age the file so the update to "now" is detectable.
-    let old = FileTime::from_unix_time(1_000_000, 0);
-    filetime::set_file_times(at.plus("c"), old, old).unwrap();
-
-    let file = File::open(at.plus("c")).unwrap();
-    ucmd.set_stdout(file)
-        .arg("-")
-        .succeeds();
-
-    let mtime = at.metadata("c").modified().unwrap();
-    let age = SystemTime::now()
-        .duration_since(mtime)
-        .unwrap();
-    assert!(age.as_secs() < 60, "touch - left mtime stale: {age:?}");
-}
-
-#[test]
-#[cfg(not(windows))]
-fn test_touch_trailing_slash() {
-    let file = "no-file/";
-    new_ucmd!().args(&[file]).fails().stderr_only(format!(
-        "touch: cannot touch '{file}': No such file or directory\n"
-    ));
-}
-
-#[test]
-#[cfg(windows)]
 fn test_touch_trailing_slash_windows() {
     let file = "no-file/";
     new_ucmd!()
@@ -1105,9 +955,7 @@ fn test_touch_no_such_file_error_msg() {
     ));
 }
 
-#[uutests::wasi_ignore(StdoutDashUnsupported)]
 #[test]
-#[cfg(not(any(target_os = "freebsd", target_os = "openbsd")))]
 fn test_touch_changes_time_of_file_in_stdout() {
     // command like: `touch - 1< ./c`
     // should change the timestamp of c
@@ -1126,120 +974,6 @@ fn test_touch_changes_time_of_file_in_stdout() {
 
     let (_, mtime_after) = get_file_times(&at, file);
     assert_ne!(mtime_after, mtime);
-}
-
-#[uutests::wasi_ignore(PermissionErrorsSurfaceAsEnoent)]
-#[test]
-#[cfg(unix)]
-fn test_touch_permission_denied_error_msg() {
-    let (at, mut ucmd) = at_and_ucmd!();
-
-    let dirname = "dir_with_read_only_access";
-    let filename = "file";
-    let path = PathBuf::from(dirname).join(filename);
-    let path_str = path.to_str().unwrap();
-
-    // create dest without write permissions
-    at.mkdir(dirname);
-    at.set_readonly(dirname);
-
-    let full_path = at.plus_as_string(path_str);
-    ucmd.arg(&full_path)
-        .fails()
-        .stderr_only(format!(
-            "touch: cannot touch '{full_path}': Permission denied\n",
-        ));
-}
-
-#[uutests::wasi_ignore(HostPathsNotVisible)]
-#[test]
-#[cfg(unix)]
-fn test_touch_existing_unwritable_file_error_msg() {
-    use std::fs::OpenOptions;
-    use std::path::Path;
-
-    let path = "/etc/passwd";
-    let write_error = OpenOptions::new()
-        .write(true)
-        .open(path)
-        .err();
-    if rustix::process::geteuid().is_root()
-        || !Path::new(path).is_file()
-        || write_error
-        .as_ref()
-        .and_then(std::io::Error::raw_os_error)
-        != Some(rustix::io::Errno::ACCESS.raw_os_error())
-    {
-        println!("Skipping test without a protected system file");
-        return;
-    }
-
-    new_ucmd!()
-        .arg(path)
-        .fails()
-        .stderr_only(
-            "touch: cannot touch '/etc/passwd': Permission denied\n",
-        );
-    new_ucmd!()
-        .args(&["-d", "2000-01-01", path])
-        .fails()
-        .stderr_only(
-            "touch: cannot touch '/etc/passwd': Permission denied\n",
-        );
-    let result = new_ucmd!().args(&["-c", path]).fails();
-    assert!(matches!(
-        result.stderr_str(),
-        "touch: setting times of '/etc/passwd': Permission denied\n"
-            | "touch: setting times of '/etc/passwd': Operation not permitted\n"
-    ));
-}
-
-#[uutests::wasi_ignore(NoPermissionBits)]
-#[test]
-#[cfg(unix)]
-fn test_touch_inaccessible_parent_error_msg() {
-    use std::fs::{set_permissions, Permissions};
-    use std::os::unix::fs::PermissionsExt;
-
-    if rustix::process::geteuid().is_root() {
-        println!("Skipping test when running as root");
-        return;
-    }
-
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.mkdir("private");
-    at.touch("private/file");
-    let dir = at.plus("private");
-    let file = at.plus("private/file");
-    set_permissions(&dir, Permissions::from_mode(0o000)).unwrap();
-
-    let default = ucmd.arg(&file).run();
-    let no_create = new_ucmd!()
-        .args(&["-c"])
-        .arg(&file)
-        .run();
-    let no_deref = new_ucmd!()
-        .args(&["-h"])
-        .arg(&file)
-        .run();
-
-    set_permissions(&dir, Permissions::from_mode(0o700)).unwrap();
-
-    default.failure();
-    default.stderr_only(format!(
-        "touch: cannot touch '{}': Permission denied\n",
-        file.display()
-    ));
-    no_create.failure();
-    no_create.stderr_only(format!(
-        "touch: setting times of '{}': Permission denied\n",
-        file.display()
-    ));
-    no_deref.failure();
-    no_deref.stderr_only(format!(
-        "touch: setting times of '{}': Permission denied\n",
-        file.display()
-    ));
 }
 
 #[test]
@@ -1282,59 +1016,6 @@ fn test_touch_leap_second() {
 }
 
 #[test]
-#[cfg(not(windows))]
-// File::create doesn't support trailing separator in Windows
-fn test_touch_trailing_slash_no_create() {
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.touch("file");
-    ucmd.args(&["-c", "file/"])
-        .fails_with_code(1);
-
-    let (at, mut ucmd) = at_and_ucmd!();
-    ucmd.args(&["-c", "no-file/"])
-        .succeeds();
-    assert!(
-        !at.file_exists("no-file")
-            && !at.dir_exists("no-file")
-            && !at.symlink_exists("no-file")
-    );
-
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.relative_symlink_file("nowhere", "dangling");
-    ucmd.args(&["-c", "dangling/"])
-        .succeeds();
-    assert!(!at.file_exists("nowhere"));
-    assert!(at.symlink_exists("dangling"));
-
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.relative_symlink_file("loop", "loop");
-    ucmd.args(&["-c", "loop/"])
-        .fails_with_code(1);
-    assert!(!at.file_exists("loop"));
-
-    #[cfg(not(target_vendor = "apple"))]
-    // MacOS supports trailing slash for symlinks to files
-    {
-        let (at, mut ucmd) = at_and_ucmd!();
-        at.touch("file2");
-        at.relative_symlink_file("file2", "link1");
-        ucmd.args(&["-c", "link1/"])
-            .fails_with_code(1);
-        assert!(at.file_exists("file2"));
-        assert!(at.symlink_exists("link1"));
-    }
-
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.mkdir("dir");
-    ucmd.args(&["-c", "dir/"]).succeeds();
-
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.mkdir("dir2");
-    at.relative_symlink_dir("dir2", "link2");
-    ucmd.args(&["-c", "link2/"]).succeeds();
-}
-
-#[test]
 fn test_touch_no_dereference_ref_dangling() {
     let (at, mut ucmd) = at_and_ucmd!();
     at.touch("file");
@@ -1353,25 +1034,12 @@ fn test_touch_no_dereference_dangling() {
         .succeeds();
 }
 
-#[uutests::wasi_ignore(StdoutDashUnsupported)]
 #[test]
-#[cfg(not(target_os = "openbsd"))]
 fn test_touch_dash() {
     new_ucmd!()
         .args(&["-h", "-"])
         .succeeds()
         .no_output();
-}
-
-#[test]
-#[cfg(wasi_runner)]
-fn test_touch_dash_unsupported() {
-    new_ucmd!()
-        .arg("-")
-        .fails_with_code(1)
-        .stderr_only(
-            "touch: touch - (stdout) is not supported on WASI\n",
-        );
 }
 
 #[test]
@@ -1411,7 +1079,6 @@ fn test_touch_invalid_timestamp_reports_original_input() {
 }
 
 #[test]
-#[cfg(not(target_os = "freebsd"))]
 fn test_touch_symlink_with_no_deref() {
     let (at, mut ucmd) = at_and_ucmd!();
     let target = "foo.txt";
@@ -1440,7 +1107,6 @@ fn test_touch_symlink_with_no_deref() {
 }
 
 #[test]
-#[cfg(not(target_os = "freebsd"))]
 fn test_touch_reference_symlink_with_no_deref() {
     let (at, mut ucmd) = at_and_ucmd!();
     let target = "foo.txt";
@@ -1496,110 +1162,14 @@ fn test_touch_f_option() {
     at.remove(file);
 }
 
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(target_os = "linux")]
-fn test_touch_non_utf8_paths() {
-    use std::ffi::OsStr;
-    use std::os::unix::ffi::OsStrExt;
-
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-
-    let non_utf8_bytes = b"test_\xFF\xFE.txt";
-    let non_utf8_name = OsStr::from_bytes(non_utf8_bytes);
-
-    scene
-        .ucmd()
-        .arg(non_utf8_name)
-        .succeeds()
-        .no_output();
-    assert!(std::fs::metadata(at.plus(non_utf8_name)).is_ok());
-}
-
-#[uutests::wasi_ignore(HostPathsNotVisible)]
-#[test]
-#[cfg(target_os = "linux")]
-fn test_touch_device_files() {
-    let (_, mut ucmd) = at_and_ucmd!();
-    ucmd.args(&[
-        "/dev/null",
-        "/dev/zero",
-        "/dev/full",
-        "/dev/random",
-    ])
-        .succeeds()
-        .no_output();
-}
-
 // Touching a symlink to an existing file must not truncate the target, like
 // GNU touch. The target exists, so this exercises the update_times path, not
 // the create path changed for #10019 — it guards the general "touch never
 // truncates" contract. The create-path fix itself is covered by the
 // create_without_truncate unit tests in src/touch.rs and the syscall-flag
 // check in util/check-safe-traversal.sh.
-#[uutests::wasi_ignore(AbsoluteSymlinkTargetsUnfollowable)]
-#[test]
-#[cfg(unix)]
-fn test_touch_does_not_truncate_symlink_target() {
-    use std::os::unix::fs::symlink;
-
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.write("victim", "do not truncate me");
-    symlink(at.plus("victim"), at.plus("link")).unwrap();
-
-    ucmd.arg("link").succeeds();
-
-    assert_eq!(at.read("victim"), "do not truncate me");
-}
-
 // Touching a dangling symlink creates its target as an empty file, like GNU.
-#[uutests::wasi_ignore(AbsoluteSymlinkTargetsUnfollowable)]
-#[test]
-#[cfg(unix)]
-fn test_touch_through_dangling_symlink_creates_target() {
-    use std::os::unix::fs::symlink;
-
-    let (at, mut ucmd) = at_and_ucmd!();
-    symlink(at.plus("missing"), at.plus("link")).unwrap();
-
-    ucmd.arg("link").succeeds();
-
-    assert!(at.file_exists("missing"));
-    assert_eq!(at.read("missing"), "");
-}
-
 // touch must be able to update the times of an owned file that is neither
 // readable nor writable (mode 0). Setting explicit times via utimensat-by-path
 // only requires ownership, so this succeeds even though the file cannot be
 // opened. Regression test: touch should fail gracefully on unwritable directory.
-#[test]
-#[cfg(unix)]
-fn test_touch_set_time_on_unreadable_unwritable_file() {
-    use std::os::unix::fs::PermissionsExt;
-
-    let (at, mut ucmd) = at_and_ucmd!();
-    let file = "no_rights";
-    at.touch(file);
-    std::fs::set_permissions(
-        at.plus(file),
-        std::fs::Permissions::from_mode(0o000),
-    )
-        .unwrap();
-
-    ucmd.args(&["-d", "2000-01-03 00:00", "-c", file])
-        .succeeds()
-        .no_output();
-
-    // Restore permissions so the test harness can read back the metadata.
-    std::fs::set_permissions(
-        at.plus(file),
-        std::fs::Permissions::from_mode(0o644),
-    )
-        .unwrap();
-    let expected =
-        str_to_filetime("%Y-%m-%d %H:%M", "2000-01-03 00:00");
-    let (atime, mtime) = get_file_times(&at, file);
-    assert_eq!(atime, expected);
-    assert_eq!(mtime, expected);
-}

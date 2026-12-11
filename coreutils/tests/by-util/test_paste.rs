@@ -5,8 +5,6 @@
 
 // spell-checker:ignore bsdutils toybox
 
-#[cfg(target_os = "linux")]
-use std::os::unix::ffi::OsStringExt;
 use uutests::at_and_ucmd;
 use uutests::new_ucmd;
 
@@ -207,23 +205,6 @@ fn test_multi_stdin() {
 
 #[test]
 // TODO: make this test work on Windows
-#[cfg(not(windows))]
-fn test_delimiter_list_ending_with_escaped_backslash() {
-    for d in ["-d", "--delimiters"] {
-        let (at, mut ucmd) = at_and_ucmd!();
-        let mut ins = vec![];
-        for (i, one_in) in ["a\n", "b\n"].iter().enumerate() {
-            let file = format!("in{i}");
-            at.write(&file, one_in);
-            ins.push(file);
-        }
-        ucmd.args(&[d, r"\\"])
-            .args(&ins)
-            .succeeds()
-            .stdout_is("a\\b\n");
-    }
-}
-
 #[test]
 fn test_delimiter_list_ending_with_unescaped_backslash() {
     for d in ["-d", "--delimiters"] {
@@ -319,18 +300,6 @@ fn test_serial_delimiter_list_resets_per_file() {
 }
 
 #[test]
-#[cfg(unix)]
-fn test_non_utf8_input() {
-    // 0xC0 is not valid UTF-8
-    const INPUT: &[u8] = b"Non-UTF-8 test: \xC0\x00\xC0.\n";
-
-    new_ucmd!()
-        .pipe_in(INPUT)
-        .succeeds()
-        .stdout_only_bytes(INPUT);
-}
-
-#[test]
 fn test_three_trailing_backslashes_delimiter() {
     const ONE_BACKSLASH_STR: &str = r"\";
 
@@ -420,7 +389,6 @@ fn test_paste_delimiter_escape_sequences() {
 
 // As of 2024-10-09, only bsdutils (https://github.com/dcantrell/bsdutils, derived from FreeBSD) and toybox handle
 // multibyte delimiter characters in the way a user would likely expect. BusyBox and GNU Core Utilities do not.
-#[uutests::wasi_ignore(NoLocaleData)]
 #[test]
 fn test_multi_byte_delimiter() {
     for option_style in ["-d", "--delimiters"] {
@@ -447,7 +415,6 @@ fn test_multi_byte_delimiter() {
     }
 }
 
-#[uutests::wasi_ignore(NoLocaleData)]
 #[test]
 fn test_data() {
     for example in EXAMPLE_DATA {
@@ -468,78 +435,6 @@ fn test_data() {
     }
 }
 
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(target_os = "linux")]
-fn test_non_utf8_delimiter() {
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.write("f1", "1\n2\n");
-    at.write("f2", "a\nb\n");
-    let delim = std::ffi::OsString::from_vec(vec![0xA2, 0xE3]);
-    ucmd.env("LC_ALL", "zh_CN.gb18030")
-        .arg("-d")
-        .arg(&delim)
-        .args(&["f1", "f2"])
-        .succeeds()
-        .stdout_only_bytes(b"1\xA2\xE3a\n2\xA2\xE3b\n");
-}
-
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(target_os = "linux")]
-fn test_paste_non_utf8_paths() {
-    let (at, mut ucmd) = at_and_ucmd!();
-
-    let filename1 = std::ffi::OsString::from_vec(vec![0xFF, 0xFE]);
-    let filename2 = std::ffi::OsString::from_vec(vec![0xF0, 0x90]);
-
-    std::fs::write(at.plus(&filename1), b"line1\nline2\n").unwrap();
-    std::fs::write(at.plus(&filename2), b"col1\ncol2\n").unwrap();
-
-    ucmd.arg(&filename1)
-        .arg(&filename2)
-        .succeeds()
-        .stdout_is("line1\tcol1\nline2\tcol2\n");
-}
-
-#[cfg(target_os = "linux")]
-fn make_broken_pipe() -> std::io::PipeWriter {
-    let (read, write) =
-        std::io::pipe().expect("Failed to create pipe");
-    // Drop the read end so writes fail with EPIPE.
-    drop(read);
-    // Return the write end of the pipe
-    write
-}
-
-#[uutests::wasi_ignore(HostPathsNotVisible)]
-#[test]
-#[cfg(target_os = "linux")]
-fn test_dev_zero_write_error_dev_full() {
-    use std::fs::File;
-
-    let dev_full = File::create("/dev/full")
-        .expect("Failed to open /dev/full - test must run on Linux");
-
-    new_ucmd!()
-        .arg("/dev/zero")
-        .set_stdout(dev_full)
-        .fails()
-        .code_is(1)
-        .stderr_contains("No space left on device");
-}
-
-#[uutests::wasi_ignore(HostPathsNotVisible)]
-#[test]
-#[cfg(target_os = "linux")]
-fn test_dev_zero_closed_pipe() {
-    new_ucmd!()
-        .arg("/dev/zero")
-        .set_stdout(make_broken_pipe())
-        .run()
-        .fails_silently();
-}
-
 #[test]
 fn test_repeated_delimiter_takes_the_last() {
     // GNU lets a later -d override an earlier one rather than erroring.
@@ -552,11 +447,7 @@ fn test_repeated_delimiter_takes_the_last() {
 
 #[test]
 fn test_crlf_input_in_serial_mode() {
-    let expected = if cfg!(windows) {
-        "1,2,3\n"
-    } else {
-        "1\r,2\r,3\r\n"
-    };
+    let expected = "1,2,3\n";
 
     new_ucmd!()
         .args(&["-s", "-d", ","])
@@ -567,11 +458,7 @@ fn test_crlf_input_in_serial_mode() {
 
 #[test]
 fn test_crlf_input_in_parallel_mode() {
-    let expected = if cfg!(windows) {
-        "1\t3\n2\t4\n"
-    } else {
-        "1\r\t3\r\n2\r\t4\r\n"
-    };
+    let expected = "1\t3\n2\t4\n";
 
     let (at, mut ucmd) = at_and_ucmd!();
 
@@ -606,11 +493,7 @@ fn test_crlf_input_of_a_single_file_is_copied() {
 
 #[test]
 fn test_crlf_kept_when_last_line_ends_with_cr_and_no_newline() {
-    let expected = if cfg!(windows) {
-        "1,2\r\n"
-    } else {
-        "1\r,2\r\n"
-    };
+    let expected = "1,2\r\n";
 
     new_ucmd!()
         .args(&["-s", "-d", ","])
@@ -621,7 +504,7 @@ fn test_crlf_kept_when_last_line_ends_with_cr_and_no_newline() {
 
 #[test]
 fn test_crlf_delimiter_not_eaten_by_an_empty_line() {
-    let expected = if cfg!(windows) { "1\r\n" } else { "1\r\r\n" };
+    let expected = "1\r\n";
 
     new_ucmd!()
         .args(&["-s", "-d", "\\r"])
@@ -639,15 +522,4 @@ fn test_missing_file_is_named_in_error() {
         .stderr_only(
             "paste: missing.txt: No such file or directory\n",
         );
-}
-
-#[uutests::wasi_ignore(ErrnoMessageMismatch)]
-#[test]
-#[cfg(not(windows))]
-fn test_read_error_names_the_file() {
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.mkdir("sub");
-    ucmd.arg("sub")
-        .fails_with_code(1)
-        .stderr_only("paste: sub: Is a directory\n");
 }

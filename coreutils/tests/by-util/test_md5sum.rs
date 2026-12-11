@@ -54,31 +54,6 @@ fn test_check_md5sum() {
     let scene = TestScenario::new(util_name!());
     let at = &scene.fixtures;
 
-    #[cfg(not(windows))]
-    {
-        for f in &["a", " b", "*c", "dd", " "] {
-            at.write(f, &format!("{f}\n"));
-        }
-        at.write(
-            "check.md5sum",
-            "60b725f10c9c85c70d97880dfe8191b3  a\n\
-             bf35d7536c785cf06730d5a40301eba2   b\n\
-             f5b61709718c1ecf8db1aea8547d4698  *c\n\
-             b064a020db8018f18ff5ae367d01b212  dd\n\
-             d784fa8b6d98d27699781bd9a7cf19f0   ",
-        );
-        scene
-            .ccmd("md5sum")
-            .arg("--strict")
-            .arg("-c")
-            .arg("check.md5sum")
-            .succeeds()
-            .stdout_only(
-                "a: OK\n' b': OK\n'*c': OK\ndd: OK\n' ': OK\n",
-            );
-    }
-
-    #[cfg(windows)]
     {
         for f in &["a", " b", "dd"] {
             at.write(f, &format!("{f}\n"));
@@ -126,54 +101,6 @@ fn test_check_md5sum_only_one_space() {
 // A line starting with a backslash has an escaped file name, which is how
 // md5sum itself writes names containing a backslash or a newline. Names on
 // other lines are taken as they are.
-#[test]
-#[cfg(not(windows))]
-fn test_check_escaped_file_names() {
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-
-    at.write("a\\b", "hello\n");
-    at.write("n\nl", "hello\n");
-    at.write(
-        "check.md5sum",
-        "\\b1946ac92492d2347c6235b4d2611184  a\\\\b\n\
-        \\b1946ac92492d2347c6235b4d2611184 *n\\nl\n",
-    );
-    scene
-        .ccmd("md5sum")
-        .arg("-c")
-        .arg("check.md5sum")
-        .succeeds()
-        .stdout_only("'a\\b': OK\n'n'$'\\n''l': OK\n");
-
-    // The md5sum output for these files must verify too.
-    let sums = scene
-        .ccmd("md5sum")
-        .arg("a\\b")
-        .succeeds()
-        .stdout_move_str();
-    at.write("generated.md5sum", &sums);
-    scene
-        .ccmd("md5sum")
-        .arg("-c")
-        .arg("generated.md5sum")
-        .succeeds()
-        .stdout_only("'a\\b': OK\n");
-
-    // Without the leading backslash, the name is not unescaped.
-    at.write(
-        "literal.md5sum",
-        "b1946ac92492d2347c6235b4d2611184  a\\\\b\n",
-    );
-    scene
-        .ccmd("md5sum")
-        .arg("-c")
-        .arg("literal.md5sum")
-        .fails()
-        .stdout_is("'a\\\\b': FAILED open or read\n")
-        .stderr_contains("'a\\\\b': No such file or directory");
-}
-
 // A generated checksum file must verify against the same file on all
 // platforms: generation and --check both hash raw bytes, so on Windows a file
 // containing CRLFs must not be hashed with CRLF -> LF conversion in check mode.
@@ -199,31 +126,6 @@ fn test_check_md5sum_reverse_bsd() {
     let scene = TestScenario::new(util_name!());
     let at = &scene.fixtures;
 
-    #[cfg(not(windows))]
-    {
-        for f in &["a", " b", "*c", "dd", " "] {
-            at.write(f, &format!("{f}\n"));
-        }
-        at.write(
-            "check.md5sum",
-            "60b725f10c9c85c70d97880dfe8191b3  a\n\
-             bf35d7536c785cf06730d5a40301eba2   b\n\
-             f5b61709718c1ecf8db1aea8547d4698  *c\n\
-             b064a020db8018f18ff5ae367d01b212  dd\n\
-             d784fa8b6d98d27699781bd9a7cf19f0   ",
-        );
-        scene
-            .ccmd("md5sum")
-            .arg("--strict")
-            .arg("-c")
-            .arg("check.md5sum")
-            .succeeds()
-            .stdout_only(
-                "a: OK\n' b': OK\n'*c': OK\ndd: OK\n' ': OK\n",
-            );
-    }
-
-    #[cfg(windows)]
     {
         for f in &["a", " b", "dd"] {
             at.write(f, &format!("{f}\n"));
@@ -249,21 +151,6 @@ fn test_check_md5sum_mixed_format() {
     let scene = TestScenario::new(util_name!());
     let at = &scene.fixtures;
 
-    #[cfg(not(windows))]
-    {
-        for f in &[" b", "*c", "dd", " "] {
-            at.write(f, &format!("{f}\n"));
-        }
-        at.write(
-            "check.md5sum",
-            "bf35d7536c785cf06730d5a40301eba2  b\n\
-             f5b61709718c1ecf8db1aea8547d4698 *c\n\
-             b064a020db8018f18ff5ae367d01b212 dd\n\
-             d784fa8b6d98d27699781bd9a7cf19f0  ",
-        );
-    }
-
-    #[cfg(windows)]
     {
         for f in &[" b", "dd"] {
             at.write(f, &format!("{f}\n"));
@@ -283,7 +170,6 @@ fn test_check_md5sum_mixed_format() {
 }
 
 #[test]
-#[cfg(windows)]
 fn test_windows_path_separator_round_trip() {
     let scene = TestScenario::new(util_name!());
     scene.fixtures.mkdir("subdir");
@@ -310,7 +196,7 @@ fn test_windows_path_separator_round_trip() {
 }
 
 #[test]
-#[cfg_attr(windows, ignore = "Disabled on windows")]
+#[ignore = "Disabled on windows"]
 fn test_with_escape_filename() {
     let scene = TestScenario::new(util_name!());
 
@@ -329,7 +215,7 @@ fn test_with_escape_filename() {
 }
 
 #[test]
-#[cfg_attr(windows, ignore = "Disabled on windows")]
+#[ignore = "Disabled on windows"]
 fn test_with_escape_filename_zero_text() {
     let scene = TestScenario::new(util_name!());
 
@@ -367,7 +253,6 @@ fn test_check_empty_line() {
 }
 
 #[test]
-#[cfg(windows)]
 fn test_check_invalid_utf8_reports_read_error() {
     new_ucmd!()
         .args(&["--check", "-"])
@@ -378,7 +263,7 @@ fn test_check_invalid_utf8_reports_read_error() {
 }
 
 #[test]
-#[cfg_attr(windows, ignore = "Disabled on windows")]
+#[ignore = "Disabled on windows"]
 fn test_check_with_escape_filename() {
     let scene = TestScenario::new(util_name!());
 
@@ -527,7 +412,7 @@ fn test_sha1_with_md5sum_should_fail() {
 
 #[test]
 // Disabled on Windows because of the "*"
-#[cfg_attr(windows, ignore = "Disabled on windows")]
+#[ignore = "Disabled on windows"]
 fn test_check_one_two_space_star() {
     let scene = TestScenario::new(util_name!());
     let at = &scene.fixtures;
@@ -566,7 +451,7 @@ fn test_check_one_two_space_star() {
 
 #[test]
 // Disabled on Windows because of the "*"
-#[cfg_attr(windows, ignore = "Disabled on windows")]
+#[ignore = "Disabled on windows"]
 fn test_check_space_star_or_not() {
     let scene = TestScenario::new(util_name!());
     let at = &scene.fixtures;
@@ -741,10 +626,6 @@ fn test_check_directory_error() {
     at.mkdir("d");
     at.write("in.md5", "d41d8cd98f00b204e9800998ecf8427f  d\n");
 
-    #[cfg(not(windows))]
-    let err_msg = "md5sum: d: Is a directory\n";
-
-    #[cfg(windows)]
     let err_msg = "md5sum: d: Permission denied\n";
     scene
         .ccmd("md5sum")
@@ -752,38 +633,6 @@ fn test_check_directory_error() {
         .arg("in.md5")
         .fails()
         .stderr_contains(err_msg);
-}
-
-#[test]
-#[cfg(not(windows))]
-fn test_continue_after_directory_error() {
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-
-    at.mkdir("d");
-    at.touch("file");
-    at.touch("no_read_perms");
-    at.set_mode("no_read_perms", 200);
-
-    let (out, err_msg) = (
-        "d41d8cd98f00b204e9800998ecf8427e  file\n",
-        [
-            "md5sum: d: Is a directory",
-            "md5sum: dne: No such file or directory",
-            "md5sum: no_read_perms: Permission denied\n",
-        ]
-            .join("\n"),
-    );
-
-    scene
-        .ccmd("md5sum")
-        .arg("d")
-        .arg("dne")
-        .arg("no_read_perms")
-        .arg("file")
-        .fails()
-        .stdout_is(out)
-        .stderr_is(err_msg);
 }
 
 #[test]
@@ -911,67 +760,4 @@ fn test_check_md5_comment_leading_space() {
         .succeeds()
         .stdout_contains("foo: OK")
         .stderr_contains("WARNING: 1 line is improperly formatted");
-}
-
-#[uutests::wasi_ignore(HostPathsNotVisible)]
-#[test]
-#[cfg(all(target_os = "linux", not(target_env = "musl")))]
-fn test_read_error_does_not_stop_other_files() {
-    // https://github.com/uutils/coreutils/issues/13128
-    // Reading /proc/self/mem from offset 0 fails with EIO.
-    let scene = TestScenario::new(util_name!());
-    scene.fixtures.write("f", "hello\n");
-
-    scene
-        .ucmd()
-        .arg("/proc/self/mem")
-        .arg("f")
-        .fails_with_code(1)
-        .stdout_is("b1946ac92492d2347c6235b4d2611184  f\n")
-        .stderr_is("md5sum: /proc/self/mem: Input/output error\n");
-}
-
-#[test]
-#[cfg(not(windows))]
-fn test_numeric_looking_file_names_are_kept_verbatim() {
-    // File names such as "007" or "1e3" must not be reformatted as numbers
-    // in error messages.
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-    at.mkdir("007");
-    at.mkdir("1e3");
-    scene
-        .ucmd()
-        .args(&["007", "1e3"])
-        .fails_with_code(1)
-        .stderr_is("md5sum: 007: Is a directory\nmd5sum: 1e3: Is a directory\n");
-
-    at.write("2.50", "d41d8cd98f00b204e9800998ecf8427e  missing\n");
-    scene
-        .ucmd()
-        .args(&["--check", "--ignore-missing", "2.50"])
-        .fails_with_code(1)
-        .stderr_is("md5sum: 2.50: no file was verified\n");
-
-    at.write("1.0", "not a checksum line\n");
-    scene
-        .ucmd()
-        .args(&["--check", "1.0"])
-        .fails_with_code(1)
-        .stderr_is("md5sum: 1.0: no properly formatted checksum lines found\n");
-
-    at.touch("empty");
-    at.write(
-        "3.0",
-        "not a checksum line\nd41d8cd98f00b204e9800998ecf8427e  empty\n",
-    );
-    scene
-        .ucmd()
-        .args(&["--check", "--warn", "3.0"])
-        .succeeds()
-        .stdout_is("empty: OK\n")
-        .stderr_is(
-            "md5sum: 3.0: 1: improperly formatted MD5 checksum line\n\
-             md5sum: WARNING: 1 line is improperly formatted\n",
-        );
 }

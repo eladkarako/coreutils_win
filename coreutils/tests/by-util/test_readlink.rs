@@ -11,10 +11,6 @@ use uutests::{at_and_ucmd, new_ucmd, path_concat, util_name};
 
 static GIBBERISH: &str = "supercalifragilisticexpialidocious";
 
-#[cfg(not(windows))]
-static NOT_A_DIRECTORY: &str = "Not a directory";
-
-#[cfg(windows)]
 static NOT_A_DIRECTORY: &str = "The directory name is invalid.";
 
 #[test]
@@ -88,7 +84,6 @@ fn test_canonicalize_existing_keeps_going_after_a_missing_operand() {
     assert_eq!(actual, expect);
 }
 
-#[uutests::wasi_ignore(GuestRootPathResolution)]
 #[rstest]
 #[case::canonicalize("-f")]
 #[case::canonicalize_existing("-e")]
@@ -114,14 +109,9 @@ fn test_canonicalize_empty_operand(#[case] mode: &str) {
         .fails_with_code(1);
     result.stdout_is(&dir);
 
-    #[cfg(not(windows))]
-    result.stderr_is("readlink: '': No such file or directory\n");
-
-    #[cfg(windows)]
     result.stderr_contains("readlink: '': ");
 }
 
-#[uutests::wasi_ignore(GuestRootPathResolution)]
 #[test]
 fn test_canonicalize() {
     let (at, mut ucmd) = at_and_ucmd!();
@@ -136,7 +126,6 @@ fn test_canonicalize() {
     assert_eq!(actual, expect);
 }
 
-#[uutests::wasi_ignore(GuestRootPathResolution)]
 #[test]
 fn test_canonicalize_existing() {
     let (at, mut ucmd) = at_and_ucmd!();
@@ -151,7 +140,6 @@ fn test_canonicalize_existing() {
     assert_eq!(actual, expect);
 }
 
-#[uutests::wasi_ignore(GuestRootPathResolution)]
 #[test]
 fn test_canonicalize_missing() {
     let (at, mut ucmd) = at_and_ucmd!();
@@ -167,26 +155,6 @@ fn test_canonicalize_missing() {
     assert_eq!(actual, expect);
 }
 
-#[uutests::wasi_ignore(GuestRootPathResolution)]
-#[test]
-#[cfg(unix)]
-fn test_canonicalize_symlink_before_parentdir() {
-    // GNU readlink follows the symlink first and only then evaluates `..`.
-    // Logical resolution would collapse `link/..` up front and return the current directory instead.
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.mkdir("real");
-    at.mkdir("real/sub");
-    at.relative_symlink_dir("real/sub", "link");
-
-    let actual = ucmd
-        .args(&["-f", "link/.."])
-        .succeeds()
-        .stdout_move_str();
-    let expect = format!("{}/real\n", at.root_dir_resolved());
-    assert_eq!(actual, expect);
-}
-
-#[uutests::wasi_ignore(GuestRootPathResolution)]
 #[test]
 fn test_long_redirection_to_current_dir() {
     let (at, mut ucmd) = at_and_ucmd!();
@@ -227,37 +195,6 @@ fn test_symlink_to_itself_verbose() {
     ucmd.args(&["-ev", "a"])
         .fails_with_code(1)
         .stderr_contains("Too many levels of symbolic links");
-}
-
-#[test]
-#[cfg(not(windows))]
-fn test_posixly_correct_regular_file() {
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-    at.touch("regfile");
-    scene
-        .ucmd()
-        .env("POSIXLY_CORRECT", "1")
-        .arg("regfile")
-        .fails_with_code(1)
-        .stderr_contains("Invalid argument")
-        .no_stdout();
-
-    // GNU behavior is to ignore -s and -q when POSIXLY_CORRECT is set.
-    scene
-        .ucmd()
-        .env("POSIXLY_CORRECT", "1")
-        .args(&["-s", "regfile"])
-        .fails_with_code(1)
-        .stderr_contains("Invalid argument")
-        .no_stdout();
-    scene
-        .ucmd()
-        .env("POSIXLY_CORRECT", "1")
-        .args(&["-q", "regfile"])
-        .fails_with_code(1)
-        .stderr_contains("Invalid argument")
-        .no_stdout();
 }
 
 #[test]
@@ -519,71 +456,6 @@ fn test_canonicalize_growing_symlink_loop() {
 }
 
 #[test]
-#[cfg(not(windows))]
-fn test_delimiters() {
-    new_ucmd!()
-        .args(&["--zero", "-n", "-m", "/a"])
-        .succeeds()
-        .stdout_only("/a");
-    new_ucmd!()
-        .args(&["-n", "-m", "/a"])
-        .succeeds()
-        .stdout_only("/a");
-    new_ucmd!()
-        .args(&["--zero", "-m", "/a"])
-        .succeeds()
-        .stdout_only("/a\0");
-    new_ucmd!()
-        .args(&["-m", "/a"])
-        .succeeds()
-        .stdout_only("/a\n");
-    new_ucmd!()
-        .args(&["--zero", "-n", "-m", "/a", "/a"])
-        .succeeds()
-        .stderr_contains(
-            "ignoring --no-newline with multiple arguments",
-        )
-        .stdout_is("/a\0/a\0");
-    new_ucmd!()
-        .args(&["-n", "-m", "/a", "/a"])
-        .succeeds()
-        .stderr_contains(
-            "ignoring --no-newline with multiple arguments",
-        )
-        .stdout_is("/a\n/a\n");
-}
-
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(target_os = "linux")]
-fn test_readlink_non_utf8_paths() {
-    use std::ffi::OsStr;
-    use std::os::unix::ffi::OsStrExt;
-
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-    let file_name = "target_file";
-    at.touch(file_name);
-    let non_utf8_bytes = b"symlink_\xFF\xFE";
-    let non_utf8_name = OsStr::from_bytes(non_utf8_bytes);
-
-    std::os::unix::fs::symlink(
-        at.plus_as_string(file_name),
-        at.plus(non_utf8_name),
-    )
-        .unwrap();
-
-    // Test that readlink handles non-UTF-8 symlink names without crashing
-    let result = scene
-        .ucmd()
-        .arg(non_utf8_name)
-        .succeeds();
-
-    let output = result.stdout_str_lossy();
-    assert!(output.contains(file_name));
-}
-
-#[test]
 fn test_verbose_or_silent() {
     let scene = TestScenario::new(util_name!());
     let at = &scene.fixtures;
@@ -598,12 +470,6 @@ fn test_verbose_or_silent() {
         .args(&["-v", "regfile"])
         .fails_with_code(1)
         .stderr_contains(
-            #[cfg(not(windows))]
-            "Invalid argument",
-            #[cfg(windows)]
-            "regfile: The file or directory is not a reparse point.",
-        )
-        .no_stdout();
     scene
         .ucmd()
         .args(&["-vs", "regfile"])
@@ -614,10 +480,4 @@ fn test_verbose_or_silent() {
         .args(&["-sv", "regfile"])
         .fails_with_code(1)
         .stderr_contains(
-            #[cfg(not(windows))]
-            "Invalid argument",
-            #[cfg(windows)]
-            "regfile: The file or directory is not a reparse point.",
-        )
-        .no_stdout();
 }

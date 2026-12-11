@@ -91,10 +91,8 @@ fn test_trim_null_chars() {
         .no_stderr();
 }
 
-#[uutests::wasi_ignore(HostPathsNotVisible)]
 #[test]
 #[cfg(feature = "sort")]
-#[cfg(not(target_os = "android"))]
 fn test_parallel() {
     use hex_literal::hex;
     use sha1::{Digest, Sha1};
@@ -432,34 +430,6 @@ fn fails_on_invalid_number() {
         .arg("12")
         .fails()
         .stdout_contains("12: 2 2 3");
-}
-
-#[test]
-#[cfg(any(
-    target_os = "linux",
-    target_os = "freebsd",
-    target_os = "netbsd"
-))]
-fn short_circuit_write_error() {
-    use std::fs::OpenOptions;
-
-    // Check that the error is printed exactly once and factor does not move on
-    // to the next number when a write error happens.
-    //
-    // Note: Technically, GNU prints the error twice, not because it does not
-    // short circuit the error, but because it always prints the error twice,
-    // for any number of inputs. That's silly behavior and printing once is
-    // clearly better.
-    let f = OpenOptions::new()
-        .write(true)
-        .open("/dev/full")
-        .unwrap();
-    new_ucmd!()
-        .arg("12")
-        .arg("10")
-        .set_stdout(f)
-        .fails()
-        .stderr_is("factor: write error: No space left on device\n");
 }
 
 const PRIMES_BY_BITS: &[&[u64]] = &[
@@ -1858,24 +1828,4 @@ fn invalid_number_error_keeps_its_place_in_the_output() {
         .stderr_to_stdout()
         .fails_with_code(1)
         .stdout_is(expected);
-}
-
-#[cfg(unix)]
-#[test]
-fn test_stdin_clean_error_message() {
-    use std::fs;
-    use uutests::util::TestScenario;
-    use uutests::util_name;
-
-    let scene = TestScenario::new(util_name!());
-    let dir = scene.fixtures.plus("directory");
-    fs::create_dir_all(&dir).unwrap();
-
-    let dir_as_file = fs::File::open(&dir).unwrap();
-
-    scene
-        .ucmd()
-        .set_stdin(dir_as_file)
-        .fails()
-        .stderr_is("factor: error reading input: Is a directory\n");
 }

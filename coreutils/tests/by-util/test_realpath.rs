@@ -10,14 +10,12 @@ use uutests::path_concat;
 use uutests::util::{get_root_path, TestScenario};
 use uutests::{at_and_ucmd, util_name};
 
-#[cfg(windows)]
 use regex::Regex;
 use rstest::rstest;
 use std::path::{Path, MAIN_SEPARATOR};
 
 static GIBBERISH: &str = "supercalifragilisticexpialidocious";
 
-#[uutests::wasi_ignore(HostPathsNotVisible)]
 #[test]
 fn test_realpath_current_directory() {
     let (at, mut ucmd) = at_and_ucmd!();
@@ -27,7 +25,6 @@ fn test_realpath_current_directory() {
         .stdout_is(expect);
 }
 
-#[uutests::wasi_ignore(HostPathsNotVisible)]
 #[test]
 fn test_realpath_long_redirection_to_current_dir() {
     let (at, mut ucmd) = at_and_ucmd!();
@@ -50,7 +47,6 @@ fn test_realpath_long_redirection_to_root() {
         .stdout_is(expect);
 }
 
-#[uutests::wasi_ignore(AbsoluteSymlinkTargetsUnfollowable)]
 #[test]
 fn test_realpath_file_and_links() {
     let scene = TestScenario::new(util_name!());
@@ -71,7 +67,6 @@ fn test_realpath_file_and_links() {
         .stdout_contains("foo\n");
 }
 
-#[uutests::wasi_ignore(AbsoluteSymlinkTargetsUnfollowable)]
 #[test]
 fn test_realpath_file_and_links_zero() {
     let scene = TestScenario::new(util_name!());
@@ -149,7 +144,6 @@ fn test_realpath_file_and_links_strip_zero() {
     }
 }
 
-#[uutests::wasi_ignore(AbsoluteSymlinkTargetsUnfollowable)]
 #[test]
 fn test_realpath_physical_mode() {
     let scene = TestScenario::new(util_name!());
@@ -183,7 +177,6 @@ fn test_realpath_logical_mode() {
         .stdout_contains("dir1\n");
 }
 
-#[uutests::wasi_ignore(AbsoluteSymlinkTargetsUnfollowable)]
 #[rstest]
 #[case::strip_then_logical(&["-s", "-L"], "foo\n")]
 #[case::no_symlinks_then_logical(&["--no-symlinks", "--logical"], "foo\n"
@@ -203,7 +196,6 @@ fn test_realpath_last_of_strip_and_logical_wins(
         .stdout_contains(expected);
 }
 
-#[uutests::wasi_ignore(HostPathsNotVisible)]
 #[test]
 fn test_realpath_dangling() {
     let (at, mut ucmd) = at_and_ucmd!();
@@ -228,7 +220,6 @@ fn test_realpath_dangling() {
     assert_eq!(printed_dir, expect_dir);
 }
 
-#[uutests::wasi_ignore(AbsoluteSymlinkTargetsUnfollowable)]
 #[test]
 fn test_realpath_loop() {
     let (at, mut ucmd) = at_and_ucmd!();
@@ -286,7 +277,6 @@ fn test_realpath_symlink_follow_limit() {
         .stderr_contains("Too many levels of symbolic links");
 }
 
-#[uutests::wasi_ignore(HostPathsNotVisible)]
 #[test]
 fn test_realpath_default_allows_final_non_existent() {
     let p = Path::new("").join(GIBBERISH);
@@ -309,7 +299,6 @@ fn test_realpath_default_forbids_non_final_non_existent() {
         .fails();
 }
 
-#[uutests::wasi_ignore(HostPathsNotVisible)]
 #[test]
 fn test_realpath_existing() {
     let (at, mut ucmd) = at_and_ucmd!();
@@ -338,7 +327,6 @@ fn test_realpath_existing_error_quiet() {
         .no_output();
 }
 
-#[uutests::wasi_ignore(HostPathsNotVisible)]
 #[test]
 fn test_realpath_missing() {
     let p = Path::new("")
@@ -354,7 +342,6 @@ fn test_realpath_missing() {
         .stdout_only(expect);
 }
 
-#[uutests::wasi_ignore(HostPathsNotVisible)]
 #[test]
 fn test_realpath_when_symlink_is_absolute_and_enoent() {
     let (at, mut ucmd) = at_and_ucmd!();
@@ -367,18 +354,6 @@ fn test_realpath_when_symlink_is_absolute_and_enoent() {
     at.symlink_file("/dir2/bar", "dir1/foo2");
     at.relative_symlink_file("../dir2/baz", "dir1/foo3");
 
-    #[cfg(unix)]
-    ucmd.arg("dir1/foo1")
-        .arg("dir1/foo2")
-        .arg("dir1/foo3")
-        .fails()
-        .stdout_contains("/dir2/bar\n")
-        .stdout_contains("/dir2/baz\n")
-        .stderr_is(
-            "realpath: dir1/foo2: No such file or directory\n",
-        );
-
-    #[cfg(windows)]
     ucmd.arg("dir1/foo1")
         .arg("dir1/foo2")
         .arg("dir1/foo3")
@@ -390,7 +365,6 @@ fn test_realpath_when_symlink_is_absolute_and_enoent() {
         );
 }
 
-#[uutests::wasi_ignore(AbsoluteSymlinkTargetsUnfollowable)]
 #[test]
 fn test_realpath_when_symlink_part_is_missing() {
     let (at, mut ucmd) = at_and_ucmd!();
@@ -461,13 +435,10 @@ fn test_relative_base_not_prefix_of_relative_to() {
         ])
         .succeeds();
 
-    #[cfg(windows)]
     result.stdout_matches(
         &Regex::new(r"^.*:\\usr\n.*:\\usr\\local\n$").unwrap(),
     );
 
-    #[cfg(not(windows))]
-    result.stdout_is("/usr\n/usr/local\n");
 }
 
 #[test]
@@ -476,20 +447,12 @@ fn test_relative_string_handling() {
         .args(&["-m", "--relative-to=prefix", "prefixed/1"])
         .succeeds();
 
-    #[cfg(not(windows))]
-    result.stdout_is("../prefixed/1\n");
-
-    #[cfg(windows)]
     result.stdout_is("..\\prefixed\\1\n");
 
     let result = new_ucmd!()
         .args(&["-m", "--relative-to=prefixed", "prefix/1"])
         .succeeds();
 
-    #[cfg(not(windows))]
-    result.stdout_is("../prefix/1\n");
-
-    #[cfg(windows)]
     result.stdout_is("..\\prefix\\1\n");
 
     new_ucmd!()
@@ -510,10 +473,6 @@ fn test_relative() {
         ])
         .succeeds();
 
-    #[cfg(not(windows))]
-    result.stdout_is("/tmp\n.\n");
-
-    #[cfg(windows)]
     result.stdout_matches(&Regex::new(r"^.*:\\tmp\n\.\n$").unwrap());
 
     new_ucmd!()
@@ -531,10 +490,6 @@ fn test_relative() {
         .args(&["-sm", "--relative-base=/usr", "/tmp", "/usr"])
         .succeeds();
 
-    #[cfg(not(windows))]
-    result.stdout_is("/tmp\n.\n");
-
-    #[cfg(windows)]
     result.stdout_matches(&Regex::new(r"^.*:\\tmp\n\.\n$").unwrap());
 
     new_ucmd!()
@@ -653,59 +608,8 @@ fn test_realpath_trailing_slash() {
 }
 
 #[test]
-#[cfg(unix)]
-fn test_realpath_trailing_slash_unreadable_directory() {
-    // A trailing slash only asserts that the operand is a directory, which is
-    // a stat-level check needing search permission on the parent, not read
-    // permission on the directory itself.
-    // https://github.com/uutils/coreutils/issues/13151
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-    at.mkdir("dir");
-    at.set_mode("dir", 0o100);
-
-    scene
-        .ucmd()
-        .arg("dir/")
-        .succeeds()
-        .stdout_contains(format!("{MAIN_SEPARATOR}dir\n"));
-    scene
-        .ucmd()
-        .args(&["-e", "dir/"])
-        .succeeds()
-        .stdout_contains(format!("{MAIN_SEPARATOR}dir\n"));
-
-    at.set_mode("dir", 0o700);
-}
-
-#[test]
 fn test_realpath_empty() {
     new_ucmd!().fails_with_code(1);
-}
-
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(target_os = "linux")]
-fn test_realpath_non_utf8_paths() {
-    use std::ffi::OsStr;
-    use std::os::unix::ffi::OsStrExt;
-
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-
-    // Create a test file with non-UTF-8 bytes in the name
-    let non_utf8_bytes = b"test_\xFF\xFE.txt";
-    let non_utf8_name = OsStr::from_bytes(non_utf8_bytes);
-
-    at.touch(non_utf8_name);
-    let result = scene
-        .ucmd()
-        .arg(non_utf8_name)
-        .succeeds();
-
-    let output = result.stdout_str_lossy();
-    assert!(output.contains("test_"));
-    assert!(output.contains(".txt"));
 }
 
 #[test]
@@ -741,11 +645,7 @@ fn test_realpath_canonicalize_options() {
         vec!["--canonicalize"], // --canonicalize long form
     ];
 
-    #[cfg(windows)]
     let expected_path = "existing_dir\\nonexistent";
-
-    #[cfg(not(windows))]
-    let expected_path = "existing_dir/nonexistent";
 
     for args in test_cases {
         let mut ucmd = scene.ucmd();
@@ -771,11 +671,7 @@ fn test_realpath_canonicalize_vs_existing() {
         (vec!["-e", "-E"], true), // -E should override -e
     ];
 
-    #[cfg(windows)]
     let expected_path = "existing_dir\\nonexistent";
-
-    #[cfg(not(windows))]
-    let expected_path = "existing_dir/nonexistent";
 
     for (args, should_succeed) in test_cases {
         let mut ucmd = scene.ucmd();

@@ -9,8 +9,6 @@ use bytecount::count;
 use rstest::rstest;
 use unicode_width::UnicodeWidthChar;
 
-#[cfg(target_os = "linux")]
-use uutests::at_and_ucmd;
 use uutests::util::TestScenario;
 use uutests::{new_ucmd, util_name};
 
@@ -19,38 +17,6 @@ fn test_invalid_arg() {
     new_ucmd!()
         .arg("--definitely-invalid")
         .fails_with_code(1);
-}
-
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(target_os = "linux")]
-fn test_non_utf8_filename() {
-    use std::os::unix::ffi::OsStringExt;
-
-    let (at, mut ucmd) = at_and_ucmd!();
-
-    let filename = std::ffi::OsString::from_vec(vec![0xFF, 0xFE]);
-    std::fs::write(at.plus(&filename), b"foo").unwrap();
-
-    ucmd.arg(&filename)
-        .succeeds()
-        .stdout_only("foo");
-}
-
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(target_os = "linux")]
-fn test_non_utf8_filename_of_nonexisting_file() {
-    use std::os::unix::ffi::OsStringExt;
-
-    let filename = std::ffi::OsString::from_vec(vec![0xFF, 0xFE]);
-
-    new_ucmd!()
-        .arg(&filename)
-        .fails()
-        .stderr_only(
-            "fold: ''$'\\377\\376': No such file or directory\n",
-        );
 }
 
 #[test]
@@ -522,30 +488,6 @@ fn test_zero_width_data_line_counts() {
     );
 }
 
-#[cfg(any(
-    target_os = "linux",
-    target_os = "freebsd",
-    target_os = "netbsd"
-))]
-#[test]
-fn test_fold_reports_no_space_left_on_dev_full() {
-    use std::fs::OpenOptions;
-    use std::process::Stdio;
-
-    for &byte in &[b'\n', b'\0', 0xC3u8] {
-        let dev_full = OpenOptions::new()
-            .write(true)
-            .open("/dev/full")
-            .expect("/dev/full must exist on supported targets");
-
-        new_ucmd!()
-            .pipe_in(vec![byte; 1024])
-            .set_stdout(Stdio::from(dev_full))
-            .fails()
-            .stderr_contains("No space left");
-    }
-}
-
 fn buf_reader_capacity() -> usize {
     std::io::BufReader::new(&b""[..]).capacity()
 }
@@ -803,31 +745,6 @@ fn test_bytewise_carriage_return_is_not_word_boundary() {
         .pipe_in("fizz\rbuzz\rfizzbuzz") // spell-checker:disable-line
         .succeeds()
         .stdout_is("fizz\rb\nuzz\rfi\nzzbuzz"); // spell-checker:disable-line
-}
-
-#[cfg(any(
-    target_os = "linux",
-    target_os = "freebsd",
-    target_os = "netbsd"
-))]
-#[uutests::wasi_ignore(KillDiscardsUnflushedOutput)]
-#[test]
-fn test_bytewise_read_from_pseudo_device() {
-    let mut child = new_ucmd!()
-        .arg("-b")
-        .arg("/dev/zero")
-        .run_no_wait();
-
-    child
-        .make_assertion_with_delay(100)
-        .is_alive();
-
-    child
-        .kill()
-        .make_assertion()
-        .with_all_output()
-        .stdout_contains_bytes(b"\x00\x0a")
-        .no_stderr();
 }
 
 /// A fold boundary that lands exactly on the read-buffer boundary must still

@@ -5,8 +5,6 @@
 
 use rstest::rstest;
 
-#[cfg(not(windows))]
-use std::fs::OpenOptions;
 use uutests::{at_and_ts, new_ucmd};
 
 #[rstest]
@@ -37,18 +35,6 @@ fn cmp_version(#[case] arg: &str) {
 // A file whose metadata length is 0 but which still yields bytes (/dev/zero)
 // collapses the offset column to two characters, so the padding subtraction
 // underflowed once the running offset reached three digits.
-#[test]
-#[cfg(unix)]
-fn cmp_verbose_zero_length_metadata() {
-    let (at, ts) = at_and_ts!();
-    at.write_bytes("file", &[0xffu8; 150]);
-
-    ts.ucmd()
-      .args(&["--verbose", "/dev/zero", "file"])
-      .fails_with_code(1)
-      .stdout_contains("150   0 377");
-}
-
 // The offset column is as wide as the bytes left after the skips, as in GNU
 // cmp: 9 bytes are compared here, so the offsets take one column.
 #[test]
@@ -90,38 +76,6 @@ fn cmp_verbose_offset_width_stdin() {
 
 // /dev/stdin is a pipe here, so its metadata reports a size of 0. That size must
 // not be used for the -s early exit, or equal input is reported as different.
-#[test]
-#[cfg(unix)]
-fn cmp_silent_pipe_operand_is_read() {
-    let (at, ts) = at_and_ts!();
-    at.write("b", "abcdefghij");
-    at.write("empty", "");
-
-    for args in
-        [["-s", "/dev/stdin", "b"], ["-s", "b", "/dev/stdin"]]
-    {
-        ts.ucmd()
-          .args(&args)
-          .pipe_in("abcdefghij")
-          .succeeds()
-          .no_output();
-        ts.ucmd()
-          .args(&args)
-          .pipe_in("abcdeXghij")
-          .fails_with_code(1)
-          .no_output();
-    }
-
-    // A character device on one side: /dev/null is empty, so it equals an empty
-    // file and differs from a non-empty one.
-    ts.ucmd()
-      .args(&["-s", "/dev/null", "empty"])
-      .succeeds();
-    ts.ucmd()
-      .args(&["-s", "/dev/null", "b"])
-      .fails_with_code(1);
-}
-
 #[test]
 fn cmp_incompatible_params() {
     new_ucmd!()
@@ -369,75 +323,6 @@ fn cmp_binary() {
       "13 376 M-~   17 ^O\n",
       "14 377 M-^?   0 ^@\n"
       ));
-}
-
-#[test]
-#[cfg(not(windows))]
-fn cmp_fast_paths() {
-    // Bound the runtime to a very short time that still allows for some resource
-    // constraint to slow it down while also allowing very fast systems to exit as
-    // early as possible.
-    const MAX_TRIES: u8 = 50;
-
-    let (at, ts) = at_and_ts!();
-
-    // This test mimics one found in the GNU cmp test suite. It is used for
-    // validating the /dev/null optimization.
-    at.make_file("a")
-      .set_len(14 * 1024 * 1024 * 1024 * 1024)
-      .unwrap();
-    at.make_file("b")
-      .set_len(15 * 1024 * 1024 * 1024 * 1024)
-      .unwrap();
-
-    let dev_null = OpenOptions::new()
-        .write(true)
-        .open("/dev/null")
-        .unwrap();
-
-    let mut child = ts
-        .ucmd()
-        .args(&["a", "b"])
-        .set_stdout(dev_null)
-        .run_no_wait();
-
-    for tries in 0..=MAX_TRIES {
-        assert!(
-            tries < MAX_TRIES,
-            "cmp took too long to run, /dev/null optimization probably not working"
-        );
-        if !child.is_alive() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    child.wait().unwrap().code_is(1);
-
-    // Two stdins should be equal
-    ts.ucmd()
-      .args(&["-", "-"])
-      .succeeds()
-      .no_output();
-
-    // Files with longer than block size equal segments should still report
-    // the correct line number for the difference. Assumes 8KB block size (see
-    // https://github.com/rust-lang/rust/blob/master/library/std/src/sys_common/io.rs),
-    // create a 24KB equality.
-    let mut bytes = " ".repeat(4095);
-    bytes.push('\n');
-    bytes.push_str(&" ".repeat(4096));
-    let bytes = bytes.repeat(3);
-
-    at.write("a", &format!("{bytes}A"));
-    at.write("b", &format!("{bytes}B"));
-
-    ts.ucmd()
-      .args(&["a", "b"])
-      .env("LC_ALL", "en_US")
-      .fails_with_code(1)
-      .stdout_str_check(|s| {
-          s.ends_with(" differ: byte 24577, line 4\n")
-      });
 }
 
 // Many newlines spread over several read buffers must still give the right

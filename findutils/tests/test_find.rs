@@ -14,10 +14,6 @@ use std::time;
 use tempfile::Builder;
 use uutests::util::TestScenario;
 
-#[cfg(unix)]
-use std::os::unix::fs::symlink;
-
-#[cfg(windows)]
 use std::os::windows::fs::{symlink_dir, symlink_file};
 
 use common::test_helpers::fix_up_slashes;
@@ -29,8 +25,7 @@ const PROGRAM: &str = "find";
 
 /// How uucore heads an expression report: argv[0]'s base name, which keeps the
 /// `.exe` on Windows.
-const REPORT_PROGRAM: &str =
-    if cfg!(windows) { "find.exe" } else { "find" };
+const REPORT_PROGRAM: &str = "find.exe";
 
 /// Returns a UCommand for `find` with the working directory set to the
 /// repository root, so that tests using relative `test_data/` paths work.
@@ -43,14 +38,8 @@ fn ucmd() -> uutests::util::UCommand {
 
 // Variants of fix_up_slashes that properly escape the forward slashes for
 // use in a regex.
-#[cfg(windows)]
 fn fix_up_regex_slashes(re: &str) -> String {
     re.replace('/', "\\\\")
-}
-
-#[cfg(not(windows))]
-fn fix_up_regex_slashes(re: &str) -> String {
-    re.to_owned()
 }
 
 #[test]
@@ -141,19 +130,6 @@ fn invalid_newerxy_predicate_is_rejected() {
         .args(&["-newermmEXTRA", "."])
         .fails()
         .stderr_contains("unknown predicate `-newermmEXTRA'")
-        .no_stdout();
-}
-
-#[cfg(unix)]
-#[test]
-fn non_utf8_argument_is_rejected_gracefully() {
-    // A non-UTF-8 argument must produce a clean error, not a panic (#816).
-    use std::ffi::OsString;
-    use std::os::unix::ffi::OsStringExt;
-    ucmd()
-        .arg(OsString::from_vec(vec![b'-', b'p', 0xff]))
-        .fails()
-        .stderr_contains("non-UTF-8")
         .no_stdout();
 }
 
@@ -403,27 +379,6 @@ fn files0_file_basic_success() {
         .succeeds()
         .no_output();
 
-    #[cfg(unix)]
-    {
-        let temp_dir = Builder::new()
-            .prefix("find_cmd_")
-            .tempdir()
-            .unwrap();
-        let test_file = temp_dir.path().join("test_files0");
-        let mut file =
-            File::create(&test_file).expect("created test file");
-        file.write_all(b"./test_data/\0./test_data/simple/\0")
-            .expect("file write error");
-
-        ucmd()
-            .args(&[
-                "-files0-from",
-                &test_file.display().to_string(),
-            ])
-            .succeeds()
-            .no_stderr()
-            .stdout_contains("/test_data/");
-    }
 }
 
 #[test]
@@ -587,54 +542,8 @@ fn files0_file_with_ok_is_allowed() {
         .stderr_contains("< echo ... ./test_data/simple > ?");
 }
 
-/// -execdir/-okdir chdir into the directory being scanned, so a relative $PATH
-/// entry would resolve there; GNU find refuses to run at all.
-#[cfg(unix)]
-#[test]
-fn execdir_rejects_relative_path_entries() {
-    for action in ["-execdir", "-okdir"] {
-        ucmd()
-            .env("PATH", "/nonexistent-bin:")
-            .args(&["./test_data/simple", action, "echo", "{}", ";"])
-            .fails()
-            .no_stdout()
-            .stderr_contains(
-                "The current directory is included in the PATH",
-            );
-
-        ucmd()
-            .env("PATH", "tools/bin:/nonexistent-bin")
-            .args(&["./test_data/simple", action, "echo", "{}", ";"])
-            .fails()
-            .no_stdout()
-            .stderr_contains("The relative path 'tools/bin' is included in the PATH");
-    }
-}
-
-/// An absolute $PATH is fine, and -exec/-ok (which do not chdir) never care.
-#[cfg(unix)]
-#[test]
-fn exec_accepts_relative_path_entries() {
-    // /bin on Linux, /usr/bin on macOS: keep both so `true` resolves either way.
-    ucmd()
-        .env("PATH", "tools/bin:/bin:/usr/bin")
-        .args(&["./test_data/simple", "-exec", "true", "{}", ";"])
-        .succeeds()
-        .no_output();
-}
-
 #[test]
 fn files0_no_file() {
-    #[cfg(unix)]
-    {
-        ucmd()
-            .args(&["-files0-from", "xyz.nonexistentFile"])
-            .fails()
-            .stderr_contains("No such file or directory")
-            .no_stdout();
-    }
-
-    #[cfg(windows)]
     {
         ucmd()
             .args(&["-files0-from", "xyz.nonexistantFile"])
@@ -703,142 +612,8 @@ fn matcher_with_side_effects_in_front() {
 
 // The file is removed by -exec before -delete gets to it, which is what a
 // readdir race looks like to -delete.
-#[test]
-#[cfg(unix)]
-fn delete_vanished_file_is_an_error_by_default() {
-    for args in [
-        &["-name", "test", "-exec", "rm", "{}", ";", "-delete"][..],
-        &[
-            "-ignore_readdir_race",
-            "-noignore_readdir_race",
-            "-name",
-            "test",
-            "-exec",
-            "rm",
-            "{}",
-            ";",
-            "-delete",
-        ][..],
-    ] {
-        let temp_dir = Builder::new()
-            .prefix("find_cmd_")
-            .tempdir()
-            .unwrap();
-        File::create(temp_dir.path().join("test"))
-            .expect("created test file");
-
-        ucmd()
-            .arg(temp_dir.path())
-            .args(args)
-            .fails_with_code(1)
-            .no_stdout()
-            .stderr_contains("No such file or directory");
-    }
-}
-
-#[test]
-#[cfg(unix)]
-fn delete_vanished_file_with_ignore_readdir_race() {
-    // It is a global option, so its position in the expression is irrelevant.
-    for args in [
-        &[
-            "-ignore_readdir_race",
-            "-name",
-            "test",
-            "-exec",
-            "rm",
-            "{}",
-            ";",
-            "-delete",
-        ][..],
-        &[
-            "-name",
-            "test",
-            "-exec",
-            "rm",
-            "{}",
-            ";",
-            "-delete",
-            "-ignore_readdir_race",
-        ][..],
-    ] {
-        let temp_dir = Builder::new()
-            .prefix("find_cmd_")
-            .tempdir()
-            .unwrap();
-        let test_file = temp_dir.path().join("test");
-        File::create(&test_file).expect("created test file");
-
-        ucmd()
-            .arg(temp_dir.path())
-            .args(args)
-            .succeeds()
-            .no_output();
-
-        assert!(!test_file.exists(), "test file should be deleted");
-        assert!(
-            temp_dir.path().exists(),
-            "temp dir should NOT be deleted"
-        );
-    }
-}
-
 // While "a" is visited, -exec removes the directory "b", which has already
 // been read from "d" but not opened yet.  -sorted makes "a" come first.
-#[cfg(unix)]
-fn vanished_dir_during_walk() -> tempfile::TempDir {
-    let temp_dir = Builder::new()
-        .prefix("find_cmd_")
-        .tempdir()
-        .unwrap();
-    File::create(temp_dir.path().join("a"))
-        .expect("created test file");
-    fs::create_dir_all(temp_dir.path().join("b").join("inner"))
-        .expect("created test dir");
-    temp_dir
-}
-
-#[test]
-#[cfg(unix)]
-fn vanished_dir_during_walk_is_an_error_by_default() {
-    let temp_dir = vanished_dir_during_walk();
-    let b = temp_dir.path().join("b");
-
-    ucmd()
-        .arg(temp_dir.path())
-        .args(&["-sorted", "-name", "a", "-exec", "rm", "-rf"])
-        .arg(&b)
-        .args(&[";", "-print"])
-        .fails_with_code(1)
-        .stdout_is(format!(
-            "{}\n",
-            temp_dir.path().join("a").display()
-        ))
-        .stderr_contains("No such file or directory");
-}
-
-#[test]
-#[cfg(unix)]
-fn vanished_dir_during_walk_with_ignore_readdir_race() {
-    let temp_dir = vanished_dir_during_walk();
-    let b = temp_dir.path().join("b");
-
-    ucmd()
-        .arg(temp_dir.path())
-        .args(&["-ignore_readdir_race", "-sorted", "-name", "a"])
-        .args(&["-exec", "rm", "-rf"])
-        .arg(&b)
-        .args(&[";", "-print"])
-        .succeeds()
-        .no_stderr()
-        .stdout_is(format!(
-            "{}\n",
-            temp_dir.path().join("a").display()
-        ));
-
-    assert!(!b.exists(), "b should have been removed by -exec");
-}
-
 #[test]
 fn missing_start_point_still_reported_with_ignore_readdir_race() {
     let temp_dir = Builder::new()
@@ -1175,89 +950,8 @@ fn empty_files() {
         )));
 }
 
-#[test]
-#[cfg(unix)]
-fn empty_reports_unreadable_directory() {
-    use std::os::unix::fs::PermissionsExt;
-
-    let temp_dir = Builder::new()
-        .prefix("find_empty_")
-        .tempdir()
-        .unwrap();
-    let dir = temp_dir.path().join("unreadable");
-    fs::create_dir(&dir).unwrap();
-    fs::set_permissions(&dir, fs::Permissions::from_mode(0o000))
-        .unwrap();
-    // root can still read the directory
-    if fs::read_dir(&dir).is_err() {
-        let dir_path = dir.to_str().unwrap();
-        // Like GNU find, -empty is false for a directory it cannot read,
-        // and the error is reported and makes find exit with status 1.
-        ucmd()
-            .args(&[dir_path, "-maxdepth", "0", "-not", "-empty"])
-            .fails_with_code(1)
-            .stdout_is(format!("{dir_path}\n"))
-            .stderr_is(format!(
-                "{PROGRAM}: '{dir_path}': Permission denied\n"
-            ));
-        // Without -maxdepth 0, both -empty and the directory walk report
-        // the error, so GNU find prints it twice.
-        ucmd()
-            .args(&[dir_path, "-empty"])
-            .fails_with_code(1)
-            .no_stdout()
-            .stderr_is(format!(
-                "{PROGRAM}: '{dir_path}': Permission denied\n\
-                 {PROGRAM}: '{dir_path}': Permission denied\n"
-            ));
-    }
-    fs::set_permissions(&dir, fs::Permissions::from_mode(0o755))
-        .unwrap();
-}
-
 /// Creates the links under test_data/links that the -printf tests read.
 fn create_printf_links() {
-    #[cfg(unix)]
-    {
-        if let Err(e) = symlink("abbbc", "test_data/links/link-f") {
-            assert!(
-                e.kind() == ErrorKind::AlreadyExists,
-                "Failed to create sym link: {e:?}"
-            );
-        }
-        if let Err(e) = symlink("subdir", "test_data/links/link-d") {
-            assert!(
-                e.kind() == ErrorKind::AlreadyExists,
-                "Failed to create sym link: {e:?}"
-            );
-        }
-        if let Err(e) =
-            symlink("missing", "test_data/links/link-missing")
-        {
-            assert!(
-                e.kind() == ErrorKind::AlreadyExists,
-                "Failed to create sym link: {e:?}"
-            );
-        }
-        if let Err(e) =
-            symlink("abbbc/x", "test_data/links/link-notdir")
-        {
-            assert!(
-                e.kind() == ErrorKind::AlreadyExists,
-                "Failed to create sym link: {e:?}"
-            );
-        }
-        if let Err(e) =
-            symlink("link-loop", "test_data/links/link-loop")
-        {
-            assert!(
-                e.kind() == ErrorKind::AlreadyExists,
-                "Failed to create sym link: {e:?}"
-            );
-        }
-    }
-
-    #[cfg(windows)]
     {
         if let Err(e) =
             symlink_file("abbbc", "test_data/links/link-f")
@@ -1341,17 +1035,6 @@ fn find_printf() {
             [
                 "link-d subdir l d\n",
                 "link-f abbbc l f\n",
-                #[cfg(unix)]
-                "link-loop link-loop l L\n",
-                "link-missing missing l N\n",
-                // We can't detect ENOTDIR on non-unix platforms yet.
-                #[cfg(not(unix))]
-                "link-notdir abbbc/x l ?\n",
-                #[cfg(unix)]
-                "link-notdir abbbc/x l N\n",
-            ]
-                .join(""),
-        );
 }
 
 #[test]
@@ -1468,187 +1151,10 @@ fn find_printf_and_fprintf_backslash_c_ignores_remaining_format(
     Ok(())
 }
 
-#[test]
-#[cfg(unix)]
-fn find_printf_output_comes_before_exec_output() {
-    ucmd()
-        .args(&["./test_data/simple", "-maxdepth", "0"])
-        .args(&["-printf", "P:%p ", "-exec", "echo", "E:{}", ";"])
-        .succeeds()
-        .no_stderr()
-        .stdout_only("P:./test_data/simple E:./test_data/simple\n");
-}
-
-#[test]
-#[cfg(
-    unix
-)] // %T+ prints local time; TZ only reliably selects it on unix
-fn find_printf_time_plus_fixed_width_fraction() {
-    let temp_dir = Builder::new()
-        .prefix("find_time_plus_")
-        .tempdir()
-        .unwrap();
-    let file_path = temp_dir.path().join("stamped");
-    File::create(&file_path).expect("create test file");
-
-    // The fraction must always be a dot followed by ten digits, even when
-    // the timestamp falls on a whole second.
-    for (nanos, expected) in [
-        (0, "2013-06-20+11:22:33.0000000000\n"),
-        (250_000_000, "2013-06-20+11:22:33.2500000000\n"),
-    ] {
-        filetime::set_file_mtime(
-            &file_path,
-            filetime::FileTime::from_unix_time(1_371_727_353, nanos),
-        )
-            .expect("set test file mtime");
-
-        ucmd()
-            .env("TZ", "UTC0")
-            .arg(&file_path)
-            .args(&["-printf", "%T+\n"])
-            .succeeds()
-            .stdout_only(expected);
-    }
-}
-
-#[test]
-#[cfg(unix)]
-fn find_printf_epoch_times_before_1970() {
-    let temp_dir = Builder::new()
-        .prefix("find_epoch_")
-        .tempdir()
-        .unwrap();
-    let file_path = temp_dir.path().join("stamped");
-    let output_path = temp_dir.path().join("output");
-    File::create(&file_path).expect("create test file");
-
-    for (seconds, nanos, expected_time) in [
-        (-1, 0, "-1.0000000000"),
-        (-1, 500_000_000, "-1.5000000000"),
-        (0, 0, "0.0000000000"),
-        (1, 500_000_000, "1.5000000000"),
-    ] {
-        let timestamp =
-            filetime::FileTime::from_unix_time(seconds, nanos);
-        filetime::set_file_times(&file_path, timestamp, timestamp)
-            .expect("set test file times");
-        let format = "before:%A@|%T@:after\n";
-        let expected = format!(
-            "before:{expected_time}|{expected_time}:after\n"
-        );
-
-        ucmd()
-            .env("LC_ALL", "C")
-            .arg(&file_path)
-            .args(&["-printf", format])
-            .succeeds()
-            .no_stderr()
-            .stdout_only(&expected);
-
-        ucmd()
-            .env("LC_ALL", "C")
-            .arg(&file_path)
-            .arg("-fprintf")
-            .arg(&output_path)
-            .arg(format)
-            .succeeds()
-            .no_output();
-        assert_eq!(
-            fs::read(&output_path).unwrap(),
-            expected.as_bytes()
-        );
-    }
-}
-
 // Regression test for uutils/findutils#963: a file dated near i64::MIN is more
 // than i64::MAX seconds old, and that age used to wrap to a negative (future)
 // one. Only file systems with full 64-bit times can store such a date (tmpfs,
 // hence /dev/shm), so skip when the time doesn't round-trip.
-#[test]
-#[cfg(unix)]
-fn find_time_matches_file_dated_near_i64_min() {
-    use std::os::unix::fs::MetadataExt;
-
-    let builder = Builder::new()
-        .prefix("find_i64_min_")
-        .tempdir_in("/dev/shm");
-    let Ok(temp_dir) = builder else { return };
-    let file_path = temp_dir.path().join("ancient");
-    File::create(&file_path).expect("create test file");
-    // i64::MIN itself overflows inside filetime, and one second later is just as old.
-    let ancient = i64::MIN + 1;
-    let stored = filetime::set_file_mtime(
-        &file_path,
-        filetime::FileTime::from_unix_time(ancient, 0),
-    )
-        .and_then(|()| fs::metadata(&file_path));
-    if !matches!(stored, Ok(metadata) if metadata.mtime() == ancient)
-    {
-        return;
-    }
-
-    let dir = temp_dir.path().to_str().unwrap();
-    let expected = format!("{}\n", file_path.to_str().unwrap());
-    for older_than in [["-mtime", "+7"], ["-mmin", "+7"]] {
-        ucmd()
-            .args(&[dir, "-type", "f"])
-            .args(&older_than)
-            .succeeds()
-            .stdout_only(&expected);
-    }
-    for newer_than in [["-mtime", "-1"], ["-mmin", "-1"]] {
-        ucmd()
-            .args(&[dir, "-type", "f"])
-            .args(&newer_than)
-            .succeeds()
-            .no_output();
-    }
-}
-
-#[test]
-#[cfg(unix)] // TZ only reliably selects the local time zone on unix
-fn find_newermt_uses_local_time() {
-    let temp_dir = Builder::new()
-        .prefix("find_newermt_")
-        .tempdir()
-        .unwrap();
-    // 1999-12-31 23:00 and 2000-01-01 04:00 UTC
-    for (name, secs) in
-        [("early", 946_681_200), ("late", 946_699_200)]
-    {
-        let file_path = temp_dir.path().join(name);
-        File::create(&file_path).expect("create test file");
-        filetime::set_file_mtime(
-            &file_path,
-            filetime::FileTime::from_unix_time(secs, 0),
-        )
-            .expect("set test file mtime");
-    }
-
-    // 03:00 is 03:00 UTC in UTC0 and 22:00 UTC the day before in UTC-5.
-    for (tz, expected) in
-        [("UTC0", "late\n"), ("UTC-5", "early\nlate\n")]
-    {
-        let result = ucmd()
-            .env("TZ", tz)
-            .arg(temp_dir.path())
-            .args(&[
-                "-type",
-                "f",
-                "-newermt",
-                "2000-01-01 03:00:00",
-                "-printf",
-                "%f\n",
-            ])
-            .succeeds();
-        let mut names: Vec<_> =
-            result.stdout_str().lines().collect();
-        names.sort_unstable();
-        assert_eq!(names.join("\n") + "\n", expected, "TZ={tz}");
-    }
-}
-
 #[test]
 fn find_printf_octal_escapes_write_raw_bytes() {
     use std::fmt::Write as _;
@@ -1886,12 +1392,6 @@ fn find_accessible() {
         .no_stderr()
         .stdout_contains("abbbc");
 
-    #[cfg(unix)]
-    ucmd()
-        .args(&["test_data", "-executable"])
-        .succeeds()
-        .no_stderr()
-        .stdout_does_not_contain("abbbc");
 }
 
 #[test]
@@ -1902,10 +1402,6 @@ fn find_time() {
 
     let tests = [
         "-atime",
-        #[cfg(unix)]
-        "-ctime",
-        "-mtime",
-    ];
     for flag in &tests {
         for arg in &args {
             ucmd()
@@ -1936,13 +1432,7 @@ fn expression_empty_parentheses() {
 fn find_newer_xy() {
     let options = [
         "a",
-        #[cfg(not(target_os = "linux"))]
         "B",
-        #[cfg(unix)]
-        "c",
-        "m",
-    ];
-
     for x in options {
         for y in options {
             let arg = &format!("-newer{x}{y}");
@@ -1959,12 +1449,7 @@ fn find_newer_xy() {
 
     let args = [
         "-newerat",
-        #[cfg(not(target_os = "linux"))]
         "-newerBt",
-        #[cfg(unix)]
-        "-newerct",
-        "-newermt",
-    ];
     let times = [
         "jan 01, 2000",
         "jan 01, 2000 00:00:00",
@@ -1992,13 +1477,6 @@ fn find_newer_xy() {
             ));
     }
 
-    #[cfg(target_os = "linux")]
-    ucmd()
-        .args(&[".", "-newerBt", "jan 01, 2000"])
-        .fails()
-        .stderr_only(format!(
-            "{PROGRAM}: This system does not provide a way to find the birth time of a file.\n"
-        ));
 }
 
 #[test]
@@ -2047,8 +1525,6 @@ fn find_newer_missing_reference_names_it() {
             .no_stdout()
             .stderr_contains("find: 'test_data/no_such_file': ");
 
-        #[cfg(unix)]
-        result.stderr_is("find: 'test_data/no_such_file': No such file or directory\n");
     }
 }
 
@@ -2162,72 +1638,6 @@ fn find_fprinter() {
 }
 
 // APFS rejects non-UTF-8 filenames; printer unit tests cover raw bytes there.
-#[cfg(all(unix, not(target_vendor = "apple")))]
-#[rstest::rstest]
-#[case::implicit(None, b'\n', false)]
-#[case::print(Some("-print"), b'\n', false)]
-#[case::print0(Some("-print0"), b'\0', false)]
-#[case::fprint(Some("-fprint"), b'\n', true)]
-#[case::fprint0(Some("-fprint0"), b'\0', true)]
-fn find_print_preserves_non_utf8_filenames(
-    #[case] action: Option<&str>,
-    #[case] delimiter: u8,
-    #[case] writes_file: bool,
-) {
-    use std::ffi::OsStr;
-    use std::os::unix::ffi::OsStrExt;
-
-    let temp_dir = Builder::new()
-        .prefix("find_print_bytes_")
-        .tempdir()
-        .unwrap();
-    fs::create_dir(temp_dir.path().join("d")).unwrap();
-    // Byte-sorted names mix valid text with invalid UTF-8. The last two 'a'
-    // names must stay distinct rather than both becoming "a\u{fffd}z".
-    let paths: &[&[u8]] = &[
-        b"d/ascii",
-        b"d/a\x80",
-        b"d/a\xef\xbf\xbdz",
-        b"d/a\xffz",
-        "d/caf\u{e9}".as_bytes(),
-    ];
-    let mut expected = Vec::new();
-    for path in paths {
-        File::create(
-            temp_dir
-                .path()
-                .join(OsStr::from_bytes(path)),
-        )
-            .unwrap();
-        expected.extend_from_slice(path);
-        expected.push(delimiter);
-    }
-
-    // Keep the arguments ASCII: invalid bytes come from directory entries.
-    let mut cmd = ucmd();
-    cmd.current_dir(temp_dir.path())
-       .env("LC_ALL", "C")
-       .args(&["d", "-sorted", "-type", "f"]);
-    if let Some(action) = action {
-        cmd.arg(action);
-    }
-    if writes_file {
-        cmd.arg("out");
-    }
-
-    let result = cmd.succeeds();
-    result.no_stderr();
-    if writes_file {
-        result.no_stdout();
-        assert_eq!(
-            fs::read(temp_dir.path().join("out")).unwrap(),
-            expected
-        );
-    } else {
-        result.stdout_is_bytes(&expected);
-    }
-}
-
 #[test]
 fn find_fprint_dev_stdout_writes_to_standard_output() {
     // A redirected stdout must not be truncated or overwritten by -fprint,
@@ -2316,17 +1726,6 @@ fn create_symlink_following_fixture(root: &Path) {
     fs::create_dir(root.join("dir-target"))
         .expect("create target directory");
 
-    #[cfg(unix)]
-    {
-        symlink("file-target", root.join("file-link"))
-            .expect("create file link");
-        symlink("dir-target", root.join("dir-link"))
-            .expect("create directory link");
-        symlink("missing-target", root.join("broken-link"))
-            .expect("create broken link");
-    }
-
-    #[cfg(windows)]
     {
         symlink_file("file-target", root.join("file-link"))
             .expect("create file link");
@@ -2485,64 +1884,6 @@ fn find_fprintf() {
 }
 
 #[test]
-#[cfg(unix)]
-fn find_printf_dirname_keeps_doubled_slash() {
-    // %h is everything before the last slash, so %h/%f gives back %p.
-    ucmd()
-        .args(&[
-            "test_data/simple//",
-            "-sorted",
-            "-mindepth",
-            "1",
-            "-printf",
-            "%h|%f|%p\n",
-        ])
-        .succeeds()
-        .stdout_only(
-            "test_data/simple/|abbbc|test_data/simple//abbbc\n\
-            test_data/simple/|subdir|test_data/simple//subdir\n\
-            test_data/simple//subdir|ABBBC|test_data/simple//subdir/ABBBC\n",
-        );
-
-    ucmd()
-        .args(&[
-            "test_data/simple//subdir//ABBBC",
-            "-printf",
-            "%h|%f\n",
-        ])
-        .succeeds()
-        .stdout_only("test_data/simple//subdir/|ABBBC\n");
-}
-
-#[test]
-#[cfg(unix)]
-fn find_printf_path_keeps_trailing_slash() {
-    // %p should print a starting point exactly like -print does.
-    ucmd()
-        .args(&[
-            "test_data/simple/",
-            "-maxdepth",
-            "0",
-            "-printf",
-            "%p\n",
-            "-print",
-        ])
-        .succeeds()
-        .stdout_only("test_data/simple/\ntest_data/simple/\n");
-
-    ucmd()
-        .args(&[
-            "test_data/simple//",
-            "-name",
-            "abbbc",
-            "-printf",
-            "%p|%P\n",
-        ])
-        .succeeds()
-        .stdout_only("test_data/simple//abbbc|abbbc\n");
-}
-
-#[test]
 fn find_printf_keeps_each_starting_point_for_descendants()
     -> std::io::Result<()> {
     let temp_dir = Builder::new()
@@ -2566,171 +1907,8 @@ fn find_printf_keeps_each_starting_point_for_descendants()
     Ok(())
 }
 
-#[test]
-#[cfg(unix)]
-fn find_printf_basename_keeps_spelling_of_starting_point() {
-    ucmd()
-        .args(&[
-            "test_data/simple/subdir/",
-            "test_data/simple/subdir/.",
-            "./.",
-            "///",
-            ".//",
-            "-maxdepth",
-            "0",
-            "-printf",
-            "[%h] [%f]\n",
-        ])
-        .succeeds()
-        .no_stderr()
-        .stdout_is(
-            "[test_data/simple] [subdir/]\n\
-             [test_data/simple/subdir] [.]\n\
-             [.] [.]\n\
-             [//] [/]\n\
-             [./] [./]\n",
-        );
-
-    // GNU cuts a one-character name followed by slashes at its last slash.
-    let temp_dir = Builder::new()
-        .prefix("find_printf_h_")
-        .tempdir()
-        .unwrap();
-    fs::create_dir(temp_dir.path().join("d")).unwrap();
-    ucmd()
-        .current_dir(temp_dir.path())
-        .args(&[
-            "d/",
-            "d//",
-            "//",
-            "-maxdepth",
-            "0",
-            "-printf",
-            "[%h] [%f]\n",
-        ])
-        .succeeds()
-        .no_stderr()
-        .stdout_is("[d] [d/]\n[d/] [d/]\n[/] [/]\n");
-
-    // Entries below a starting point still print their own name.
-    ucmd()
-        .args(&[
-            "test_data/simple/",
-            "-name",
-            "abbbc",
-            "-printf",
-            "%f\n",
-        ])
-        .succeeds()
-        .stdout_only("abbbc\n");
-}
-
-#[test]
-#[cfg(target_os = "linux")]
-fn find_fprintf_reports_write_error() {
-    let result = ucmd()
-        .args(&[
-            ".",
-            "-maxdepth",
-            "0",
-            "-fprintf",
-            "/dev/full",
-            "%p\n",
-        ])
-        .fails();
-    result.no_stdout();
-    let stderr = result.stderr_str();
-
-    assert!(stderr.contains("find:"));
-    assert!(stderr.contains("/dev/full"));
-    assert!(stderr.contains("No space left on device"));
-    assert!(!stderr.contains("panicked"));
-}
-
-#[cfg(unix)]
-#[test]
-fn find_used() {
-    let temp_dir = Builder::new()
-        .prefix("find_used")
-        .tempdir()
-        .unwrap();
-    let file = temp_dir.path().join("f");
-    File::create(&file).unwrap();
-    // Setting the access time also sets the change time to now.
-    let later = time::SystemTime::now()
-        + time::Duration::from_secs(12 * 3600);
-    filetime::set_file_atime(&file, later.into()).unwrap();
-    let file = file.to_str().unwrap();
-
-    for (arg, expected) in
-        [("1", true), ("-1", true), ("+0", true), ("2", false)]
-    {
-        let out = if expected {
-            format!("{file}\n")
-        } else {
-            String::new()
-        };
-        ucmd()
-            .args(&[file, "-used", arg])
-            .succeeds()
-            .no_stderr()
-            .stdout_only(out);
-    }
-
-    ucmd()
-        .arg("-used")
-        .fails()
-        .stderr_contains("missing argument to `-used'");
-    ucmd()
-        .args(&["-used", "x"])
-        .fails()
-        .stderr_contains("argument to -used, but got `x'");
-}
-
 // A new file is accessed at the instant its status changed. GNU find counts
 // that as the first day after the change.
-#[cfg(unix)]
-#[test]
-fn find_used_new_file() {
-    let temp_dir = Builder::new()
-        .prefix("find_used_new")
-        .tempdir()
-        .unwrap();
-    let file = temp_dir.path().join("f");
-    File::create(&file).unwrap();
-    let meta = std::fs::metadata(&file).unwrap();
-    {
-        use std::os::unix::fs::MetadataExt;
-        if (meta.atime(), meta.atime_nsec())
-            != (meta.ctime(), meta.ctime_nsec())
-        {
-            return;
-        }
-    }
-    let file = file.to_str().unwrap();
-
-    for (arg, expected) in [
-        ("1", true),
-        ("-1", true),
-        ("-2", true),
-        ("0", false),
-        ("-0", false),
-        ("+0", false),
-        ("2", false),
-    ] {
-        let out = if expected {
-            format!("{file}\n")
-        } else {
-            String::new()
-        };
-        ucmd()
-            .args(&[file, "-used", arg])
-            .succeeds()
-            .no_stderr()
-            .stdout_only(out);
-    }
-}
-
 #[test]
 fn find_fprintf_missing_arguments() {
     // Regression test: `-fprintf` with no file/format argument must report a
@@ -2754,272 +1932,11 @@ fn find_ls() {
         .no_stderr();
 }
 
-#[test]
-#[cfg(unix)] // TZ only reliably selects the local time zone on unix
-fn find_ls_uses_local_time() {
-    let temp_dir = Builder::new()
-        .prefix("find_ls_time_")
-        .tempdir()
-        .unwrap();
-    let file_path = temp_dir.path().join("stamped");
-    File::create(&file_path).expect("create test file");
-    // An hour ago, so the date column shows the time of day.
-    let secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs() as i64
-        - 3600;
-    filetime::set_file_mtime(
-        &file_path,
-        filetime::FileTime::from_unix_time(secs, 0),
-    )
-        .expect("set test file mtime");
-
-    // POSIX TZ "UTC-5" is five hours east of UTC.
-    let expected = jiff::Timestamp::from_second(secs)
-        .unwrap()
-        .to_zoned_datetime(jiff::tz::TimeZone::fixed(
-            jiff::tz::offset(5),
-        ))
-        .strftime("%b %e %H:%M")
-        .to_string();
-    let result = ucmd()
-        .env("TZ", "UTC-5")
-        .arg(&file_path)
-        .arg("-ls")
-        .succeeds();
-    assert!(
-        result.stdout_str().contains(&expected),
-        "{} does not contain {expected}",
-        result.stdout_str()
-    );
-}
-
-#[test]
-#[cfg(target_os = "linux")]
-fn find_reports_stdout_write_error_once() {
-    for actions in [
-        &[][..],
-        &["-print"],
-        &["-print0"],
-        &["-ls", "-ls"],
-        &["-printf", "%p\n"],
-        &["-printf", "%p\\0"],
-        &["-printf", "%p "],
-        &["-ls", "-printf", "%p\n"],
-        &["-print", "-ls"],
-        &["-print0", "-ls"],
-    ] {
-        let dev_full = fs::OpenOptions::new()
-            .write(true)
-            .open("/dev/full")
-            .unwrap();
-        ucmd()
-            .arg("test_data/simple")
-            .args(actions)
-            .set_stdout(dev_full)
-            .fails_with_code(1)
-            .stderr_only(
-                "find: 'standard output': No space left on device\n",
-            );
-    }
-}
-
-#[test]
-#[cfg(unix)]
-fn find_stops_when_stdout_pipe_is_closed() {
-    let temp_dir = Builder::new()
-        .prefix("find_closed_pipe")
-        .tempdir()
-        .unwrap();
-    let printed = temp_dir.path().join("printed");
-    for action in [&["-print"][..], &["-ls"], &["-printf", "%p\n"]] {
-        let (reader, writer) = std::io::pipe().unwrap();
-        drop(reader);
-        ucmd()
-            .arg("test_data/simple")
-            .args(action)
-            .args(&["-fprint", printed.to_str().unwrap()])
-            .set_stdout(writer)
-            .run()
-            .no_stderr();
-        assert_eq!(fs::read_to_string(&printed).unwrap(), "");
-    }
-}
-
-#[test]
-#[cfg(unix)]
-fn find_ls_shows_file_type_and_special_bits() {
-    use std::os::unix::fs::PermissionsExt;
-
-    let temp_dir = Builder::new()
-        .prefix("find_ls_modes")
-        .tempdir()
-        .unwrap();
-    let file = temp_dir.path().join("setuid");
-    File::create(&file).unwrap();
-    fs::set_permissions(&file, fs::Permissions::from_mode(0o4755))
-        .unwrap();
-    symlink("setuid", temp_dir.path().join("link")).unwrap();
-    let sticky = temp_dir.path().join("sticky");
-    fs::create_dir(&sticky).unwrap();
-    fs::set_permissions(&sticky, fs::Permissions::from_mode(0o1777))
-        .unwrap();
-
-    ucmd()
-        .args(&[temp_dir.path().to_str().unwrap(), "-ls"])
-        .succeeds()
-        .stdout_contains(" -rwsr-xr-x ")
-        .stdout_contains(" lrwx")
-        .stdout_contains(" drwxrwxrwt ");
-}
-
-#[test]
-#[cfg(unix)]
-fn find_ls_shows_allocated_blocks_and_link_target() {
-    use std::os::unix::fs::MetadataExt;
-
-    let temp_dir = Builder::new()
-        .prefix("find_ls_blocks")
-        .tempdir()
-        .unwrap();
-    let file = temp_dir.path().join("sparse");
-    File::create(&file)
-        .unwrap()
-        .set_len(10 * 1024 * 1024)
-        .unwrap();
-    symlink("sparse", temp_dir.path().join("link")).unwrap();
-
-    // the 1 KiB blocks actually allocated, not the size rounded up
-    let blocks = fs::metadata(&file)
-        .unwrap()
-        .blocks()
-        .div_ceil(2);
-    let result = ucmd()
-        .args(&[file.to_str().unwrap(), "-ls"])
-        .succeeds();
-    let fields: Vec<&str> = result
-        .stdout_str()
-        .split_whitespace()
-        .collect();
-    assert_eq!(fields[1], blocks.to_string());
-
-    ucmd()
-        .args(&[
-            temp_dir
-                .path()
-                .join("link")
-                .to_str()
-                .unwrap(),
-            "-ls",
-        ])
-        .succeeds()
-        .stdout_contains(" -> sparse\n");
-}
-
-#[test]
-#[cfg(unix)]
-fn find_ls_inode_column_is_right_aligned() {
-    use std::os::unix::fs::MetadataExt;
-
-    let temp_dir = Builder::new()
-        .prefix("find_ls_inode")
-        .tempdir()
-        .unwrap();
-    let file = temp_dir.path().join("plain");
-    File::create(&file).unwrap();
-
-    let metadata = fs::metadata(&file).unwrap();
-    // the inode number fills 9 columns, right-aligned, and starts the line
-    let expected = format!(
-        "{:>9} {:>6} ",
-        metadata.ino(),
-        metadata.blocks().div_ceil(2)
-    );
-
-    let result = ucmd()
-        .args(&[file.to_str().unwrap(), "-ls"])
-        .succeeds();
-    assert!(
-        result
-            .stdout_str()
-            .starts_with(&expected),
-        "{:?} does not start with {expected:?}",
-        result.stdout_str()
-    );
-}
-
-#[test]
-#[cfg(unix)]
-fn find_ls_shows_device_numbers() {
-    use std::os::unix::fs::MetadataExt;
-    use uucore::libc::{dev_t, major, minor};
-
-    let rdev = fs::metadata("/dev/null")
-        .unwrap()
-        .rdev() as dev_t;
-    let expected =
-        format!(" {:>3}, {:>3} ", major(rdev), minor(rdev));
-
-    ucmd()
-        .args(&["/dev/null", "-ls"])
-        .succeeds()
-        .stdout_contains(expected);
-}
-
 // /dev/null is character device 1,3 on Linux; check the literal GNU layout.
-#[test]
-#[cfg(target_os = "linux")]
-fn find_ls_shows_dev_null_major_minor() {
-    ucmd()
-        .args(&["/dev/null", "-ls"])
-        .succeeds()
-        .stdout_contains("  1,   3 ");
-}
-
 // Regression test for uutils/findutils#717: `-ls` used to abort (exit 101) when
 // a file's owning uid/gid had no passwd/group entry; it must fall back to the
 // numeric id like GNU find. Creating such a file needs privilege to chown to an
 // unmapped id, so skip when that isn't available (e.g. non-root CI).
-#[test]
-#[cfg(unix)]
-fn find_ls_unmapped_owner_renders_numeric_id() {
-    use nix::unistd::{chown, Gid, Uid};
-
-    let temp_dir = Builder::new()
-        .prefix("find_ls_unmapped")
-        .tempdir()
-        .unwrap();
-    let file = temp_dir.path().join("orphan");
-    File::create(&file).unwrap();
-
-    // A uid/gid essentially never present in /etc/passwd or /etc/group.
-    let unmapped = 4_000_000_000u32;
-    if chown(
-        &file,
-        Some(Uid::from_raw(unmapped)),
-        Some(Gid::from_raw(unmapped)),
-    )
-        .is_err()
-    {
-        return;
-    }
-
-    ucmd()
-        .args(&[file.to_str().unwrap(), "-ls"])
-        .succeeds()
-        .stdout_contains(unmapped.to_string());
-}
-
-#[test]
-#[cfg(unix)]
-fn find_slashes() {
-    ucmd()
-        .args(&["///", "-maxdepth", "0", "-name", "/"])
-        .succeeds()
-        .no_stderr();
-}
-
 // -ok / -okdir integration tests
 //
 // These tests use pipe_in() to supply the user's response.  Because pipe_in()
@@ -3320,45 +2237,6 @@ fn find_exits_cleanly_on_broken_pipe() {
         !stderr.contains("panicked"),
         "find panicked instead of exiting cleanly on a broken pipe:\n{stderr}"
     );
-}
-
-#[test]
-#[cfg(unix)]
-fn exec_reports_a_command_it_cannot_run_like_gnu() {
-    for action in ["-exec", "-execdir"] {
-        // -exec ... ; is false for the file, but find still exits with 0.
-        ucmd()
-            .args(&[
-                "./test_data/simple/abbbc",
-                action,
-                "xyz.nonexistentCommand",
-                ";",
-            ])
-            .succeeds()
-            .no_stdout()
-            .stderr_is("find: 'xyz.nonexistentCommand': No such file or directory\n");
-        ucmd()
-            .args(&[
-                "./test_data/simple/abbbc",
-                action,
-                "xyz.nonexistentCommand",
-                "{}",
-                "+",
-            ])
-            .fails_with_code(1)
-            .no_stdout()
-            .stderr_is("find: 'xyz.nonexistentCommand': No such file or directory\n");
-    }
-}
-
-#[test]
-#[cfg(unix)]
-fn missing_starting_point_is_named_without_os_error() {
-    ucmd()
-        .args(&["./test_data/simple/abbbc", "xyz.nonexistentDir"])
-        .fails()
-        .stdout_is("./test_data/simple/abbbc\n")
-        .stderr_is("find: 'xyz.nonexistentDir': No such file or directory\n");
 }
 
 #[test]

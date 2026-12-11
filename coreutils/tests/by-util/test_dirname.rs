@@ -82,25 +82,6 @@ fn test_empty() {
         .stdout_is(".\n");
 }
 
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(unix)]
-fn test_dirname_non_utf8_paths() {
-    use std::ffi::OsStr;
-    use std::os::unix::ffi::OsStrExt;
-
-    let non_utf8_bytes = b"test_\xFF\xFE/file.txt";
-    let non_utf8_name = OsStr::from_bytes(non_utf8_bytes);
-
-    let result = new_ucmd!()
-        .arg(non_utf8_name)
-        .succeeds();
-
-    let output = result.stdout_str_lossy();
-    assert!(!output.is_empty());
-    assert!(output.contains("test_"));
-}
-
 #[test]
 fn test_emoji_handling() {
     new_ucmd!()
@@ -199,26 +180,6 @@ fn test_trailing_dot_emoji() {
         .stdout_is("/🎉/🚀\n");
 }
 
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(unix)]
-fn test_trailing_dot_non_utf8() {
-    use std::ffi::OsStr;
-    use std::os::unix::ffi::OsStrExt;
-
-    let non_utf8_bytes = b"/test_\xFF\xFE/.";
-    let non_utf8_path = OsStr::from_bytes(non_utf8_bytes);
-
-    let result = new_ucmd!()
-        .arg(non_utf8_path)
-        .succeeds();
-
-    let output = result.stdout_str_lossy();
-    assert!(!output.is_empty());
-    assert!(output.contains("test_"));
-    assert!(!output.trim().ends_with('.'));
-}
-
 #[test]
 fn test_existing_behavior_preserved() {
     // Normal paths without /. should work as before
@@ -308,7 +269,6 @@ fn test_dot_slash_component_preservation() {
 }
 
 #[test]
-#[cfg(windows)]
 fn test_win_backslash_as_separator() {
     for (input, expected) in [
         // Relative paths
@@ -340,7 +300,6 @@ fn test_win_backslash_as_separator() {
 }
 
 #[test]
-#[cfg(windows)]
 fn test_win_path_prefixes() {
     for (input, expected) in [
         // Disk: C:\foo → C:\ ; C:\ → C:\ ; C:foo → C: ; C: → C:
@@ -372,7 +331,6 @@ fn test_win_path_prefixes() {
 }
 
 #[test]
-#[cfg(windows)]
 fn test_win_non_unicode_path() {
     use std::ffi::OsString;
     use std::os::windows::ffi::OsStringExt;

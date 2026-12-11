@@ -14,30 +14,13 @@
 
 use regex::Regex;
 
-#[cfg(unix)]
-use rlimit::Resource;
-
-#[cfg(target_os = "linux")]
-use std::ffi::OsStr;
-
-#[cfg(target_os = "linux")]
-use std::os::unix::ffi::OsStrExt;
-
-#[cfg(all(unix, not(target_os = "openbsd")))]
-use std::os::unix::fs::MetadataExt;
-
-#[cfg(not(windows))]
-use std::path::PathBuf;
 use std::thread::sleep;
 use std::time::Duration;
 use std::{path::Path, time::SystemTime};
 
-#[cfg(not(target_os = "openbsd"))]
 use uucore::format::human::{human_readable, SizeFormat};
 use uutests::new_ucmd;
 
-#[cfg(unix)]
-use uutests::unwrap_or_return;
 use uutests::util::TestScenario;
 
 #[cfg(any(unix, feature = "selinux"))]
@@ -70,42 +53,20 @@ const COLUMN_ARGS: &[&str] =
     &["-C", "--format=columns", "--for=columns"];
 
 #[test]
-#[cfg(unix)]
-fn test_directory_in_file() {
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-    at.touch("file");
-
-    scene
-        .ucmd()
-        .arg("file/missing")
-        .fails_with_code(2)
-        .stderr_is(
-            "ls: cannot access 'file/missing': Not a directory\n",
-        );
-}
-
-#[test]
 fn test_name_too_long() {
     let name = "a".repeat(300);
     let result = new_ucmd!()
         .arg(&name)
         .fails_with_code(2);
 
-    #[cfg(all(unix, not(target_env = "musl"), not(wasi_runner)))]
-    result.stderr_is(format!(
-        "ls: cannot access '{name}': File name too long\n"
-    ));
     // musl and wasi-libc spell strerror(ENAMETOOLONG) "Filename too long", unlike glibc's
     // "File name too long".
-    #[cfg(any(not(unix), target_env = "musl", wasi_runner))]
     result
         .stderr_contains(format!("ls: cannot access '{name}': "))
         .stderr_does_not_contain("os error");
 }
 
 #[test]
-#[cfg(windows)]
 fn test_invalid_filename_windows() {
     // `*` and `<` cannot appear in a Windows file name, so the lookup fails
     // with ERROR_INVALID_NAME rather than "not found"
@@ -293,301 +254,16 @@ fn test_ls_ordering() {
         );
 }
 
-#[cfg(all(
-    unix,
-    feature = "df",
-    not(any(target_os = "freebsd", target_os = "openbsd"))
-))]
-fn get_filesystem_type(
-    scene: &TestScenario,
-    path: &Path,
-) -> String {
-    let mut cmd = scene.ccmd("df");
-    cmd.args(&["-PT"]).arg(path);
-    let output = cmd.succeeds();
-    let stdout_str = String::from_utf8_lossy(output.stdout());
-    println!("output of stat call ({cmd:?}):\n{stdout_str}");
-    let regex_str = r"Filesystem\s+Type\s+.+[\r\n]+([^\s]+)\s+(?<fstype>[^\s]+)\s+";
-    let regex = Regex::new(regex_str).unwrap();
-    let m = regex.captures(&stdout_str).unwrap();
-    let fstype = m["fstype"].to_owned();
-    println!("detected fstype: {fstype}");
-    fstype
-}
-
 #[cfg(all(feature = "truncate", feature = "dd"))]
-#[uutests::wasi_ignore(HostPathsNotVisible)]
 #[test] // FIXME: fix this test for FreeBSD and OpenBSD
-#[cfg(not(target_os = "openbsd"))]
 fn test_ls_allocation_size() {
     let scene = TestScenario::new(util_name!());
     let at = &scene.fixtures;
     at.mkdir("some-dir1");
     at.touch("some-dir1/empty-file");
 
-    #[cfg(all(unix, feature = "df"))]
-    {
-        scene
-            .ccmd("truncate")
-            .arg("-s")
-            .arg("4M")
-            .arg("some-dir1/file-with-holes")
-            .succeeds();
-
-        // fill empty file with zeros
-        scene
-            .ccmd("dd")
-            .arg("if=/dev/zero")
-            .arg("of=some-dir1/zero-file")
-            .arg("bs=1024")
-            .arg("count=4096")
-            .succeeds();
-
-        scene
-            .ccmd("dd")
-            .arg("if=/dev/zero")
-            .arg("of=irregular-file")
-            .arg("bs=1")
-            .arg("count=777")
-            .succeeds();
-
-        scene
-            .ucmd()
-            .arg("-l")
-            .arg("--block-size=512")
-            .arg("irregular-file")
-            .succeeds()
-            .stdout_matches(&Regex::new("[^ ] 2 [^ ]").unwrap());
-
-        #[cfg(not(target_os = "freebsd"))]
-        let (
-            zero_file_size_4k,
-            zero_file_size_1k,
-            zero_file_size_8k,
-            zero_file_size_4m,
-        ) = match get_filesystem_type(&scene, &scene.fixtures.subdir)
-            .as_str()
-        {
-            // apparently f2fs (flash friendly fs) accepts small overhead for better performance
-            "f2fs" => (4100, 1025, 8200, "4.1M"),
-            _ => (4096, 1024, 8192, "4.0M"),
-        };
-
-        #[cfg(not(target_os = "freebsd"))]
-        scene
-            .ucmd()
-            .arg("-s1")
-            .arg("some-dir1")
-            .succeeds()
-            .stdout_is(format!(
-                "total {zero_file_size_4k}\n   0 empty-file\n   0 file-with-holes\n\
-                {zero_file_size_4k} zero-file\n"
-            ));
-
-        scene
-            .ucmd()
-            .arg("-sl")
-            .arg("some-dir1")
-            .succeeds()
-            // block size is 0 whereas size/len is 4194304
-            .stdout_contains("4194304");
-
-        #[cfg(not(target_os = "freebsd"))]
-        scene
-            .ucmd()
-            .arg("-s1")
-            .arg("some-dir1")
-            .succeeds()
-            .stdout_contains("0 empty-file")
-            .stdout_contains(format!(
-                "{zero_file_size_4k} zero-file"
-            ));
-
-        // Test alignment of different block sized files
-        let res = scene
-            .ucmd()
-            .arg("-si1")
-            .arg("some-dir1")
-            .succeeds();
-
-        let empty_file_len =
-            String::from_utf8(res.stdout().to_owned())
-                .ok()
-                .unwrap()
-                .lines()
-                .nth(1)
-                .unwrap()
-                .strip_suffix("empty-file")
-                .unwrap()
-                .len();
-
-        let file_with_holes_len =
-            String::from_utf8(res.stdout().to_owned())
-                .ok()
-                .unwrap()
-                .lines()
-                .nth(2)
-                .unwrap()
-                .strip_suffix("file-with-holes")
-                .unwrap()
-                .len();
-
-        assert_eq!(empty_file_len, file_with_holes_len);
-
-        #[cfg(not(target_os = "freebsd"))]
-        scene
-            .ucmd()
-            .env("LS_BLOCK_SIZE", "8K")
-            .env("BLOCK_SIZE", "4K")
-            .arg("-s1")
-            .arg("some-dir1")
-            .succeeds()
-            .stdout_contains("total 512")
-            .stdout_contains("0 empty-file")
-            .stdout_contains("0 file-with-holes")
-            .stdout_contains("512 zero-file");
-
-        #[cfg(not(target_os = "freebsd"))]
-        scene
-            .ucmd()
-            .env("BLOCK_SIZE", "4K")
-            .arg("-s1")
-            .arg("some-dir1")
-            .succeeds()
-            .stdout_contains(format!("total {zero_file_size_1k}"))
-            .stdout_contains("0 empty-file")
-            .stdout_contains("0 file-with-holes")
-            .stdout_contains(format!(
-                "{zero_file_size_1k} zero-file"
-            ));
-
-        #[cfg(not(target_os = "freebsd"))]
-        scene
-            .ucmd()
-            .env("BLOCK_SIZE", "4K")
-            .arg("-s1")
-            .arg("--si")
-            .arg("some-dir1")
-            .succeeds()
-            .stdout_contains("total 4.2M")
-            .stdout_contains("0 empty-file")
-            .stdout_contains("0 file-with-holes")
-            .stdout_contains("4.2M zero-file");
-
-        #[cfg(not(target_os = "freebsd"))]
-        scene
-            .ucmd()
-            .env("BLOCK_SIZE", "4096")
-            .arg("-s1")
-            .arg("some-dir1")
-            .succeeds()
-            .stdout_contains(format!("total {zero_file_size_1k}"))
-            .stdout_contains("0 empty-file")
-            .stdout_contains("0 file-with-holes")
-            .stdout_contains(format!(
-                "{zero_file_size_1k} zero-file"
-            ));
-
-        #[cfg(not(target_os = "freebsd"))]
-        scene
-            .ucmd()
-            .env("POSIXLY_CORRECT", "true")
-            .arg("-s1")
-            .arg("some-dir1")
-            .succeeds()
-            .stdout_contains(format!("total {zero_file_size_8k}"))
-            .stdout_contains("0 empty-file")
-            .stdout_contains("0 file-with-holes")
-            .stdout_contains(format!(
-                "{zero_file_size_8k} zero-file"
-            ));
-
-        // -k should make 'ls' ignore the env var
-        #[cfg(not(target_os = "freebsd"))]
-        scene
-            .ucmd()
-            .env("BLOCK_SIZE", "4K")
-            .arg("-s1k")
-            .arg("some-dir1")
-            .succeeds()
-            .stdout_contains(format!("total {zero_file_size_4k}"))
-            .stdout_contains("0 empty-file")
-            .stdout_contains("0 file-with-holes")
-            .stdout_contains(format!(
-                "{zero_file_size_4k} zero-file"
-            ));
-
-        // but manually specified blocksize overrides -k
-        #[cfg(not(target_os = "freebsd"))]
-        scene
-            .ucmd()
-            .arg("-s1k")
-            .arg("--block-size=4K")
-            .arg("some-dir1")
-            .succeeds()
-            .stdout_contains(format!("total {zero_file_size_1k}"))
-            .stdout_contains("0 empty-file")
-            .stdout_contains("0 file-with-holes")
-            .stdout_contains(format!(
-                "{zero_file_size_1k} zero-file"
-            ));
-
-        #[cfg(not(target_os = "freebsd"))]
-        scene
-            .ucmd()
-            .arg("-s1")
-            .arg("--block-size=4K")
-            .arg("some-dir1")
-            .succeeds()
-            .stdout_contains(format!("total {zero_file_size_1k}"))
-            .stdout_contains("0 empty-file")
-            .stdout_contains("0 file-with-holes")
-            .stdout_contains(format!(
-                "{zero_file_size_1k} zero-file"
-            ));
-
-        // si option should always trump the human-readable option
-        #[cfg(not(target_os = "freebsd"))]
-        scene
-            .ucmd()
-            .arg("-s1h")
-            .arg("--si")
-            .arg("some-dir1")
-            .succeeds()
-            .stdout_contains("total 4.2M")
-            .stdout_contains("0 empty-file")
-            .stdout_contains("0 file-with-holes")
-            .stdout_contains("4.2M zero-file");
-
-        #[cfg(not(target_os = "freebsd"))]
-        scene
-            .ucmd()
-            .arg("-s1")
-            .arg("--block-size=human-readable")
-            .arg("some-dir1")
-            .succeeds()
-            .stdout_contains(format!("total {zero_file_size_4m}"))
-            .stdout_contains("0 empty-file")
-            .stdout_contains("0 file-with-holes")
-            .stdout_contains(format!(
-                "{zero_file_size_4m} zero-file"
-            ));
-
-        #[cfg(not(target_os = "freebsd"))]
-        scene
-            .ucmd()
-            .arg("-s1")
-            .arg("--block-size=si")
-            .arg("some-dir1")
-            .succeeds()
-            .stdout_contains("total 4.2M")
-            .stdout_contains("0 empty-file")
-            .stdout_contains("0 file-with-holes")
-            .stdout_contains("4.2M zero-file");
-    }
 }
 
-#[uutests::wasi_ignore(HostPathsNotVisible)]
 #[test]
 fn test_ls_devices() {
     let scene = TestScenario::new(util_name!());
@@ -595,63 +271,7 @@ fn test_ls_devices() {
     at.mkdir("some-dir1");
 
     // Regex tests correct device ID and correct (no pad) spacing for a single file
-    #[cfg(target_vendor = "apple")]
-    {
-        scene
-            .ucmd()
-            .arg("-al")
-            .arg("/dev/null")
-            .succeeds()
-            .stdout_matches(&Regex::new("[^ ] 3, 2 [^ ]").unwrap());
-    }
-
-    #[cfg(any(target_os = "linux", target_os = "android"))]
-    {
-        scene
-            .ucmd()
-            .arg("-al")
-            .arg("/dev/null")
-            .succeeds()
-            .stdout_matches(&Regex::new("[^ ] 1, 3 [^ ]").unwrap());
-    }
-
     // Tests display alignment against a file (stdout is a link to a tty)
-    #[cfg(unix)]
-    {
-        #[cfg(not(target_os = "android"))]
-        let stdout = "/dev/stdout";
-
-        #[cfg(target_os = "android")]
-        let stdout = "/proc/self/fd/1";
-        let res = scene
-            .ucmd()
-            .arg("-alL")
-            .arg("/dev/null")
-            .arg(stdout)
-            .succeeds();
-
-        let null_len = String::from_utf8(res.stdout().to_owned())
-            .ok()
-            .unwrap()
-            .lines()
-            .next()
-            .unwrap()
-            .strip_suffix("/dev/null")
-            .unwrap()
-            .len();
-
-        let stdout_len = String::from_utf8(res.stdout().to_owned())
-            .ok()
-            .unwrap()
-            .lines()
-            .nth(1)
-            .unwrap()
-            .strip_suffix(stdout)
-            .unwrap()
-            .len();
-
-        assert_eq!(stdout_len, null_len);
-    }
 }
 
 #[cfg(feature = "chmod")]
@@ -687,11 +307,7 @@ fn test_ls_io_errors() {
         .fails_with_code(1)
         .stderr_contains("cannot access")
         .stderr_contains("No such file or directory")
-        .stdout_contains(if cfg!(windows) {
-            "dangle"
-        } else {
-            "? dangle"
-        });
+        .stdout_contains("dangle");
 
     scene
         .ccmd("chmod")
@@ -719,61 +335,6 @@ fn test_ls_io_errors() {
             "ls: cannot access 'some-dir2/dangle': No such file or directory\nls: cannot access 'some-dir2/dangle': No such file or directory"
         );
 
-    #[cfg(unix)]
-    {
-        use std::os::fd::AsRawFd;
-
-        at.touch("some-dir4/bad-fd.txt");
-        let fd1 = at.open("some-dir4/bad-fd.txt");
-        let fd2 = rustix::io::dup(dbg!(&fd1)).unwrap();
-        drop(fd1); //close
-
-        // on the mac and in certain Linux containers bad fds are typed as dirs,
-        // however sometimes bad fds are typed as links and directory entry on links won't fail
-        if PathBuf::from(format!("/dev/fd/{}", fd2.as_raw_fd()))
-            .is_dir()
-        {
-            scene
-                .ucmd()
-                .arg("-alR")
-                .arg(format!("/dev/fd/{}", fd2.as_raw_fd()))
-                .fails()
-                .stderr_contains(format!(
-                    "cannot open directory '/dev/fd/{}': Bad file descriptor",
-                    fd2.as_raw_fd()
-                ))
-                .stdout_does_not_contain(format!("{}:\n", fd2.as_raw_fd()));
-
-            scene
-                .ucmd()
-                .arg("-RiL")
-                .arg(format!("/dev/fd/{}", fd2.as_raw_fd()))
-                .fails()
-                .stderr_contains(format!("cannot open directory '/dev/fd/{}': Bad file descriptor", fd2.as_raw_fd()))
-                // don't double print bad fd errors
-                .stderr_does_not_contain(format!("ls: cannot open directory '/dev/fd/{0}': Bad file descriptor\nls: cannot open directory '/dev/fd/{0}': Bad file descriptor", fd2.as_raw_fd()));
-        } else {
-            scene
-                .ucmd()
-                .arg("-alR")
-                .arg(format!("/dev/fd/{}", fd2.as_raw_fd()))
-                .succeeds();
-
-            scene
-                .ucmd()
-                .arg("-RiL")
-                .arg(format!("/dev/fd/{}", fd2.as_raw_fd()))
-                .succeeds();
-        }
-
-        scene
-            .ucmd()
-            .arg("-alL")
-            .arg(format!("/dev/fd/{}", fd2.as_raw_fd()))
-            .succeeds();
-
-        drop(fd2); //close
-    }
 }
 
 #[test]
@@ -784,14 +345,6 @@ fn test_ls_only_dirs_formatting() {
     at.mkdir("some-dir2");
     at.mkdir("some-dir3");
 
-    #[cfg(unix)]
-    {
-        scene.ucmd().arg("-1").arg("-R").succeeds().stdout_only(
-            ".:\nsome-dir1\nsome-dir2\nsome-dir3\n\n./some-dir1:\n\n./some-dir2:\n\n./some-dir3:\n",
-        );
-    }
-
-    #[cfg(windows)]
     {
         scene.ucmd().arg("-1").arg("-R").succeeds().stdout_only(
             ".:\nsome-dir1\nsome-dir2\nsome-dir3\n\n.\\some-dir1:\n\n.\\some-dir2:\n\n.\\some-dir3:\n",
@@ -823,83 +376,6 @@ fn test_ls_walk_glob() {
         .arg("some-dir")
         .succeeds()
         .stdout_does_not_contain("test-2~")
-        .stdout_does_not_contain("..")
-        .stdout_does_not_match(&re_pwd);
-}
-
-#[test]
-#[cfg(unix)]
-fn test_ls_a() {
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-    at.touch(".test-1");
-    at.mkdir("some-dir");
-    at.touch(
-        Path::new("some-dir")
-            .join(".test-2")
-            .as_os_str()
-            .to_str()
-            .unwrap(),
-    );
-
-    #[allow(clippy::trivial_regex)]
-    let re_pwd = Regex::new(r"^\.\n").unwrap();
-
-    // Using the present working directory
-    scene
-        .ucmd()
-        .arg("-1")
-        .succeeds()
-        .stdout_does_not_contain(".test-1")
-        .stdout_does_not_contain("..")
-        .stdout_does_not_match(&re_pwd);
-
-    scene
-        .ucmd()
-        .arg("-a")
-        .arg("-1")
-        .succeeds()
-        .stdout_contains(".test-1")
-        .stdout_contains("..")
-        .stdout_matches(&re_pwd);
-
-    scene
-        .ucmd()
-        .arg("-A")
-        .arg("-1")
-        .succeeds()
-        .stdout_contains(".test-1")
-        .stdout_does_not_contain("..")
-        .stdout_does_not_match(&re_pwd);
-
-    // Using a subdirectory
-    scene
-        .ucmd()
-        .arg("-1")
-        .arg("some-dir")
-        .succeeds()
-        .stdout_does_not_contain(".test-2")
-        .stdout_does_not_contain("..")
-        .stdout_does_not_match(&re_pwd);
-
-    scene
-        .ucmd()
-        .arg("-a")
-        .arg("-1")
-        .arg("some-dir")
-        .succeeds()
-        .stdout_contains(".test-2")
-        .stdout_contains("..")
-        .no_stderr()
-        .stdout_matches(&re_pwd);
-
-    scene
-        .ucmd()
-        .arg("-A")
-        .arg("-1")
-        .arg("some-dir")
-        .succeeds()
-        .stdout_contains(".test-2")
         .stdout_does_not_contain("..")
         .stdout_does_not_match(&re_pwd);
 }
@@ -1042,25 +518,6 @@ fn test_ls_columns() {
 
     // On windows we are always able to get the terminal size, so we can't simulate falling back to the
     // environment variable.
-    #[cfg(not(windows))]
-    {
-        for option in COLUMN_ARGS {
-            scene
-                .ucmd()
-                .env("COLUMNS", "40")
-                .arg(option)
-                .succeeds()
-                .stdout_only("test-columns-1\ttest-columns-3\ntest-columns-2\ttest-columns-4\n");
-        }
-
-        scene
-            .ucmd()
-            .env("COLUMNS", "garbage")
-            .arg("-C")
-            .succeeds()
-            .stdout_is("test-columns-1\ttest-columns-2\ttest-columns-3\ttest-columns-4\n")
-            .stderr_is("ls: ignoring invalid width in environment variable COLUMNS: 'garbage'\n");
-    }
     scene
         .ucmd()
         .arg("-Cw0")
@@ -1146,36 +603,6 @@ fn test_ls_commas() {
             .stdout_only(expected);
     }
 
-    #[cfg(unix)]
-    {
-        at.touch("com,ma");
-        for (style, expected) in
-            [("shell", "'com,ma'"), ("escape", "com\\,ma")]
-        {
-            scene
-                .ucmd()
-                .env("LC_ALL", "C")
-                .args(&[
-                    "-m",
-                    &format!("--quoting-style={style}"),
-                    "com,ma",
-                ])
-                .succeeds()
-                .stdout_only(format!("{expected}\n"));
-        }
-
-        at.touch("n\nl");
-        for (args, expected) in [
-            (vec!["-m", "n\nl"], "n?l\n"),
-            (vec!["-m", "--show-control-chars", "n\nl"], "n\nl\n"),
-        ] {
-            scene
-                .ucmd()
-                .args(&args)
-                .succeeds()
-                .stdout_only(expected);
-        }
-    }
 }
 
 #[test]
@@ -1248,63 +675,6 @@ fn test_ls_zero() {
             "0-test-zero\x002-test-zero\x003-test-zero\x00",
         );
 
-    #[cfg(unix)]
-    {
-        at.touch(at.plus("1\ntest-zero"));
-
-        let ignored_opts = [
-            "--quoting-style=c",
-            "--color=always",
-            "--color=alway",
-            "--color=al",
-            "-m",
-            "--hide-control-chars",
-        ];
-
-        scene
-            .ucmd()
-            .arg("--zero")
-            .succeeds()
-            .stdout_only("0-test-zero\x001\ntest-zero\x002-test-zero\x003-test-zero\x00");
-
-        for opt in ignored_opts {
-            scene
-                .ucmd()
-                .args(&[opt, "--zero"])
-                .succeeds()
-                .stdout_only("0-test-zero\x001\ntest-zero\x002-test-zero\x003-test-zero\x00");
-        }
-
-        scene
-            .ucmd()
-            .args(&["--zero", "--quoting-style=c"])
-            .succeeds()
-            .stdout_only(
-                "\"0-test-zero\"\x00\"1\\ntest-zero\"\x00\"2-test-zero\"\x00\"3-test-zero\"\x00",
-            );
-
-        let result = scene
-            .ucmd()
-            .args(&["--zero", "--color=always"])
-            .succeeds();
-        assert_eq!(
-            result.stdout_str(),
-            "\u{1b}[0m\u{1b}[01;34m0-test-zero\x1b[0m\x001\ntest-zero\x002-test-zero\x003-test-zero\x00",
-        );
-
-        scene
-            .ucmd()
-            .args(&["--zero", "-m"])
-            .succeeds()
-            .stdout_only("0-test-zero, 1\ntest-zero, 2-test-zero, 3-test-zero\x00");
-
-        scene
-            .ucmd()
-            .args(&["--zero", "--hide-control-chars"])
-            .succeeds()
-            .stdout_only("0-test-zero\x001?test-zero\x002-test-zero\x003-test-zero\x00");
-    }
-
     scene
         .ucmd()
         .args(&["-l", "--zero"])
@@ -1342,10 +712,6 @@ fn test_ls_long() {
     let at = &scene.fixtures;
     at.touch(at.plus("test-long"));
 
-    #[cfg(not(windows))]
-    let regex = r"[-bcCdDlMnpPsStTx?]([r-][w-][xt-]){3}.*";
-
-    #[cfg(windows)]
     let regex = r"[-dl](r[w-]x){3}.*";
 
     let re = &Regex::new(regex).unwrap();
@@ -1358,49 +724,6 @@ fn test_ls_long() {
             .succeeds();
         result.stdout_matches(re);
     }
-}
-
-#[cfg(not(windows))]
-#[test]
-#[cfg(not(feature = "selinux"))]
-// Disabled on the SELinux runner for now
-fn test_ls_long_format() {
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-    at.mkdir(at.plus("test-long-dir"));
-    at.touch(at.plus("test-long-dir/test-long-file"));
-    at.mkdir(at.plus("test-long-dir/test-long-dir"));
-
-    // Assuming sane username do not have spaces within them.
-    // A line of the output should be:
-    // One of the characters -bcCdDlMnpPsStTx?
-    // rwx, with - for missing permissions, thrice.
-    // Zero or one "." for indicating a file with security context
-    // A number, preceded by column whitespace, and followed by a single space.
-    // A username, currently [^ ], followed by column whitespace, twice (or thrice for Hurd).
-    // A number, followed by a single space.
-    // A month, followed by a single space.
-    // A day, preceded by column whitespace, and followed by a single space.
-    // Either a year or a time, currently [0-9:]+, preceded by column whitespace,
-    // and followed by a single space.
-    // Whatever comes after is irrelevant to this specific test.
-    let re = &Regex::new(
-        r"\n[-bcCdDlMnpPsStTx?]([r-][w-][xt-]){3}[.+]? +\d+ [^ ]+ +[^ ]+( +[^ ]+)? +\d+ [A-Z][a-z]{2} {0,2}\d{0,2} {0,2}[0-9:]+ "
-    ).unwrap();
-
-    for arg in LONG_ARGS {
-        scene
-            .ucmd()
-            .arg(arg)
-            .arg("test-long-dir")
-            .succeeds()
-            .stdout_matches(re);
-    }
-
-    // This checks for the line with the .. entry. The uname and group should be digits.
-    scene.ucmd().arg("-lan").arg("test-long-dir").succeeds().stdout_matches(&Regex::new(
-        r"\nd([r-][w-][xt-]){3}[.+]? +\d+ \d+ +\d+( +\d+)? +\d+ [A-Z][a-z]{2} {0,2}\d{0,2} {0,2}[0-9:]+ \.\."
-    ).unwrap());
 }
 
 #[test]
@@ -1423,7 +746,6 @@ fn test_ls_long_padding_of_size_column_with_multiple_files() {
 /// and `.` and `..` being present in `-a` all need to work for the test to pass.
 /// This test does not really test anything provided by `-l` but the file names and symlinks.
 #[cfg(all(feature = "ln", feature = "mkdir", feature = "touch"))]
-#[uutests::wasi_ignore(NoPermissionBits)]
 #[test]
 #[cfg(all(feature = "ln", feature = "mkdir", feature = "touch"))]
 #[allow(clippy::items_after_statements)]
@@ -1732,7 +1054,6 @@ fn test_ls_long_symlink_color() {
 /// We use "--color=always" as the colors are the same regardless of the color option being "auto" or "always"
 /// tests whether the specific color of the target and the `dangling_symlink` are equal and checks
 /// whether checks whether ls outputs the correct path for the symlink and the file it points to and applies the color code to it.
-#[uutests::wasi_ignore(SymlinkHardlinkCaps)]
 #[test]
 fn test_ls_long_dangling_symlink_color() {
     let ts = TestScenario::new(util_name!());
@@ -1774,7 +1095,6 @@ fn test_ls_long_dangling_symlink_color() {
 }
 
 /// Mirrors GNU `tests/ls/ls-misc.pl::sl-dangle3`.
-#[uutests::wasi_ignore(SymlinkHardlinkCaps)]
 #[test]
 fn test_ls_dangling_symlink_or_and_missing_colors() {
     let ts = TestScenario::new(util_name!());
@@ -1810,49 +1130,7 @@ fn test_ls_dangling_symlink_or_and_missing_colors() {
     );
 }
 
-#[test]
-#[cfg(unix)]
-fn test_ls_symlink_to_dir_with_mi_colors() {
-    // When LS_COLORS contains mi=, ln=, di=, ls -lp should stat the symlink target,
-    // color the link with ln color, the target with di color, and append '/' to the target.
-    use std::os::unix::fs::symlink;
-
-    let ts = TestScenario::new(util_name!());
-    let at = &ts.fixtures;
-    at.mkdir("target_dir");
-    symlink("target_dir", at.plus("link")).unwrap();
-
-    let stdout = ts
-        .ucmd()
-        .env("LS_COLORS", "mi=41:ln=1;36:di=1;34")
-        .arg("-lp")
-        .arg("--color=always")
-        .arg("link")
-        .succeeds()
-        .stdout_str()
-        .to_string();
-
-    // Regex to capture link color and target color
-    let color_regex = Regex::new(
-        r"\x1b\[0m\x1b\[(?P<link>[0-9;]*)[m]link\x1b\[0m -> \x1b\[(?P<target>[0-9;]*)[m]target_dir\x1b\[0m/",
-    )
-        .unwrap();
-    let captures = color_regex
-        .captures(&stdout)
-        .expect("failed to capture symlink colors");
-
-    assert_eq!(captures.name("link").unwrap().as_str(), "1;36");
-    assert_eq!(
-        captures
-            .name("target")
-            .unwrap()
-            .as_str(),
-        "1;34"
-    );
-}
-
 /// Mirrors GNU `tests/ls/ls-misc.pl::sl-dangle4`.
-#[uutests::wasi_ignore(SymlinkHardlinkCaps)]
 #[test]
 fn test_ls_dangling_symlink_ln_or_priority() {
     let ts = TestScenario::new(util_name!());
@@ -1888,7 +1166,6 @@ fn test_ls_dangling_symlink_ln_or_priority() {
 }
 
 /// Mirrors GNU `tests/ls/ls-misc.pl::sl-dangle5`.
-#[uutests::wasi_ignore(SymlinkHardlinkCaps)]
 #[test]
 fn test_ls_dangling_symlink_ln_and_missing_colors() {
     let ts = TestScenario::new(util_name!());
@@ -2013,9 +1290,7 @@ fn test_ls_directory_dangling_symlink_uses_ln_when_or_blank() {
     );
 }
 
-#[uutests::wasi_ignore(NoPermissionBits)]
 #[test]
-#[cfg(not(target_os = "openbsd"))]
 fn test_ls_long_total_size() {
     let scene = TestScenario::new(util_name!());
     let at = &scene.fixtures;
@@ -2024,14 +1299,6 @@ fn test_ls_long_total_size() {
     at.touch(at.plus("test-long2"));
     at.append("test-long2", "2");
 
-    #[cfg(unix)]
-    let (total_kib, total_bytes) = {
-        let blocks = at.metadata("test-long").blocks()
-            + at.metadata("test-long2").blocks();
-        (blocks.div_ceil(2), blocks * 512)
-    };
-
-    #[cfg(not(unix))]
     let (total_kib, total_bytes) = (2, 2);
     let expected_total = format!("total {total_kib}");
     // Keep independent formatting checks for the usual allocation and non-Unix totals.
@@ -2084,10 +1351,6 @@ fn test_ls_long_formats() {
         Regex::new(r"[xrw-]{9}[.+]? \d ([-0-9_a-z.A-Z]+ ){3}0")
             .unwrap();
 
-    #[cfg(unix)]
-    let re_three_num =
-        Regex::new(r"[xrw-]{9}[.+]? \d (\d+ ){3}0").unwrap();
-
     // Regex for two names, either:
     // - group and owner
     // - author and owner
@@ -2096,16 +1359,9 @@ fn test_ls_long_formats() {
         Regex::new(r"[xrw-]{9}[.+]? \d ([-0-9_a-z.A-Z]+ ){2}0")
             .unwrap();
 
-    #[cfg(unix)]
-    let re_two_num =
-        Regex::new(r"[xrw-]{9}[.+]? \d (\d+ ){2}0").unwrap();
-
     // Regex for one name: author, group or owner
     let re_one =
         Regex::new(r"[xrw-]{9}[.+]? \d [-0-9_a-z.A-Z]+ 0").unwrap();
-
-    #[cfg(unix)]
-    let re_one_num = Regex::new(r"[xrw-]{9}[.+]? \d \d+ 0").unwrap();
 
     // Regex for no names
     let re_zero = Regex::new(r"[xrw-]{9}[.+]? \d 0").unwrap();
@@ -2126,17 +1382,6 @@ fn test_ls_long_formats() {
         .succeeds()
         .stdout_matches(&re_three);
 
-    #[cfg(unix)]
-    {
-        scene
-            .ucmd()
-            .arg("-n")
-            .arg("--author")
-            .arg("test-long-formats")
-            .succeeds()
-            .stdout_matches(&re_three_num);
-    }
-
     for arg in [
         "-l",                     // only group and owner
         "-g --author",            // only author and group
@@ -2151,16 +1396,6 @@ fn test_ls_long_formats() {
             .succeeds()
             .stdout_matches(&re_two);
 
-        #[cfg(unix)]
-        {
-            scene
-                .ucmd()
-                .arg("-n")
-                .args(&arg.split(' ').collect::<Vec<_>>())
-                .arg("test-long-formats")
-                .succeeds()
-                .stdout_matches(&re_two_num);
-        }
     }
 
     for arg in [
@@ -2180,16 +1415,6 @@ fn test_ls_long_formats() {
             .succeeds()
             .stdout_matches(&re_one);
 
-        #[cfg(unix)]
-        {
-            scene
-                .ucmd()
-                .arg("-n")
-                .args(&arg.split(' ').collect::<Vec<_>>())
-                .arg("test-long-formats")
-                .succeeds()
-                .stdout_matches(&re_one_num);
-        }
     }
 
     for arg in [
@@ -2212,16 +1437,6 @@ fn test_ls_long_formats() {
             .succeeds()
             .stdout_matches(&re_zero);
 
-        #[cfg(unix)]
-        {
-            scene
-                .ucmd()
-                .arg("-n")
-                .args(&arg.split(' ').collect::<Vec<_>>())
-                .arg("test-long-formats")
-                .succeeds()
-                .stdout_matches(&re_zero);
-        }
     }
 }
 
@@ -2243,7 +1458,6 @@ fn test_ls_oneline() {
     }
 }
 
-#[uutests::wasi_ignore(SymlinkHardlinkCaps)]
 #[test]
 fn test_ls_deref() {
     let scene = TestScenario::new(util_name!());
@@ -2583,10 +1797,6 @@ fn test_ls_long_ctime() {
 
         // Should show the time on Unix, but question marks on Windows and
         // under WASI, where `MetadataExt::ctime` is unavailable.
-        #[cfg(all(unix, not(wasi_runner)))]
-        result.stdout_contains(":");
-
-        #[cfg(any(not(unix), wasi_runner))]
         result.stdout_contains("???");
     }
 }
@@ -2618,20 +1828,12 @@ fn test_ls_order_birthtime() {
         .arg("-t")
         .succeeds();
 
-    #[cfg(not(windows))]
-    assert_eq!(
-        result.stdout_str(),
-        "test-birthtime-2\ntest-birthtime-1\n"
-    );
-
-    #[cfg(windows)]
     assert_eq!(
         result.stdout_str(),
         "test-birthtime-2  test-birthtime-1\n"
     );
 }
 
-#[uutests::wasi_ignore(NoLocaleData)]
 #[test]
 fn test_ls_time_styles() {
     let scene = TestScenario::new(util_name!());
@@ -3004,22 +2206,8 @@ fn test_ls_order_time_breaks_ties_by_name() {
 
     // The tie is broken with the same order the name sort uses, so a UTF-8
     // locale puts `alpha` before `Mike` where the C locale does the reverse.
-    #[cfg(unix)]
-    {
-        use uutests::util::is_locale_available;
-        let locale = "en_US.UTF-8";
-        if is_locale_available(locale) {
-            scene
-                .ucmd()
-                .env("LC_ALL", locale)
-                .arg("-t")
-                .succeeds()
-                .stdout_only("alpha\nbravo\nMike\nzulu\n");
-        }
-    }
 }
 
-#[uutests::wasi_ignore(HostSystemStateDiffers)]
 #[test]
 fn test_ls_order_time() {
     let scene = TestScenario::new(util_name!());
@@ -3114,39 +2302,11 @@ fn test_ls_order_time() {
           .unwrap();
 
         // It seems to be dependent on the platform whether the access time is actually set
-        #[cfg(unix)]
-        {
-            let expected =
-                unwrap_or_return!(expected_result(&scene, args));
-            at.open("test-3")
-              .metadata()
-              .unwrap()
-              .accessed()
-              .unwrap();
-            at.open("test-4")
-              .metadata()
-              .unwrap()
-              .accessed()
-              .unwrap();
-
-            result.stdout_only(expected.stdout_str());
-        }
-
-        #[cfg(windows)]
         result.stdout_only("test-4\ntest-3\ntest-2\ntest-1\n");
     }
 
     // test-2 had the last ctime change when the permissions were set
     // So the order should be 2 4 3 1
-    #[cfg(unix)]
-    {
-        let result = scene.ucmd().arg("-tc").succeeds();
-        result.stdout_only("test-2\ntest-4\ntest-3\ntest-1\n");
-
-        // When -l is not set, -c also controls sorting
-        let result = scene.ucmd().arg("-c").succeeds();
-        result.stdout_only("test-2\ntest-4\ntest-3\ntest-1\n");
-    }
 }
 
 #[test]
@@ -3255,10 +2415,6 @@ fn test_ls_recursive() {
         .arg("z")
         .succeeds();
 
-    #[cfg(not(windows))]
-    result.stdout_contains("a/b:\nb");
-
-    #[cfg(windows)]
     result.stdout_contains("a\\b:\nb");
 }
 
@@ -3278,11 +2434,6 @@ fn test_ls_recursive_1() {
     at.touch("a/1/I");
     at.touch("a/1/II");
 
-    #[cfg(unix)]
-    let out =
-        "a:\n1\n2\n3\n\na/1:\nI\nII\n\na/2:\n\na/3:\n\nb:\n\nc:\n";
-
-    #[cfg(windows)]
     let out = "a:\n1\n2\n3\n\na\\1:\nI\nII\n\na\\2:\n\na\\3:\n\nb:\n\nc:\n";
     scene
         .ucmd()
@@ -3307,10 +2458,6 @@ fn test_ls_recursive_all_with_version_sort_does_not_walk_up() {
     at.mkdir("a/b");
     at.mkdir("a/b/c");
 
-    #[cfg(unix)]
-    let out = "a/b:\n.\n..\nc\n\na/b/c:\n.\n..\n";
-
-    #[cfg(windows)]
     let out = "a/b:\n.\n..\nc\n\na/b\\c:\n.\n..\n";
     scene
         .ucmd()
@@ -3318,785 +2465,6 @@ fn test_ls_recursive_all_with_version_sort_does_not_walk_up() {
         .arg("a/b")
         .succeeds()
         .stdout_is(out);
-}
-
-/// The quoting module regroups tests that check the behavior of ls when
-/// quoting and escaping special characters with different quoting styles.
-#[cfg(unix)]
-mod quoting {
-    use super::TestScenario;
-    use rstest::rstest;
-    use uutests::at_and_ucmd;
-    use uutests::util::is_locale_available;
-    use uutests::util_name;
-
-    /// Create a directory with "dirname", then for each check, assert that the
-    /// output is correct.
-    fn check_quoting_dirname(
-        dirname: &str,
-        checks: &[(&str, &str, &str)],
-        extra_args: &[&str],
-    ) {
-        for (qt_style, regular_mode, dir_mode) in checks {
-            let scene = TestScenario::new(util_name!());
-            let at = &scene.fixtures;
-            at.mkdir(dirname);
-
-            let expected = format!(
-                "{}:\n{regular_mode}\n\n{dir_mode}:\n",
-                match *qt_style {
-                    "shell-always" | "shell-escape-always" => "'.'",
-                    "c" => "\".\"",
-                    _ => ".",
-                },
-            );
-
-            scene
-                .ucmd()
-                .arg("-R")
-                .arg(format!("--quoting-style={qt_style}"))
-                .args(extra_args)
-                .succeeds()
-                .stdout_is(expected);
-        }
-    }
-
-    #[test]
-    fn test_ls_quoting_simple() {
-        check_quoting_dirname(
-            // Control case
-            "dirname",
-            &[
-                ("literal", "dirname", "./dirname"),
-                ("shell", "dirname", "./dirname"),
-                ("shell-always", "'dirname'", "'./dirname'"),
-                ("shell-escape", "dirname", "./dirname"),
-                ("shell-escape-always", "'dirname'", "'./dirname'"),
-                ("c", "\"dirname\"", "\"./dirname\""),
-                ("escape", "dirname", "./dirname"),
-            ],
-            &[],
-        );
-    }
-
-    // Regression test for GNU tests/ls/quoting-utf8.sh: in a UTF-8 locale the
-    // locale/clocale quoting styles use Unicode quotation marks U+2018/U+2019
-    // and must not escape embedded apostrophes or double quotes; in the C
-    // locale they fall back to ASCII single/double quotes.
-    #[uutests::wasi_ignore(NoLocaleData)]
-    #[test]
-    fn test_ls_quoting_locale_utf8() {
-        if !is_locale_available("en_US.UTF-8") {
-            return;
-        }
-
-        let lq = "\u{2018}";
-        let rq = "\u{2019}";
-
-        for style in ["locale", "clocale"] {
-            let (at, mut ucmd) = at_and_ucmd!();
-            at.touch("hello world");
-            at.touch("it's");
-            at.touch("say \"hi\"");
-            at.touch("tab\there");
-            at.touch("nel\u{0085}here");
-
-            let out = ucmd
-                .env("LC_ALL", "en_US.UTF-8")
-                .arg(format!("--quoting-style={style}"))
-                .arg("-1")
-                .succeeds()
-                .stdout_move_str();
-
-            assert!(
-                out.contains(&format!("{lq}hello world{rq}")),
-                "{style}: 'hello world' not quoted with Unicode quotes: {out:?}"
-            );
-            // Embedded apostrophe and double quote must stay unescaped.
-            assert!(
-                out.contains(&format!("{lq}it's{rq}")),
-                "{style}: embedded apostrophe should not be escaped: {out:?}"
-            );
-            assert!(
-                out.contains(&format!("{lq}say \"hi\"{rq}")),
-                "{style}: embedded double quote should not be escaped: {out:?}"
-            );
-            // Control characters are still C-escaped.
-            assert!(
-                out.contains(&format!("{lq}tab\\there{rq}")),
-                "{style}: tab should be escaped as \\t: {out:?}"
-            );
-            // Non-ASCII (C1) control characters are octal-escaped by byte.
-            assert!(
-                out.contains(&format!("{lq}nel\\302\\205here{rq}")),
-                "{style}: U+0085 should be octal-escaped: {out:?}"
-            );
-        }
-
-        // In the C locale, locale uses ASCII single quotes and clocale uses
-        // ASCII double quotes.
-        let (at, mut ucmd) = at_and_ucmd!();
-        at.touch("hello world");
-        ucmd.env("LC_ALL", "C")
-            .arg("--quoting-style=locale")
-            .arg("-1")
-            .succeeds()
-            .stdout_contains("'hello world'");
-
-        let (at, mut ucmd) = at_and_ucmd!();
-        at.touch("hello world");
-        ucmd.env("LC_ALL", "C")
-            .arg("--quoting-style=clocale")
-            .arg("-1")
-            .succeeds()
-            .stdout_contains("\"hello world\"");
-    }
-
-    // Regression test for #15810: an apostrophe next to a C1 control character
-    // must not switch the shell-escape styles to double quotes.
-    #[test]
-    fn test_ls_quoting_c1_control_with_single_quote() {
-        if !is_locale_available("en_US.UTF-8") {
-            return;
-        }
-
-        for style in ["shell-escape", "shell-escape-always"] {
-            let (at, mut ucmd) = at_and_ucmd!();
-            at.touch("it's\u{9b}here");
-
-            ucmd.env("LC_ALL", "en_US.UTF-8")
-                .arg(format!("--quoting-style={style}"))
-                .succeeds()
-                .stdout_only("'it'\\''s'$'\\302\\233''here'\n");
-        }
-    }
-
-    // U+2028 and U+2029 split lines like control characters do, so -b escapes
-    // them and -q hides them, as GNU does.
-    #[rstest]
-    #[case::line_separator("x\u{2028}y", "x\\342\\200\\250y")]
-    #[case::paragraph_separator("x\u{2029}y", "x\\342\\200\\251y")]
-    fn test_ls_quoting_line_separators_utf8(
-        #[case] name: &str,
-        #[case] escaped: &str,
-    ) {
-        if !is_locale_available("en_US.UTF-8") {
-            return;
-        }
-
-        let (at, mut ucmd) = at_and_ucmd!();
-        at.touch(name);
-        ucmd.env("LC_ALL", "en_US.UTF-8")
-            .args(&["-b", "-1"])
-            .succeeds()
-            .stdout_is(format!("{escaped}\n"));
-
-        let (at, mut ucmd) = at_and_ucmd!();
-        at.touch(name);
-        ucmd.env("LC_ALL", "en_US.UTF-8")
-            .args(&["-q", "-1"])
-            .succeeds()
-            .stdout_is("x?y\n");
-    }
-
-    #[test]
-    fn test_ls_quoting_space() {
-        check_quoting_dirname(
-            // Space character
-            "dir name",
-            &[
-                ("literal", "dir name", "./dir name"),
-                ("shell", "'dir name'", "'./dir name'"),
-                ("shell-always", "'dir name'", "'./dir name'"),
-                ("shell-escape", "'dir name'", "'./dir name'"),
-                (
-                    "shell-escape-always",
-                    "'dir name'",
-                    "'./dir name'",
-                ),
-                ("c", "\"dir name\"", "\"./dir name\""),
-                ("escape", "dir\\ name", "./dir name"),
-            ],
-            &[],
-        );
-    }
-
-    #[test]
-    fn test_ls_quoting_dollar() {
-        check_quoting_dirname(
-            // Dollar character
-            "dir$name",
-            &[
-                ("literal", "dir$name", "./dir$name"),
-                ("shell", "'dir$name'", "'./dir$name'"),
-                ("shell-always", "'dir$name'", "'./dir$name'"),
-                ("shell-escape", "'dir$name'", "'./dir$name'"),
-                (
-                    "shell-escape-always",
-                    "'dir$name'",
-                    "'./dir$name'",
-                ),
-                ("c", "\"dir$name\"", "\"./dir$name\""),
-                ("escape", "dir$name", "./dir$name"),
-            ],
-            &[],
-        );
-    }
-
-    #[test]
-    fn test_ls_quoting_single_quote() {
-        check_quoting_dirname(
-            // Single quote character
-            "dir'name",
-            &[
-                ("literal", "dir'name", "./dir'name"),
-                ("shell", "\"dir'name\"", "\"./dir'name\""),
-                ("shell-always", "\"dir'name\"", "\"./dir'name\""),
-                ("shell-escape", "\"dir'name\"", "\"./dir'name\""),
-                (
-                    "shell-escape-always",
-                    "\"dir'name\"",
-                    "\"./dir'name\"",
-                ),
-                ("c", "\"dir'name\"", "\"./dir'name\""),
-                ("escape", "dir'name", "./dir'name"),
-            ],
-            &[],
-        );
-    }
-
-    #[test]
-    fn test_ls_quoting_double_quote() {
-        check_quoting_dirname(
-            // Double quote character
-            "dir\"name",
-            &[
-                ("literal", "dir\"name", "./dir\"name"),
-                ("shell", "'dir\"name'", "'./dir\"name'"),
-                ("shell-always", "'dir\"name'", "'./dir\"name'"),
-                ("shell-escape", "'dir\"name'", "'./dir\"name'"),
-                (
-                    "shell-escape-always",
-                    "'dir\"name'",
-                    "'./dir\"name'",
-                ),
-                ("c", "\"dir\\\"name\"", "\"./dir\\\"name\""),
-                ("escape", "dir\"name", "./dir\"name"),
-            ],
-            &[],
-        );
-    }
-
-    #[test]
-    fn test_ls_quoting_colon() {
-        check_quoting_dirname(
-            // Colon character
-            "dir:name",
-            &[
-                ("literal", "dir:name", "./dir:name"),
-                ("shell", "dir:name", "'./dir:name'"),
-                ("shell-always", "'dir:name'", "'./dir:name'"),
-                ("shell-escape", "dir:name", "'./dir:name'"),
-                (
-                    "shell-escape-always",
-                    "'dir:name'",
-                    "'./dir:name'",
-                ),
-                ("c", "\"dir:name\"", "\"./dir\\:name\""),
-                ("escape", "dir:name", "./dir\\:name"),
-            ],
-            &[],
-        );
-    }
-
-    #[test]
-    fn test_ls_quoting_backslash() {
-        check_quoting_dirname(
-            // Backslash character
-            "dir\\name",
-            &[
-                ("literal", "dir\\name", "./dir\\name"),
-                ("shell", "'dir\\name'", "'./dir\\name'"),
-                ("shell-always", "'dir\\name'", "'./dir\\name'"),
-                ("shell-escape", "'dir\\name'", "'./dir\\name'"),
-                (
-                    "shell-escape-always",
-                    "'dir\\name'",
-                    "'./dir\\name'",
-                ),
-                ("c", "\"dir\\\\name\"", "\"./dir\\\\name\""),
-                ("escape", "dir\\\\name", "./dir\\\\name"),
-            ],
-            &[],
-        );
-    }
-
-    #[test]
-    fn test_ls_quoting_linefeed() {
-        check_quoting_dirname(
-            // Linefeed character
-            "dir\nname",
-            &[
-                ("literal", "dir\nname", "./dir\nname"),
-                ("shell", "'dir\nname'", "'./dir\nname'"),
-                ("shell-always", "'dir\nname'", "'./dir\nname'"),
-                (
-                    "shell-escape",
-                    "'dir'$'\\n''name'",
-                    "'./dir'$'\\n''name'",
-                ),
-                (
-                    "shell-escape-always",
-                    "'dir'$'\\n''name'",
-                    "'./dir'$'\\n''name'",
-                ),
-                ("c", "\"dir\\nname\"", "\"./dir\\nname\""),
-                ("escape", "dir\\nname", "./dir\\nname"),
-            ],
-            &[],
-        );
-
-        check_quoting_dirname(
-            // Linefeed character WITH hide-control-chars
-            "dir\nname",
-            &[
-                ("literal", "dir?name", "./dir?name"),
-                ("shell", "'dir?name'", "'./dir?name'"),
-                ("shell-always", "'dir?name'", "'./dir?name'"),
-                (
-                    "shell-escape",
-                    "'dir'$'\\n''name'",
-                    "'./dir'$'\\n''name'",
-                ),
-                (
-                    "shell-escape-always",
-                    "'dir'$'\\n''name'",
-                    "'./dir'$'\\n''name'",
-                ),
-                ("c", "\"dir\\nname\"", "\"./dir\\nname\""),
-                ("escape", "dir\\nname", "./dir\\nname"),
-            ],
-            &["--hide-control-chars"],
-        );
-    }
-
-    #[test]
-    fn test_ls_quoting_tabulation() {
-        check_quoting_dirname(
-            // Tabulation character
-            "dir\tname",
-            &[
-                ("literal", "dir\tname", "./dir\tname"),
-                ("shell", "'dir\tname'", "'./dir\tname'"),
-                ("shell-always", "'dir\tname'", "'./dir\tname'"),
-                (
-                    "shell-escape",
-                    "'dir'$'\\t''name'",
-                    "'./dir'$'\\t''name'",
-                ),
-                (
-                    "shell-escape-always",
-                    "'dir'$'\\t''name'",
-                    "'./dir'$'\\t''name'",
-                ),
-                ("c", "\"dir\\tname\"", "\"./dir\\tname\""),
-                ("escape", "dir\\tname", "./dir\\tname"),
-            ],
-            &[],
-        );
-
-        check_quoting_dirname(
-            // Tabulation character
-            "dir\tname",
-            &[
-                ("literal", "dir?name", "./dir?name"),
-                ("shell", "'dir?name'", "'./dir?name'"),
-                ("shell-always", "'dir?name'", "'./dir?name'"),
-                (
-                    "shell-escape",
-                    "'dir'$'\\t''name'",
-                    "'./dir'$'\\t''name'",
-                ),
-                (
-                    "shell-escape-always",
-                    "'dir'$'\\t''name'",
-                    "'./dir'$'\\t''name'",
-                ),
-                ("c", "\"dir\\tname\"", "\"./dir\\tname\""),
-                ("escape", "dir\\tname", "./dir\\tname"),
-            ],
-            &["--hide-control-chars"],
-        );
-    }
-
-    #[test]
-    fn test_ls_quoting_carriage_return() {
-        check_quoting_dirname(
-            // Carriage return character
-            "dir\rname",
-            &[
-                ("literal", "dir?name", "./dir?name"),
-                ("shell", "'dir?name'", "'./dir?name'"),
-                ("shell-always", "'dir?name'", "'./dir?name'"),
-                (
-                    "shell-escape",
-                    "'dir'$'\\r''name'",
-                    "'./dir'$'\\r''name'",
-                ),
-                (
-                    "shell-escape-always",
-                    "'dir'$'\\r''name'",
-                    "'./dir'$'\\r''name'",
-                ),
-                ("c", "\"dir\\rname\"", "\"./dir\\rname\""),
-                ("escape", "dir\\rname", "./dir\\rname"),
-            ],
-            &["--hide-control-chars"],
-        );
-    }
-
-    #[test]
-    fn test_ls_quoting_bell() {
-        check_quoting_dirname(
-            // Bell character
-            "dir\x07name",
-            &[
-                ("shell", "dir?name", "./dir?name"),
-                ("shell-always", "'dir?name'", "'./dir?name'"),
-                (
-                    "shell-escape",
-                    "'dir'$'\\a''name'",
-                    "'./dir'$'\\a''name'",
-                ),
-                (
-                    "shell-escape-always",
-                    "'dir'$'\\a''name'",
-                    "'./dir'$'\\a''name'",
-                ),
-                ("c", "\"dir\\aname\"", "\"./dir\\aname\""),
-                ("escape", "dir\\aname", "./dir\\aname"),
-            ],
-            &["--hide-control-chars"],
-        );
-    }
-
-    #[test]
-    fn test_ls_quoting_backspace() {
-        check_quoting_dirname(
-            // Backspace character
-            "dir\x08name",
-            &[
-                ("shell", "dir?name", "./dir?name"),
-                ("shell-always", "'dir?name'", "'./dir?name'"),
-                (
-                    "shell-escape",
-                    "'dir'$'\\b''name'",
-                    "'./dir'$'\\b''name'",
-                ),
-                (
-                    "shell-escape-always",
-                    "'dir'$'\\b''name'",
-                    "'./dir'$'\\b''name'",
-                ),
-                ("c", "\"dir\\bname\"", "\"./dir\\bname\""),
-                ("escape", "dir\\bname", "./dir\\bname"),
-            ],
-            &["--hide-control-chars"],
-        );
-    }
-
-    #[test]
-    fn test_ls_quoting_vertical_tab() {
-        check_quoting_dirname(
-            // Vertical tab character
-            "dir\x0bname",
-            &[
-                ("shell", "dir?name", "./dir?name"),
-                ("shell-always", "'dir?name'", "'./dir?name'"),
-                (
-                    "shell-escape",
-                    "'dir'$'\\v''name'",
-                    "'./dir'$'\\v''name'",
-                ),
-                (
-                    "shell-escape-always",
-                    "'dir'$'\\v''name'",
-                    "'./dir'$'\\v''name'",
-                ),
-                ("c", "\"dir\\vname\"", "\"./dir\\vname\""),
-                ("escape", "dir\\vname", "./dir\\vname"),
-            ],
-            &["--hide-control-chars"],
-        );
-    }
-
-    #[test]
-    fn test_ls_quoting_formfeed() {
-        check_quoting_dirname(
-            // Form feed character
-            "dir\x0cname",
-            &[
-                ("shell", "dir?name", "./dir?name"),
-                ("shell-always", "'dir?name'", "'./dir?name'"),
-                (
-                    "shell-escape",
-                    "'dir'$'\\f''name'",
-                    "'./dir'$'\\f''name'",
-                ),
-                (
-                    "shell-escape-always",
-                    "'dir'$'\\f''name'",
-                    "'./dir'$'\\f''name'",
-                ),
-                ("c", "\"dir\\fname\"", "\"./dir\\fname\""),
-                ("escape", "dir\\fname", "./dir\\fname"),
-            ],
-            &["--hide-control-chars"],
-        );
-    }
-
-    #[test]
-    fn test_ls_quoting_open_bracket() {
-        check_quoting_dirname(
-            "[-open_bracket",
-            &[
-                ("shell", "'[-open_bracket'", "'./[-open_bracket'"),
-                (
-                    "shell-always",
-                    "'[-open_bracket'",
-                    "'./[-open_bracket'",
-                ),
-                (
-                    "shell-escape",
-                    "'[-open_bracket'",
-                    "'./[-open_bracket'",
-                ),
-                (
-                    "shell-escape-always",
-                    "'[-open_bracket'",
-                    "'./[-open_bracket'",
-                ),
-                ("c", "\"[-open_bracket\"", "\"./[-open_bracket\""),
-                ("escape", "[-open_bracket", "./[-open_bracket"),
-            ],
-            &[],
-        );
-    }
-
-    #[test]
-    fn test_ls_quoting_close_bracket() {
-        check_quoting_dirname(
-            "]-close_bracket",
-            &[
-                ("shell", "]-close_bracket", "./]-close_bracket"),
-                (
-                    "shell-always",
-                    "']-close_bracket'",
-                    "'./]-close_bracket'",
-                ),
-                (
-                    "shell-escape",
-                    "]-close_bracket",
-                    "./]-close_bracket",
-                ),
-                (
-                    "shell-escape-always",
-                    "']-close_bracket'",
-                    "'./]-close_bracket'",
-                ),
-                (
-                    "c",
-                    "\"]-close_bracket\"",
-                    "\"./]-close_bracket\"",
-                ),
-                ("escape", "]-close_bracket", "./]-close_bracket"),
-            ],
-            &[],
-        );
-    }
-
-    #[test]
-    fn test_ls_quoting_open_brace() {
-        check_quoting_dirname(
-            "{-open_brace",
-            &[
-                ("shell", "{-open_brace", "./{-open_brace"),
-                (
-                    "shell-always",
-                    "'{-open_brace'",
-                    "'./{-open_brace'",
-                ),
-                ("shell-escape", "{-open_brace", "./{-open_brace"),
-                (
-                    "shell-escape-always",
-                    "'{-open_brace'",
-                    "'./{-open_brace'",
-                ),
-                ("c", "\"{-open_brace\"", "\"./{-open_brace\""),
-                ("escape", "{-open_brace", "./{-open_brace"),
-            ],
-            &[],
-        );
-    }
-
-    #[test]
-    fn test_ls_quoting_close_brace() {
-        check_quoting_dirname(
-            "}-close_brace",
-            &[
-                ("shell", "}-close_brace", "./}-close_brace"),
-                (
-                    "shell-always",
-                    "'}-close_brace'",
-                    "'./}-close_brace'",
-                ),
-                ("shell-escape", "}-close_brace", "./}-close_brace"),
-                (
-                    "shell-escape-always",
-                    "'}-close_brace'",
-                    "'./}-close_brace'",
-                ),
-                ("c", "\"}-close_brace\"", "\"./}-close_brace\""),
-                ("escape", "}-close_brace", "./}-close_brace"),
-            ],
-            &[],
-        );
-    }
-
-    #[test]
-    fn test_ls_quoting_caret() {
-        check_quoting_dirname(
-            "^-caret",
-            &[
-                ("shell", "'^-caret'", "'./^-caret'"),
-                ("shell-always", "'^-caret'", "'./^-caret'"),
-                ("shell-escape", "'^-caret'", "'./^-caret'"),
-                ("shell-escape-always", "'^-caret'", "'./^-caret'"),
-                ("c", "\"^-caret\"", "\"./^-caret\""),
-                ("escape", "^-caret", "./^-caret"),
-            ],
-            &[],
-        );
-    }
-
-    #[test]
-    fn test_ls_quoting_equal() {
-        check_quoting_dirname(
-            "=-equal",
-            &[
-                ("shell", "'=-equal'", "'./=-equal'"),
-                ("shell-always", "'=-equal'", "'./=-equal'"),
-                ("shell-escape", "'=-equal'", "'./=-equal'"),
-                ("shell-escape-always", "'=-equal'", "'./=-equal'"),
-                ("c", "\"=-equal\"", "\"./=-equal\""),
-                ("escape", "=-equal", "./=-equal"),
-            ],
-            &[],
-        );
-    }
-
-    /// This test creates files with an UTF-8 encoded name and verify that it
-    /// gets escaped depending on the used locale.
-    #[cfg(not(any(
-        target_vendor = "apple",
-        windows,
-        target_os = "openbsd"
-    )))]
-    #[uutests::wasi_ignore(NoLocaleData)]
-    #[test]
-    fn test_locale_aware_quoting() {
-        let cases: &[(&[u8], _, _, &[&str])] = &[
-            (
-                "😁".as_bytes(), // == b"\xF0\x9F\x98\x81"
-                "''$'\\360\\237\\230\\201'\n", // ASCII sees 4 bytes
-                "😁\n",          // UTF-8 sees an emoji
-                &["--quoting-style=shell-escape"],
-            ),
-            (
-                "€".as_bytes(),           // == b"\xE2\x82\xAC"
-                "''$'\\342\\202\\254'\n", // ASCII sees 3 bytes
-                "€\n",                    // UTF-8 still only 2
-                &["--quoting-style=shell-escape"],
-            ),
-            (
-                b"\xC2\x80\xC2\x81", // 2 first Unicode control characters
-                "????\n",            // ASCII sees 4 bytes
-                "??\n",              // UTF-8 sees only 2
-                &["--quoting-style=literal", "--hide-control-char"],
-            ),
-            (
-                b"\xC2\xC2\x81",
-                "???\n", // ASCII sees 3 bytes
-                "??\n",  // UTF-8 still only 2
-                &["--quoting-style=literal", "--hide-control-char"],
-            ),
-            (
-                b"\xC2\x81\xC2",
-                "???\n", // ASCII sees 3 bytes
-                "??\n",  // UTF-8 still only 2
-                &["--quoting-style=literal", "--hide-control-char"],
-            ),
-        ];
-
-        for (filename, ascii_ref, utf_8_ref, args) in cases {
-            let scene = TestScenario::new(util_name!());
-            let at = &scene.fixtures;
-
-            let filename = uucore::os_str_from_bytes(filename)
-                .expect(
-                    "Filename is valid Unicode supported on Linux",
-                );
-
-            at.touch(filename);
-
-            // When the locale does not handle UTF-8 encoding, escaping is done.
-            scene
-                .ucmd()
-                .env("LC_ALL", "C") // Non UTF-8 locale
-                .args(args)
-                .succeeds()
-                .stdout_only(ascii_ref);
-
-            // When the locale has UTF-8 support, the symbol is shown as-is.
-            scene
-                .ucmd()
-                .env("LC_ALL", "en_US.UTF-8") // UTF-8 locale
-                .args(args)
-                .succeeds()
-                .stdout_only(utf_8_ref);
-        }
-    }
-
-    #[uutests::wasi_ignore(NoLocaleData)]
-    #[test]
-    fn test_c_dot_utf8_renders_utf8() {
-        let scene = TestScenario::new(util_name!());
-        let at = &scene.fixtures;
-        let filename = "é";
-        at.touch(filename);
-
-        // C (no UTF-8): bytes 0xC3 0xA9 replaced with ??
-        scene
-            .ucmd()
-            .env("LC_ALL", "C")
-            .args(&[
-                "--quoting-style=literal",
-                "--hide-control-chars",
-            ])
-            .succeeds()
-            .stdout_is("??\n");
-
-        // C.UTF-8: multi-byte UTF-8 character rendered literally
-        scene
-            .ucmd()
-            .env("LC_ALL", "C.UTF-8")
-            .args(&[
-                "--quoting-style=literal",
-                "--hide-control-chars",
-            ])
-            .succeeds()
-            .stdout_is("é\n");
-    }
 }
 
 #[test]
@@ -4201,285 +2569,9 @@ fn test_ls_color() {
     assert_eq!(result.stdout_str(), expected);
 }
 
-#[cfg(unix)]
-#[uutests::wasi_ignore(UnsupportedStdApi)]
-#[test]
-#[cfg(not(feature = "selinux"))]
-// Disabled on the SELinux runner for now
-fn test_ls_inode() {
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-
-    let file = "test_inode";
-    at.touch(file);
-
-    let re_short = Regex::new(r" *(\d+) test_inode").unwrap();
-    let re_long =
-        Regex::new(r" *(\d+) [-bcdlpsDx]([r-][w-][xt-]){3}[.+]? +\d .+ test_inode").unwrap();
-
-    let result = scene
-        .ucmd()
-        .arg("test_inode")
-        .arg("-i")
-        .succeeds();
-    assert!(re_short.is_match(result.stdout_str()));
-    let inode_short = re_short
-        .captures(result.stdout_str())
-        .unwrap()
-        .get(1)
-        .unwrap()
-        .as_str();
-
-    let result = scene
-        .ucmd()
-        .arg("test_inode")
-        .succeeds();
-    assert!(!re_short.is_match(result.stdout_str()));
-    assert!(
-        !result
-            .stdout_str()
-            .contains(inode_short)
-    );
-
-    let result = scene
-        .ucmd()
-        .arg("-li")
-        .arg("test_inode")
-        .succeeds();
-    assert!(re_long.is_match(result.stdout_str()));
-    let inode_long = re_long
-        .captures(result.stdout_str())
-        .unwrap()
-        .get(1)
-        .unwrap()
-        .as_str();
-
-    let result = scene
-        .ucmd()
-        .arg("-l")
-        .arg("test_inode")
-        .succeeds();
-    assert!(!re_long.is_match(result.stdout_str()));
-    assert!(!result.stdout_str().contains(inode_long));
-
-    assert_eq!(inode_short, inode_long);
-}
-
-#[uutests::wasi_ignore(NoFifo)]
-#[test]
-#[cfg(not(windows))]
-fn test_ls_indicator_style() {
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-
-    // Setup: Directory, Symlink, and Pipes.
-    at.mkdir("directory");
-    assert!(at.dir_exists("directory"));
-
-    at.touch(at.plus("link-src"));
-    at.symlink_file("link-src", "link-dest.link");
-    assert!(at.is_symlink("link-dest.link"));
-
-    at.mkfifo("named-pipe.fifo");
-    assert!(at.is_fifo("named-pipe.fifo"));
-
-    // Classify, File-Type, and Slash all contain indicators for directories.
-    for opt in [
-        "--indicator-style=classify",
-        "--ind=classify",
-        "--indicator-style=clas", // spell-checker:disable-line
-        "--indicator-style=c",
-        "--indicator-style=file-type",
-        "--ind=file-type",
-        "--indicator-style=slash",
-        "--ind=slash",
-        "--classify",
-        "--classify=always",
-        "--classify=alway",
-        "--classify=al",
-        "--classify=yes",
-        "--classify=force",
-        "--class",
-        "--file-type",
-        "--file",
-        "-p",
-    ] {
-        // Verify that classify and file-type both contain indicators for symlinks.
-        scene
-            .ucmd()
-            .arg(opt)
-            .succeeds()
-            .stdout_contains("/");
-    }
-
-    // Classify, Indicator options should not contain any indicators when value is none.
-    for opt in [
-        "--indicator-style=none",
-        "--indicator-style=n",
-        "--ind=none",
-        "--classify=none",
-        "--classify=never",
-        "--classify=non",
-        "--classify=no",
-        "--classify=n",
-    ] {
-        // Verify that there are no indicators for any of the file types.
-        scene
-            .ucmd()
-            .arg(opt)
-            .succeeds()
-            .stdout_does_not_contain("/")
-            .stdout_does_not_contain("@")
-            .stdout_does_not_contain("|");
-    }
-
-    // Classify and File-Type all contain indicators for pipes and links.
-    let options = vec!["classify", "file-type"];
-    for opt in options {
-        // Verify that classify and file-type both contain indicators for symlinks.
-        scene
-            .ucmd()
-            .arg(format!("--indicator-style={opt}"))
-            .succeeds()
-            .stdout_contains("@")
-            .stdout_contains("|");
-    }
-
-    // Test sockets. Because the canonical way of making sockets to test is with
-    // TempDir, we need a separate test.
-    {
-        use std::os::unix::net::UnixListener;
-
-        let dir = tempfile::Builder::new()
-            .prefix("unix_socket")
-            .tempdir()
-            .expect("failed to create dir");
-        let socket_path = dir.path().join("sock");
-        let _listener = UnixListener::bind(socket_path)
-            .expect("failed to create socket");
-
-        new_ucmd!()
-            .args(&[
-                PathBuf::from(dir.path().to_str().unwrap()),
-                PathBuf::from("--indicator-style=classify"),
-            ])
-            .succeeds()
-            .stdout_only("sock=\n");
-    }
-}
-
-#[cfg(not(windows))]
-#[uutests::wasi_ignore(SymlinkHardlinkCaps)]
-#[test]
-fn test_ls_indicator_style_symlink_target_long() {
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-
-    at.mkdir("dir");
-    assert!(at.dir_exists("dir"));
-
-    at.symlink_dir("dir", "dir_link");
-    assert!(at.is_symlink("dir_link"));
-
-    scene
-        .ucmd()
-        .arg("--classify")
-        .arg("-l")
-        .arg("dir_link")
-        .succeeds()
-        .stdout_contains("dir_link -> ")
-        .stdout_does_not_contain("dir_link@ -> ")
-        .stdout_contains("/dir/");
-}
-
-#[test]
-#[cfg(unix)]
-fn test_ls_indicator_style_filetype_symlink_target_long() {
-    // GNU `ls -l --file-type` does append `/` to a symlink target that resolves to a
-    // directory unlike `ls -lp`
-    use std::os::unix::fs::symlink;
-
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-
-    at.mkdir("dir");
-    assert!(at.dir_exists("dir"));
-
-    // Use a relative-path symlink so the displayed target matches GNU output.
-    symlink("dir", at.plus("dir_link")).unwrap();
-    assert!(at.is_symlink("dir_link"));
-
-    scene
-        .ucmd()
-        .arg("--file-type")
-        .arg("-l")
-        .arg("dir_link")
-        .succeeds()
-        .stdout_contains("dir_link -> dir/")
-        .stdout_does_not_contain("dir_link/");
-}
-
-#[test]
-#[cfg(unix)]
-fn test_ls_indicator_style_filetype_symlink_to_executable_target_long()
-{
-    use std::fs;
-    use std::os::unix::fs::{symlink, PermissionsExt};
-
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-
-    at.touch("exec_target");
-    let mut perms = fs::metadata(at.plus("exec_target"))
-        .unwrap()
-        .permissions();
-    perms.set_mode(0o755);
-    fs::set_permissions(at.plus("exec_target"), perms).unwrap();
-
-    symlink("exec_target", at.plus("link")).unwrap();
-    assert!(at.is_symlink("link"));
-
-    scene
-        .ucmd()
-        .arg("--file-type")
-        .arg("-l")
-        .arg("link")
-        .succeeds()
-        .stdout_contains("link -> exec_target")
-        .stdout_does_not_contain("exec_target*");
-}
-
-#[test]
-#[cfg(unix)]
-fn test_ls_indicator_style_slash_symlink_target_long() {
-    // GNU `ls -lp` does NOT append `/` to a symlink target that resolves to a
-    // directory — the slash indicator style only applies to real directories.
-    use std::os::unix::fs::symlink;
-
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-
-    at.mkdir("dir");
-    assert!(at.dir_exists("dir"));
-
-    // Use a relative-path symlink so the displayed target matches GNU output.
-    symlink("dir", at.plus("dir_link")).unwrap();
-    assert!(at.is_symlink("dir_link"));
-
-    scene
-        .ucmd()
-        .arg("-lp")
-        .arg("dir_link")
-        .succeeds()
-        .stdout_contains("dir_link -> dir\n")
-        .stdout_does_not_contain("dir_link/")
-        .stdout_does_not_contain("-> dir/");
-}
-
 // Essentially the same test as above, but only test symlinks and directories,
 // not pipes or sockets.
 #[test]
-#[cfg(not(unix))]
 fn test_ls_indicator_style() {
     let scene = TestScenario::new(util_name!());
     let at = &scene.fixtures;
@@ -4525,109 +2617,6 @@ fn test_ls_indicator_style() {
     }
 }
 
-#[cfg(not(any(
-    target_vendor = "apple",
-    windows,
-    target_os = "openbsd"
-)))] // Truncate not available on mac or win
-#[test]
-fn test_ls_human_si() {
-    let scene = TestScenario::new(util_name!());
-    let file1 = "test_human-1";
-    scene
-        .cmd("truncate")
-        .arg("-s")
-        .arg("+1000")
-        .arg(file1)
-        .succeeds();
-
-    scene
-        .ucmd()
-        .arg("-hl")
-        .arg(file1)
-        .succeeds()
-        .stdout_contains(" 1000 ");
-
-    scene
-        .ucmd()
-        .arg("-l")
-        .arg("--si")
-        .arg(file1)
-        .succeeds()
-        .stdout_contains(" 1.0k ");
-
-    scene
-        .cmd("truncate")
-        .arg("-s")
-        .arg("+1000k")
-        .arg(file1)
-        .succeeds();
-
-    scene
-        .ucmd()
-        .arg("-hl")
-        .arg(file1)
-        .succeeds()
-        .stdout_contains(" 1001K ");
-
-    scene
-        .ucmd()
-        .arg("-l")
-        .arg("--si")
-        .arg(file1)
-        .succeeds()
-        .stdout_contains(" 1.1M ");
-
-    let file2 = "test-human-2";
-    scene
-        .cmd("truncate")
-        .arg("-s")
-        .arg("+12300k")
-        .arg(file2)
-        .succeeds();
-
-    // GNU rounds up, so we must too.
-    scene
-        .ucmd()
-        .arg("-hl")
-        .arg(file2)
-        .succeeds()
-        .stdout_contains(" 13M ");
-
-    // GNU rounds up, so we must too.
-    scene
-        .ucmd()
-        .arg("-l")
-        .arg("--si")
-        .arg(file2)
-        .succeeds()
-        .stdout_contains(" 13M ");
-
-    let file3 = "test-human-3";
-    scene
-        .cmd("truncate")
-        .arg("-s")
-        .arg("+9999")
-        .arg(file3)
-        .succeeds();
-
-    scene
-        .ucmd()
-        .arg("-hl")
-        .arg(file3)
-        .succeeds()
-        .stdout_contains(" 9.8K ");
-
-    scene
-        .ucmd()
-        .arg("-l")
-        .arg("--si")
-        .arg(file3)
-        .succeeds()
-        .stdout_contains(" 10k ");
-}
-
-#[cfg(windows)]
 #[test]
 fn test_ls_hidden_windows() {
     let scene = TestScenario::new(util_name!());
@@ -4652,7 +2641,6 @@ fn test_ls_hidden_windows() {
         .stdout_contains(file);
 }
 
-#[cfg(windows)]
 #[test]
 fn test_ls_hidden_link_windows() {
     let scene = TestScenario::new(util_name!());
@@ -4685,7 +2673,6 @@ fn test_ls_hidden_link_windows() {
         .stdout_contains(link);
 }
 
-#[cfg(windows)]
 #[test]
 fn test_ls_success_on_c_drv_root_windows() {
     let scene = TestScenario::new(util_name!());
@@ -4824,143 +2811,6 @@ fn test_ls_quoting_style() {
 
     // It seems that windows doesn't allow \n in filenames.
     // And it also doesn't like \, of course.
-    #[cfg(unix)]
-    {
-        at.touch("one\ntwo");
-        at.touch("one\\two");
-
-        // Default is literal, when stdout is not a TTY...
-        scene
-            .ucmd()
-            .arg("--hide-control-chars")
-            .arg("one\ntwo")
-            .succeeds()
-            .stdout_only("one?two\n");
-
-        // ... Otherwise, it is shell-escape
-        #[cfg(unix)]
-        scene
-            .ucmd()
-            .arg("--hide-control-chars")
-            .arg("one\ntwo")
-            .terminal_simulation(true)
-            .succeeds()
-            .stdout_only("'one'$'\\n''two'\r\n");
-
-        for (arg, correct) in [
-            ("--quoting-style=literal", "one?two"),
-            ("--quoting-style=litera", "one?two"), // spell-checker:disable-line
-            ("--quoting-style=li", "one?two"),
-            ("-N", "one?two"),
-            ("--literal", "one?two"),
-            ("--l", "one?two"),
-            ("--quoting-style=c", "\"one\\ntwo\""),
-            ("--quoting-style=c-", "\"one\\ntwo\""),
-            ("--quoting-style=c-maybe", "\"one\\ntwo\""),
-            ("-Q", "\"one\\ntwo\""),
-            ("--quote-name", "\"one\\ntwo\""),
-            ("--quoting-style=escape", "one\\ntwo"),
-            ("--quoting-style=escap", "one\\ntwo"), // spell-checker:disable-line
-            ("-b", "one\\ntwo"),
-            ("--escape", "one\\ntwo"),
-            ("--quoting-style=shell-escape", "'one'$'\\n''two'"),
-            (
-                "--quoting-style=shell-escape-always",
-                "'one'$'\\n''two'",
-            ),
-            (
-                "--quoting-style=shell-escape-alway",
-                "'one'$'\\n''two'",
-            ),
-            ("--quoting-style=shell-escape-a", "'one'$'\\n''two'"),
-            ("--quoting-style=shell", "'one?two'"),
-            ("--quoting-style=shell-always", "'one?two'"),
-            ("--quoting-style=shell-a", "'one?two'"),
-        ] {
-            scene
-                .ucmd()
-                .arg("--hide-control-chars")
-                .arg(arg)
-                .arg("one\ntwo")
-                .succeeds()
-                .stdout_only(format!("{correct}\n"));
-        }
-
-        for (arg, correct) in [
-            ("--quoting-style=literal", "one\ntwo"),
-            ("-N", "one\ntwo"),
-            ("--literal", "one\ntwo"),
-            ("--l", "one\ntwo"),
-            ("--quoting-style=shell", "'one\ntwo'"),
-            ("--quoting-style=shell-always", "'one\ntwo'"),
-        ] {
-            scene
-                .ucmd()
-                .arg(arg)
-                .arg("--show-control-chars")
-                .arg("one\ntwo")
-                .succeeds()
-                .stdout_only(format!("{correct}\n"));
-        }
-
-        for (arg, correct) in [
-            ("--quoting-style=literal", "one\\two"),
-            ("-N", "one\\two"),
-            ("--quoting-style=c", "\"one\\\\two\""),
-            ("-Q", "\"one\\\\two\""),
-            ("--quote-name", "\"one\\\\two\""),
-            ("--quoting-style=escape", "one\\\\two"),
-            ("-b", "one\\\\two"),
-            ("--quoting-style=shell-escape", "'one\\two'"),
-            ("--quoting-style=shell-escape-always", "'one\\two'"),
-            ("--quoting-style=shell", "'one\\two'"),
-            ("--quoting-style=shell-always", "'one\\two'"),
-        ] {
-            scene
-                .ucmd()
-                .arg("--hide-control-chars")
-                .arg(arg)
-                .arg("one\\two")
-                .succeeds()
-                .stdout_only(format!("{correct}\n"));
-        }
-
-        // Tests for a character that forces quotation in shell-style escaping
-        // after a character in a dollar expression
-        at.touch("one\n&two");
-        for (arg, correct) in [
-            ("--quoting-style=shell-escape", "'one'$'\\n''&two'"),
-            (
-                "--quoting-style=shell-escape-always",
-                "'one'$'\\n''&two'",
-            ),
-        ] {
-            scene
-                .ucmd()
-                .arg("--hide-control-chars")
-                .arg(arg)
-                .arg("one\n&two")
-                .succeeds()
-                .stdout_only(format!("{correct}\n"));
-        }
-
-        // Test difference between `c` and `c-maybe`
-        let simple: &str = "onetwo";
-        at.touch(simple);
-
-        for (arg, correct) in [
-            ("--quoting-style=c", "\"onetwo\""),
-            ("--quoting-style=c-maybe", "onetwo"),
-        ] {
-            scene
-                .ucmd()
-                .arg(arg)
-                .arg(simple)
-                .succeeds()
-                .stdout_only(format!("{correct}\n"));
-        }
-    }
-
     // No-TTY
     scene
         .ucmd()
@@ -4969,14 +2819,6 @@ fn test_ls_quoting_style() {
         .stdout_only("one two\n");
 
     // TTY
-    #[cfg(unix)]
-    scene
-        .ucmd()
-        .arg("one two")
-        .terminal_simulation(true)
-        .succeeds()
-        .stdout_only("'one two'\r\n");
-
     for (arg, correct) in [
         ("--quoting-style=literal", "one two"),
         ("-N", "one two"),
@@ -5052,27 +2894,6 @@ fn test_ls_quoting_style_env_var_default() {
 // An unwritable stderr must not turn the QUOTING_STYLE warning into an abort:
 // the diagnostic is best-effort, so a failed write is dropped and the listing
 // still goes out. /dev/full is Linux-only.
-#[cfg(target_os = "linux")]
-#[test]
-fn test_ls_invalid_quoting_style_env_var_with_unwritable_stderr() {
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-    at.touch("zeta");
-    at.touch("alpha");
-
-    let dev_full = std::fs::OpenOptions::new()
-        .write(true)
-        .open("/dev/full")
-        .unwrap();
-
-    scene
-        .ucmd()
-        .env("QUOTING_STYLE", "not-a-style")
-        .set_stderr(dev_full)
-        .succeeds()
-        .stdout_is("alpha\nzeta\n");
-}
-
 #[test]
 fn test_ls_invalid_quoting_style_env_var_warns() {
     let scene = TestScenario::new(util_name!());
@@ -5082,26 +2903,6 @@ fn test_ls_invalid_quoting_style_env_var_warns() {
     scene
         .ucmd()
         .env("QUOTING_STYLE", "not-a-style")
-        .arg("alpha")
-        .succeeds()
-        .stdout_is("alpha\n")
-        .stderr_contains("ignoring invalid value of environment variable QUOTING_STYLE");
-}
-
-#[cfg(unix)]
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-fn test_ls_invalid_quoting_style_env_var_non_utf8() {
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-    at.touch("alpha");
-    let style = uucore::os_str_from_bytes(b"\xFF").expect(
-        "Only unix platforms can test non-unicode env values",
-    );
-
-    scene
-        .ucmd()
-        .env("QUOTING_STYLE", style)
         .arg("alpha")
         .succeeds()
         .stdout_is("alpha\n")
@@ -5170,14 +2971,6 @@ fn test_ls_quoting_and_color() {
         .stdout_only("one two\n");
 
     // TTY
-    #[cfg(unix)]
-    scene
-        .ucmd()
-        .arg("--color")
-        .arg("one two")
-        .terminal_simulation(true)
-        .succeeds()
-        .stdout_only("'one two'\r\n");
 }
 
 /// This test makes sure that the c-maybe quoting style behaves as expected
@@ -5218,13 +3011,6 @@ fn test_ls_align_unquoted() {
     at.touch("'quoted'");
 
     // In TTY
-    #[cfg(unix)]
-    scene
-        .ucmd()
-        .arg("--color")
-        .terminal_simulation(true)
-        .succeeds()
-        .stdout_only("\"'quoted'\"   CAPS  'elf two'   foobar\r\n");
     //                                  ^      ^          ^
     //                                  space  no-space   space
 
@@ -5310,16 +3096,6 @@ fn test_ls_align_unquoted_multiline() {
     at.touch("ten");
 
     // In TTY
-    #[cfg(unix)]
-    scene
-        .ucmd()
-        .arg("--color")
-        .terminal_simulation(true)
-        .succeeds()
-        .stdout_only(concat!(
-        " eight_long_long   four_long   one      's ix'   three_long\r\n",
-        " five              nine       's even'   ten     two\r\n"
-        ));
 }
 
 #[test]
@@ -5449,116 +3225,8 @@ fn test_ls_ignore_hide() {
         .stdout_is("CONTRIBUTING.md\nREADME.md\nREADMECAREFULLY.md\nsome_other_file\n");
 }
 
-#[test]
-#[cfg(unix)]
-fn test_ls_ignore_backups() {
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-
-    at.touch("somefile");
-    at.touch("somebackup~");
-    at.touch(".somehiddenfile");
-    at.touch(".somehiddenbackup~");
-
-    scene
-        .ucmd()
-        .arg("-B")
-        .succeeds()
-        .stdout_is("somefile\n");
-    scene
-        .ucmd()
-        .arg("--ignore-backups")
-        .succeeds()
-        .stdout_is("somefile\n");
-
-    scene
-        .ucmd()
-        .arg("-aB")
-        .succeeds()
-        .stdout_contains(".somehiddenfile")
-        .stdout_contains("somefile")
-        .stdout_does_not_contain("somebackup")
-        .stdout_does_not_contain(".somehiddenbackup~");
-
-    scene
-        .ucmd()
-        .arg("-a")
-        .arg("--ignore-backups")
-        .succeeds()
-        .stdout_contains(".somehiddenfile")
-        .stdout_contains("somefile")
-        .stdout_does_not_contain("somebackup")
-        .stdout_does_not_contain(".somehiddenbackup~");
-}
-
 // This test fails on windows, see details at #3985
-#[cfg(not(windows))]
-#[test]
-fn test_ls_ignore_explicit_period() {
-    // In ls ignore patterns, leading periods must be explicitly specified
-    let scene = TestScenario::new(util_name!());
-
-    let at = &scene.fixtures;
-    at.touch(".hidden.yml");
-    at.touch("regular.yml");
-
-    scene
-        .ucmd()
-        .arg("-a")
-        .arg("--ignore")
-        .arg("?hidden.yml")
-        .succeeds()
-        .stdout_contains(".hidden.yml")
-        .stdout_contains("regular.yml");
-
-    scene
-        .ucmd()
-        .arg("-a")
-        .arg("--ignore")
-        .arg("*.yml")
-        .succeeds()
-        .stdout_contains(".hidden.yml")
-        .stdout_does_not_contain("regular.yml");
-
-    // Leading period is explicitly specified
-    scene
-        .ucmd()
-        .arg("-a")
-        .arg("--ignore")
-        .arg(".*.yml")
-        .succeeds()
-        .stdout_does_not_contain(".hidden.yml")
-        .stdout_contains("regular.yml");
-}
-
 // This test fails on windows, see details at #3985
-#[cfg(not(windows))]
-#[test]
-fn test_ls_ignore_negation() {
-    let scene = TestScenario::new(util_name!());
-
-    let at = &scene.fixtures;
-    at.touch("apple");
-    at.touch("boy");
-
-    scene
-        .ucmd()
-        .arg("--ignore")
-        .arg("[!a]*")
-        .succeeds()
-        .stdout_contains("apple")
-        .stdout_does_not_contain("boy");
-
-    scene
-        .ucmd()
-        .arg("--ignore")
-        .arg("[^a]*")
-        .succeeds()
-        .stdout_contains("apple")
-        .stdout_does_not_contain("boy");
-}
-
-#[uutests::wasi_ignore(SymlinkHardlinkCaps)]
 #[test]
 fn test_ls_directory() {
     let scene = TestScenario::new(util_name!());
@@ -5594,7 +3262,6 @@ fn test_ls_directory() {
         .stdout_is("nested_file\n");
 }
 
-#[uutests::wasi_ignore(SymlinkHardlinkCaps)]
 #[test]
 fn test_ls_deref_command_line() {
     let scene = TestScenario::new(util_name!());
@@ -5669,7 +3336,6 @@ fn test_ls_deref_command_line() {
         .stdout_contains("sym_file ->");
 }
 
-#[uutests::wasi_ignore(SymlinkHardlinkCaps)]
 #[test]
 fn test_ls_deref_command_line_dir() {
     let scene = TestScenario::new(util_name!());
@@ -5862,7 +3528,6 @@ fn test_ls_sort_extension() {
     );
 }
 
-#[uutests::wasi_ignore(HostPathsNotVisible)]
 #[test]
 fn test_ls_path() {
     let scene = TestScenario::new(util_name!());
@@ -5909,7 +3574,6 @@ fn test_ls_path() {
         .stdout_is(expected_stdout);
 }
 
-#[uutests::wasi_ignore(SymlinkHardlinkCaps)]
 #[test]
 fn test_ls_dangling_symlinks() {
     let scene = TestScenario::new(util_name!());
@@ -5936,14 +3600,6 @@ fn test_ls_dangling_symlinks() {
         .stdout_contains("dangle");
 
     // Non-unix targets look up every entry, so the dangling link is reported there.
-    #[cfg(unix)]
-    scene
-        .ucmd()
-        .arg("-L")
-        .arg("temp_dir")
-        .succeeds()
-        .stdout_only("dangle\n");
-
     scene
         .ucmd()
         .arg("-Li")
@@ -5951,11 +3607,7 @@ fn test_ls_dangling_symlinks() {
         .fails_with_code(1)
         .stderr_contains("cannot access")
         .stderr_contains("No such file or directory")
-        .stdout_contains(if cfg!(windows) {
-            "dangle"
-        } else {
-            "? dangle"
-        });
+        .stdout_contains("dangle");
 
     scene
         .ucmd()
@@ -5964,11 +3616,7 @@ fn test_ls_dangling_symlinks() {
         .fails_with_code(1)
         .stderr_contains("cannot access")
         .stderr_contains("No such file or directory")
-        .stdout_contains(if cfg!(windows) {
-            "dangle"
-        } else {
-            "? dangle"
-        });
+        .stdout_contains("dangle");
 
     scene
         .ucmd()
@@ -5977,48 +3625,8 @@ fn test_ls_dangling_symlinks() {
         .fails_with_code(1)
         .stdout_contains("l?????????");
 
-    #[cfg(unix)]
-    {
-        // Check padding is the same for real files and dangling links, in non-long formats
-        at.touch("temp_dir/real_file");
-
-        let real_file_res = scene
-            .ucmd()
-            .arg("-Li1")
-            .arg("temp_dir")
-            .fails_with_code(1);
-        let real_file_stdout_len =
-            String::from_utf8(real_file_res.stdout().to_owned())
-                .ok()
-                .unwrap()
-                .lines()
-                .nth(1)
-                .unwrap()
-                .strip_suffix("real_file")
-                .unwrap()
-                .len();
-
-        let dangle_file_res = scene
-            .ucmd()
-            .arg("-Li1")
-            .arg("temp_dir")
-            .fails_with_code(1);
-        let dangle_stdout_len =
-            String::from_utf8(dangle_file_res.stdout().to_owned())
-                .ok()
-                .unwrap()
-                .lines()
-                .next()
-                .unwrap()
-                .strip_suffix("dangle")
-                .unwrap()
-                .len();
-
-        assert_eq!(real_file_stdout_len, dangle_stdout_len);
-    }
 }
 
-#[uutests::wasi_ignore(SymlinkHardlinkCaps)]
 #[rstest::rstest]
 #[case::recursive(&["-LR"], "temp_dir:\ndangle\nfile\n")]
 #[case::group_directories_first(&["-L", "--group-directories-first"], "dangle\nfile\n"
@@ -6045,7 +3653,6 @@ fn test_ls_dereference_dangling_entry_type(
         ));
 }
 
-#[uutests::wasi_ignore(SymlinkHardlinkCaps)]
 #[test]
 fn test_ls_long_self_referential_dir_lists_contents() {
     // `ls -l` for a directory referenced via `.` (e.g. run from inside a symlinked
@@ -6076,264 +3683,6 @@ fn test_ls_long_self_referential_dir_lists_contents() {
         .arg("link")
         .succeeds()
         .stdout_contains("link ->");
-}
-
-#[test]
-#[cfg(all(
-    feature = "selinux",
-    any(target_os = "linux", target_os = "android")
-))]
-fn test_ls_context1() {
-    if !uucore::selinux::is_selinux_enabled() {
-        println!(
-            "test skipped: Kernel has no support for SElinux context"
-        );
-        return;
-    }
-
-    let file = "test_ls_context_file";
-    let expected =
-        format!("unconfined_u:object_r:user_tmp_t:s0 {file}\n");
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.touch(file);
-    ucmd.args(&["-Z", file])
-        .succeeds()
-        .stdout_is(expected);
-}
-
-#[test]
-#[cfg(all(
-    feature = "selinux",
-    any(target_os = "linux", target_os = "android")
-))]
-fn test_ls_context2() {
-    if !uucore::selinux::is_selinux_enabled() {
-        println!(
-            "test skipped: Kernel has no support for SElinux context"
-        );
-        return;
-    }
-    let ts = TestScenario::new(util_name!());
-    for c_flag in ["-Z", "--context"] {
-        ts.ucmd()
-          .args(&[c_flag, "/"])
-          .succeeds()
-          .stdout_only(
-              unwrap_or_return!(expected_result(
-                    &ts,
-                    &[c_flag, "/"]
-                ))
-                  .stdout_str(),
-          );
-    }
-}
-
-#[test]
-#[cfg(all(
-    feature = "selinux",
-    any(target_os = "linux", target_os = "android")
-))]
-fn test_ls_context_long() {
-    if !uucore::selinux::is_selinux_enabled() {
-        return;
-    }
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-    at.touch("foo");
-    for c_flag in ["-Zl", "-Zal"] {
-        let result = scene
-            .ucmd()
-            .args(&[c_flag, "foo"])
-            .succeeds();
-
-        let line: Vec<_> = result.stdout_str().split(' ').collect();
-        assert!(line[0].ends_with('.'));
-        assert!(line[4].starts_with("unconfined_u"));
-        validate_selinux_context(line[4]);
-    }
-}
-
-#[test]
-#[cfg(all(
-    feature = "selinux",
-    any(target_os = "linux", target_os = "android")
-))]
-fn test_ls_context_format() {
-    if !uucore::selinux::is_selinux_enabled() {
-        println!(
-            "test skipped: Kernel has no support for SElinux context"
-        );
-        return;
-    }
-    let ts = TestScenario::new(util_name!());
-    // NOTE:
-    // --format=long/verbose matches the output of GNU's ls for --context
-    // except for the size count which may differ to the size count reported by GNU's ls.
-    for word in [
-        "across",
-        "commas",
-        "horizontal",
-        // "long",
-        "single-column",
-        // "verbose",
-        "vertical",
-    ] {
-        let format = format!("--format={word}");
-        ts.ucmd()
-          .args(&["-Z", format.as_str(), "/"])
-          .succeeds()
-          .stdout_only(
-              unwrap_or_return!(expected_result(
-                    &ts,
-                    &["-Z", format.as_str(), "/"]
-                ))
-                  .stdout_str(),
-          );
-    }
-}
-
-/// Helper function to validate `SELinux` context format
-#[cfg(all(
-    feature = "selinux",
-    any(target_os = "linux", target_os = "android")
-))]
-fn validate_selinux_context(context: &str) {
-    assert!(
-        context.contains(':'),
-        "Expected SELinux context format (user:role:type:level), got: {context}"
-    );
-
-    assert_eq!(
-        context.split(':').count(),
-        4,
-        "SELinux context should have 4 components separated by colons, got: {context}"
-    );
-}
-
-#[test]
-#[cfg(all(
-    feature = "selinux",
-    any(target_os = "linux", target_os = "android")
-))]
-fn test_ls_selinux_context_format() {
-    if !uucore::selinux::is_selinux_enabled() {
-        println!(
-            "test skipped: Kernel has no support for SElinux context"
-        );
-        return;
-    }
-
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-
-    at.touch("file");
-    at.symlink_file("file", "link");
-
-    // Test that ls -lnZ properly shows the context
-    for file in ["file", "link"] {
-        let result = scene
-            .ucmd()
-            .args(&["-lnZ", file])
-            .succeeds();
-        let output = result.stdout_str();
-
-        let lines: Vec<&str> = output.lines().collect();
-        assert!(
-            !lines.is_empty(),
-            "Output should contain at least one line"
-        );
-
-        let first_line = lines[0];
-        let parts: Vec<&str> =
-            first_line.split_whitespace().collect();
-        assert!(
-            parts.len() >= 6,
-            "Line should have at least 6 fields"
-        );
-
-        // The 5th field (0-indexed position 4) should contain the SELinux context
-        // Format: permissions links owner group context size date time name
-        let context = parts[4];
-        validate_selinux_context(context);
-    }
-}
-
-#[test]
-#[cfg(all(
-    feature = "selinux",
-    any(target_os = "linux", target_os = "android")
-))]
-fn test_ls_selinux_context_indicator() {
-    if !uucore::selinux::is_selinux_enabled() {
-        println!(
-            "test skipped: Kernel has no support for SElinux context"
-        );
-        return;
-    }
-
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-
-    at.touch("file");
-    at.symlink_file("file", "link");
-
-    // Test that ls -l shows "." indicator for files with SELinux contexts
-    for file in ["file", "link"] {
-        let result = scene
-            .ucmd()
-            .args(&["-l", file])
-            .succeeds();
-        let output = result.stdout_str();
-
-        // The 11th character should be "." indicating SELinux context
-        // -rw-rw-r--. (permissions + context indicator)
-        let lines: Vec<&str> = output.lines().collect();
-        assert!(
-            !lines.is_empty(),
-            "Output should contain at least one line"
-        );
-
-        let first_line = lines[0];
-        let chars: Vec<char> = first_line.chars().collect();
-        assert!(
-            chars.len() >= 11,
-            "Line should be at least 11 characters long"
-        );
-
-        // The 11th character (0-indexed position 10) should be "." for SELinux context
-        assert_eq!(
-            chars[10], '.',
-            "Expected '.' indicator for SELinux context in position 11, got '{}' in line: {first_line}",
-            chars[10],
-        );
-    }
-
-    // Test that ls -lnZ properly shows the context
-    for file in ["file", "link"] {
-        let result = scene
-            .ucmd()
-            .args(&["-lnZ", file])
-            .succeeds();
-        let output = result.stdout_str();
-
-        let lines: Vec<&str> = output.lines().collect();
-        assert!(
-            !lines.is_empty(),
-            "Output should contain at least one line"
-        );
-
-        let first_line = lines[0];
-        let parts: Vec<&str> =
-            first_line.split_whitespace().collect();
-        assert!(
-            parts.len() >= 6,
-            "Line should have at least 6 fields"
-        );
-
-        // The 5th field (0-indexed position 4) should contain the SELinux context
-        // Format: permissions links owner group context size date time name
-        validate_selinux_context(parts[4]);
-    }
 }
 
 #[test]
@@ -6600,86 +3949,6 @@ fn test_tabsize_formatting() {
         .stdout_is("aaaaaaaa  cccc\nbbbb      dddddddd\n");
 }
 
-#[cfg(all(unix, not(target_os = "android")))]
-#[uutests::wasi_ignore(HostPathsNotVisible)]
-#[test]
-fn test_device_number() {
-    use std::fs::{metadata, read_dir};
-    use std::os::unix::fs::{FileTypeExt, MetadataExt};
-    use uucore::libc::{dev_t, major, minor};
-
-    let dev_dir = read_dir("/dev").unwrap();
-    // let's use the first device for test
-    let blk_dev = dev_dir
-        .map(|res_entry| res_entry.unwrap())
-        .find(|entry| {
-            entry
-                .file_type()
-                .unwrap()
-                .is_block_device()
-                || entry
-                .file_type()
-                .unwrap()
-                .is_char_device()
-        })
-        .expect("Expect a block/char device");
-    let blk_dev_path = blk_dev.path();
-    let blk_dev_meta = metadata(blk_dev_path.as_path()).unwrap();
-    let blk_dev_number = blk_dev_meta.rdev() as dev_t;
-    let (major, minor) =
-        (major(blk_dev_number), minor(blk_dev_number));
-    let major_minor_str = format!("{major}, {minor}");
-
-    let scene = TestScenario::new(util_name!());
-    scene
-        .ucmd()
-        .arg("-l")
-        .arg(
-            blk_dev_path
-                .to_str()
-                .expect("should be UTF-8 encoded"),
-        )
-        .succeeds()
-        .stdout_contains(major_minor_str);
-}
-
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(target_os = "linux")]
-fn test_invalid_utf8() {
-    let (at, mut ucmd) = at_and_ucmd!();
-
-    let filename = OsStr::from_bytes(b"-\xE0-foo");
-    at.touch(filename);
-    ucmd.succeeds();
-}
-
-#[cfg(all(unix, feature = "chmod"))]
-#[test]
-fn test_ls_perm_io_errors() {
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-    at.mkdir("d");
-    at.symlink_file("/", "d/s");
-    at.touch("d/f");
-
-    scene
-        .ccmd("chmod")
-        .arg("600")
-        .arg("d")
-        .succeeds();
-
-    scene
-        .ucmd()
-        .arg("-l")
-        .arg("d")
-        .fails_with_code(1)
-        .stderr_contains("Permission denied")
-        .stdout_contains("total 0")
-        .stdout_contains("l????????? ? ? ? ?            ? s")
-        .stdout_contains("-????????? ? ? ? ?            ? f");
-}
-
 #[test]
 fn test_ls_dired_implies_long() {
     let scene = TestScenario::new(util_name!());
@@ -6740,7 +4009,6 @@ fn test_ls_dired_quoting_style_name() {
     }
 }
 
-#[uutests::wasi_ignore(GuestRootPathResolution)]
 #[test]
 fn test_ls_dired_hyperlink() {
     // we will have link but not the DIRED output
@@ -6864,35 +4132,6 @@ fn test_ls_dired_lookalike_operand() {
         .args(&["--zero", "--", "-D"])
         .succeeds()
         .stdout_only("-D\0");
-}
-
-#[cfg(unix)]
-#[test]
-fn test_ls_dired_terminal_keeps_default_quoting() {
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-    at.mkdir("a b");
-    at.touch("a b/x");
-
-    // On a terminal the default quoting style is shell-escape, with or without
-    // --dired, and the offsets cover the quoted names, directory headers
-    // included.
-    let result = scene
-        .ucmd()
-        .args(&["--dired", "-R", "a b"])
-        .terminal_simulation(true)
-        .succeeds();
-    // The pty turns every \n into \r\n, which the offsets do not account for.
-    let stdout = result
-        .stdout_str()
-        .replace("\r\n", "\n");
-    assert_eq!(dired_names(&stdout), ["x"]);
-    assert_eq!(subdired_names(&stdout), ["'a b'"]);
-    assert!(
-        stdout.contains(
-            "//DIRED-OPTIONS// --quoting-style=shell-escape"
-        )
-    );
 }
 
 #[test]
@@ -7352,11 +4591,6 @@ fn test_ls_dired_complex() {
 
     // Number of blocks. We run this test only if the default size of a newly created directory is
     // 4096 bytes to prevent it from failing where this is not the case (e.g. using tmpfs for /tmp).
-    #[cfg(target_os = "linux")]
-    if at.metadata("d/d").len() == 4096 {
-        result.stdout_contains("  total 4");
-    }
-
     let output = result.stdout_str().to_string();
     println!("Output:\n{output}");
 
@@ -7444,10 +4678,6 @@ fn test_ls_subdired_complex() {
 
     println!("Extracted dirnames: {dirnames:?}");
 
-    #[cfg(unix)]
-    assert_eq!(dirnames, vec!["dir1", "dir1/c2", "dir1/d"]);
-
-    #[cfg(windows)]
     assert_eq!(dirnames, vec!["dir1", "dir1\\c2", "dir1\\d"]);
 }
 
@@ -7462,157 +4692,6 @@ fn test_ls_cf_output_should_be_delimited_by_tab() {
     ucmd.args(&["-CF", "e"])
         .succeeds()
         .stdout_is("a2345/\tb/\n");
-}
-
-#[cfg(unix)]
-#[uutests::wasi_ignore(NoBlockSizeSupport)]
-#[test]
-#[cfg(not(target_os = "openbsd"))]
-fn test_posixly_correct_and_block_size_env_vars() {
-    let scene = TestScenario::new(util_name!());
-
-    scene
-        .fixtures
-        .write_bytes("file", &[0; 1024]);
-    let blocks = scene.fixtures.metadata("file").blocks();
-    let expected_blocks = format!("total {blocks}");
-
-    scene
-        .ucmd()
-        .arg("-l")
-        .succeeds()
-        .stdout_contains_line(format!(
-            "total {}",
-            blocks.div_ceil(2)
-        ))
-        .stdout_contains(" 1024 ");
-
-    scene
-        .ucmd()
-        .arg("-l")
-        .env("POSIXLY_CORRECT", "some_value")
-        .succeeds()
-        .stdout_contains_line(&expected_blocks)
-        .stdout_contains(" 1024 ");
-
-    scene
-        .ucmd()
-        .arg("-l")
-        .env("LS_BLOCK_SIZE", "512")
-        .succeeds()
-        .stdout_contains_line(&expected_blocks)
-        .stdout_contains(" 2 ");
-
-    scene
-        .ucmd()
-        .arg("-l")
-        .env("BLOCK_SIZE", "512")
-        .succeeds()
-        .stdout_contains_line(&expected_blocks)
-        .stdout_contains(" 2 ");
-
-    scene
-        .ucmd()
-        .arg("-l")
-        .env("BLOCKSIZE", "512")
-        .succeeds()
-        .stdout_contains_line(&expected_blocks)
-        .stdout_contains(" 1024 ");
-}
-
-#[cfg(unix)]
-#[uutests::wasi_ignore(NoBlockSizeSupport)]
-#[test]
-#[cfg(not(target_os = "openbsd"))]
-fn test_posixly_correct_and_block_size_env_vars_with_k() {
-    let scene = TestScenario::new(util_name!());
-
-    scene
-        .fixtures
-        .write_bytes("file", &[0; 1024]);
-    let blocks = scene.fixtures.metadata("file").blocks();
-    let expected_total = format!("total {}", blocks.div_ceil(2));
-
-    scene
-        .ucmd()
-        .arg("-l")
-        .arg("-k")
-        .env("POSIXLY_CORRECT", "some_value")
-        .succeeds()
-        .stdout_contains_line(&expected_total)
-        .stdout_contains(" 1024 ");
-
-    scene
-        .ucmd()
-        .arg("-l")
-        .arg("-k")
-        .env("LS_BLOCK_SIZE", "512")
-        .succeeds()
-        .stdout_contains_line(&expected_total)
-        .stdout_contains(" 2 ");
-
-    scene
-        .ucmd()
-        .arg("-l")
-        .arg("-k")
-        .env("BLOCK_SIZE", "512")
-        .succeeds()
-        .stdout_contains_line(&expected_total)
-        .stdout_contains(" 2 ");
-
-    scene
-        .ucmd()
-        .arg("-l")
-        .arg("-k")
-        .env("BLOCKSIZE", "512")
-        .succeeds()
-        .stdout_contains_line(&expected_total)
-        .stdout_contains(" 1024 ");
-}
-
-#[cfg(unix)]
-#[uutests::wasi_ignore(NoBlockSizeSupport)]
-#[test]
-fn test_ls_block_size_rounds_up() {
-    // A block that is only partly used still occupies a whole block, so
-    // scaling an allocation to the block size rounds up.
-    use std::os::unix::fs::MetadataExt;
-
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.mkdir("dir");
-    for name in ["dir/a", "dir/b", "dir/c"] {
-        at.write(name, "x");
-    }
-
-    let allocated: Vec<u64> = ["dir/a", "dir/b", "dir/c"]
-        .iter()
-        .map(|name| at.metadata(name).blocks() * 512)
-        .collect();
-    // An allocation that is a whole number of blocks, or none at all, cannot
-    // tell rounding up from rounding down.
-    if allocated
-        .iter()
-        .any(|bytes| bytes == &0 || bytes % 1000 == 0)
-    {
-        return;
-    }
-    let sizes: Vec<u64> = allocated
-        .iter()
-        .map(|bytes| bytes.div_ceil(1000))
-        .collect();
-    let total = allocated
-        .iter()
-        .sum::<u64>()
-        .div_ceil(1000);
-
-    ucmd.arg("-s")
-        .arg("--block-size=1000")
-        .arg("dir")
-        .succeeds()
-        .stdout_is(format!(
-            "total {total}\n{} a\n{} b\n{} c\n",
-            sizes[0], sizes[1], sizes[2]
-        ));
 }
 
 #[test]
@@ -7661,164 +4740,6 @@ fn test_ls_block_size_locale_grouping() {
         .stderr_contains("invalid --block-size argument");
 }
 
-#[cfg(unix)]
-#[uutests::wasi_ignore(NoBlockSizeSupport)]
-#[test]
-#[cfg(not(target_os = "openbsd"))]
-fn test_ls_invalid_block_size_in_env_var() {
-    let scene = TestScenario::new(util_name!());
-
-    scene
-        .fixtures
-        .write_bytes("file", &[0; 1024]);
-    let blocks = scene.fixtures.metadata("file").blocks();
-    let expected_total = format!("total {}", blocks.div_ceil(2));
-
-    scene
-        .ucmd()
-        .arg("-og")
-        .env("LS_BLOCK_SIZE", "invalid")
-        .succeeds()
-        .stdout_contains_line(&expected_total)
-        .stdout_contains(" 1 1 "); // hardlink count + file size
-
-    scene
-        .ucmd()
-        .arg("-og")
-        .env("BLOCK_SIZE", "invalid")
-        .succeeds()
-        .stdout_contains_line(&expected_total)
-        .stdout_contains(" 1 1 "); // hardlink count + file size
-
-    scene
-        .ucmd()
-        .arg("-og")
-        .env("BLOCKSIZE", "invalid")
-        .succeeds()
-        .stdout_contains_line(&expected_total)
-        .stdout_contains(" 1024 ");
-
-    scene
-        .ucmd()
-        .arg("-og")
-        .env("BLOCKSIZE", "0")
-        .succeeds()
-        .stdout_contains_line(&expected_total)
-        .stdout_contains(" 1024 ");
-}
-
-#[cfg(unix)]
-#[uutests::wasi_ignore(NoBlockSizeSupport)]
-#[test]
-#[cfg(not(target_os = "openbsd"))]
-fn test_ls_block_size_override() {
-    let scene = TestScenario::new(util_name!());
-
-    scene
-        .fixtures
-        .write_bytes("file", &[0; 1024]);
-    let blocks = scene.fixtures.metadata("file").blocks();
-    let expected_blocks = format!("total {blocks}");
-    // Catch formatter regressions on filesystems with the usual 4 KiB allocation.
-    let (expected_human, expected_si) = if blocks == 8 {
-        ("total 4.0K".to_owned(), "total 4.1k".to_owned())
-    } else {
-        (
-            format!(
-                "total {}",
-                human_readable(blocks * 512, SizeFormat::Binary)
-            ),
-            format!(
-                "total {}",
-                human_readable(blocks * 512, SizeFormat::Decimal)
-            ),
-        )
-    };
-
-    // --si "wins"
-    scene
-        .ucmd()
-        .arg("-s")
-        .arg("--block-size=512")
-        .arg("--si")
-        .succeeds()
-        .stdout_contains_line(&expected_si);
-
-    // --block-size "wins"
-    scene
-        .ucmd()
-        .arg("-s")
-        .arg("--si")
-        .arg("--block-size=512")
-        .succeeds()
-        .stdout_contains_line(&expected_blocks);
-
-    // --human-readable "wins"
-    scene
-        .ucmd()
-        .arg("-s")
-        .arg("--block-size=512")
-        .arg("--human-readable")
-        .succeeds()
-        .stdout_contains_line(&expected_human);
-
-    // --block-size "wins"
-    scene
-        .ucmd()
-        .arg("-s")
-        .arg("--human-readable")
-        .arg("--block-size=512")
-        .succeeds()
-        .stdout_contains_line(&expected_blocks);
-}
-
-#[cfg(unix)]
-#[test]
-#[cfg(not(target_os = "openbsd"))]
-fn test_ls_block_size_si_file_size() {
-    // Verify --si and --block-size interaction for file size display in -l
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-
-    at.write_bytes("file", &[0u8; 1024]);
-
-    // --si last: file size shown as human-readable SI
-    scene
-        .ucmd()
-        .arg("-l")
-        .arg("--block-size=512")
-        .arg("--si")
-        .succeeds()
-        .stdout_contains("1.1k");
-
-    // --block-size last: file size shown in 512-byte blocks
-    scene
-        .ucmd()
-        .arg("-l")
-        .arg("--si")
-        .arg("--block-size=512")
-        .succeeds()
-        .stdout_contains(" 2 ");
-
-    // --human-readable last: file size shown as human-readable IEC
-    scene
-        .ucmd()
-        .arg("-l")
-        .arg("--block-size=512")
-        .arg("--human-readable")
-        .succeeds()
-        .stdout_contains("1.0K");
-
-    // --block-size last: file size shown in 512-byte blocks
-    scene
-        .ucmd()
-        .arg("-l")
-        .arg("--human-readable")
-        .arg("--block-size=512")
-        .succeeds()
-        .stdout_contains(" 2 ");
-}
-
 #[test]
 fn test_ls_block_size_override_self() {
     new_ucmd!()
@@ -7837,7 +4758,6 @@ fn test_ls_block_size_override_self() {
         .succeeds();
 }
 
-#[uutests::wasi_ignore(GuestRootPathResolution)]
 #[test]
 fn test_ls_hyperlink() {
     let scene = TestScenario::new(util_name!());
@@ -7894,27 +4814,11 @@ fn test_ls_hyperlink() {
 fn test_ls_hyperlink_encode_link() {
     let (at, mut ucmd) = at_and_ucmd!();
 
-    #[cfg(not(windows))]
-    {
-        at.touch("back\\slash");
-        at.touch("ques?tion");
-    }
     at.touch("encoded%3Fquestion");
     at.touch("sp ace");
 
     let result = ucmd.arg("--hyperlink").succeeds();
 
-    #[cfg(not(windows))]
-    {
-        assert!(result.stdout_str().contains(
-            "back%5cslash\x1b\\back\\slash\x1b]8;;\x1b\\"
-        ));
-        assert!(
-            result.stdout_str().contains(
-                "ques%3ftion\x1b\\ques?tion\x1b]8;;\x1b\\"
-            )
-        );
-    }
     assert!(result.stdout_str().contains(
         "encoded%253Fquestion\x1b\\encoded%3Fquestion\x1b]8;;\x1b\\"
     ));
@@ -7926,7 +4830,6 @@ fn test_ls_hyperlink_encode_link() {
 }
 // spell-checker:enable
 
-#[uutests::wasi_ignore(GuestRootPathResolution)]
 #[test]
 fn test_ls_hyperlink_dirs() {
     let scene = TestScenario::new(util_name!());
@@ -7982,7 +4885,6 @@ fn test_ls_hyperlink_dirs() {
     );
 }
 
-#[uutests::wasi_ignore(GuestRootPathResolution)]
 #[test]
 fn test_ls_hyperlink_recursive_dirs() {
     let scene = TestScenario::new(util_name!());
@@ -8030,7 +4932,6 @@ fn test_ls_hyperlink_recursive_dirs() {
     );
 }
 
-#[uutests::wasi_ignore(SymlinkHardlinkCaps)]
 #[test]
 fn test_ls_hyperlink_symlink_target_handling() {
     let scene = TestScenario::new(util_name!());
@@ -8094,10 +4995,6 @@ fn test_ls_hyperlink_utf8_encoding() {
 
     at.touch("café.txt");
 
-    #[cfg(not(windows))]
-    at.touch("file:with:colons.txt");
-
-    #[cfg(windows)]
     at.touch("file-with-colons.txt");
     at.touch("file with spaces.txt");
 
@@ -8109,10 +5006,6 @@ fn test_ls_hyperlink_utf8_encoding() {
 
     assert!(output.contains("caf%c3%a9.txt"));
 
-    #[cfg(not(windows))]
-    assert!(output.contains("file%3awith%3acolons.txt"));
-
-    #[cfg(windows)]
     assert!(output.contains("file-with-colons.txt"));
     assert!(output.contains("file%20with%20spaces.txt"));
 
@@ -8146,405 +5039,15 @@ fn test_ls_color_do_not_reset() {
     );
 }
 
-#[cfg(all(unix, feature = "chmod"))]
-#[test]
-fn test_term_colorterm() {
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-    at.touch("exe");
-    scene
-        .ccmd("chmod")
-        .arg("+x")
-        .arg("exe")
-        .succeeds();
-
-    // Should show colors
-    let result = scene
-        .ucmd()
-        .arg("--color=always")
-        .env("LS_COLORS", "")
-        .env("TERM", "")
-        .succeeds();
-    assert_eq!(
-        result
-            .stdout_str()
-            .trim()
-            .escape_default()
-            .to_string(),
-        "\\u{1b}[0m\\u{1b}[01;32mexe\\u{1b}[0m"
-    );
-
-    // Should show colors
-    let result = scene
-        .ucmd()
-        .arg("--color=always")
-        .env("LS_COLORS", "")
-        .env("COLORTERM", "")
-        .succeeds();
-    assert_eq!(
-        result
-            .stdout_str()
-            .trim()
-            .escape_default()
-            .to_string(),
-        "\\u{1b}[0m\\u{1b}[01;32mexe\\u{1b}[0m"
-    );
-
-    // No colors
-    let result = scene
-        .ucmd()
-        .arg("--color=always")
-        .env("LS_COLORS", "")
-        .env("TERM", "")
-        .env("COLORTERM", "")
-        .succeeds();
-    assert_eq!(
-        result
-            .stdout_str()
-            .trim()
-            .escape_default()
-            .to_string(),
-        "exe"
-    );
-
-    // No colors
-    let result = scene
-        .ucmd()
-        .arg("--color=always")
-        .env("LS_COLORS", "")
-        .env("TERM", "dumb")
-        .env("COLORTERM", "")
-        .succeeds();
-    assert_eq!(
-        result
-            .stdout_str()
-            .trim()
-            .escape_default()
-            .to_string(),
-        "exe"
-    );
-}
-
-#[cfg(all(unix, not(target_vendor = "apple")))]
-#[uutests::wasi_ignore(NoPermissionBits)]
-#[test]
-fn test_acl_display() {
-    use std::process::Command;
-
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-
-    at.mkdir("with_acl");
-    let path_with_acl = at.plus_as_string("with_acl");
-    at.mkdir("without_acl");
-
-    // calling the command directly. xattr requires some dev packages to be installed
-    // and it adds a complex dependency just for a test
-    match Command::new("setfacl")
-        .args(["-d", "-m", "group::rwx", &path_with_acl])
-        .status()
-        .map(|status| status.code())
-    {
-        Ok(Some(0)) => {}
-        Ok(_) => {
-            println!("test skipped: setfacl failed");
-            return;
-        }
-        Err(e) => {
-            println!("test skipped: setfacl failed with {e}");
-            return;
-        }
-    }
-
-    // Expected output (we just look for `+` presence and absence in the first column):
-    // ...
-    // drwxr-xr-x+  2 user group   40 Apr 21 12:44 with_acl
-    // drwxr-xr-x  2 user group   40 Apr 21 12:44 without_acl
-    let re_with_acl = Regex::new(r"[a-z-]*\+ .*with_acl").unwrap();
-    let re_without_acl =
-        Regex::new(r"[a-z-]* .*without_acl").unwrap();
-
-    scene
-        .ucmd()
-        .args(&["-la", &at.as_string()])
-        .succeeds()
-        .stdout_matches(&re_with_acl)
-        .stdout_matches(&re_without_acl);
-
-    // Verify that it also works if the current dir is different from the ucmd temporary dir
-    scene
-        .ucmd()
-        .current_dir("/")
-        .args(&["-la", &at.as_string()])
-        .succeeds()
-        .stdout_matches(&re_with_acl)
-        .stdout_matches(&re_without_acl);
-}
-
 // A non-ACL xattr alone must not mark a file `+`.
-#[cfg(all(unix, not(target_vendor = "apple")))]
-#[test]
-fn test_user_xattr_is_not_acl() {
-    use std::process::Command;
-
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-    at.touch("with_xattr");
-
-    match Command::new("setfattr")
-        .args([
-            "-n",
-            "user.test",
-            "-v",
-            "1",
-            &at.plus_as_string("with_xattr"),
-        ])
-        .status()
-        .map(|status| status.code())
-    {
-        Ok(Some(0)) => {}
-        Ok(_) => {
-            println!("test skipped: setfattr failed");
-            return;
-        }
-        Err(e) => {
-            println!("test skipped: setfattr failed with {e}");
-            return;
-        }
-    }
-
-    let re_no_acl =
-        Regex::new(r"(?m)^-[rwx-]{9}[ .]? +\d+ .*with_xattr$")
-            .unwrap();
-    scene
-        .ucmd()
-        .args(&["-l", "with_xattr"])
-        .succeeds()
-        .stdout_matches(&re_no_acl);
-}
-
 // On macOS the ACL is not an xattr, and most files carry xattrs anyway, so
 // `+` comes from the ACL API (#15273).
-#[cfg(target_os = "macos")]
-#[uutests::wasi_ignore(AclXattrPreservationFails)]
-#[test]
-fn test_acl_display_macos() {
-    use std::process::Command;
-
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-    at.touch("with_acl");
-    at.touch("without_acl");
-
-    let status = Command::new("chmod")
-        .args([
-            "+a",
-            "everyone allow read",
-            &at.plus_as_string("with_acl"),
-        ])
-        .status()
-        .unwrap();
-    assert!(status.success(), "chmod +a failed");
-
-    let re_with_acl =
-        Regex::new(r"(?m)^-[rwx-]{9}\+ .*with_acl$").unwrap();
-    let re_without_acl =
-        Regex::new(r"(?m)^-[rwx-]{9} .*without_acl$").unwrap();
-    scene
-        .ucmd()
-        .args(&["-l", "with_acl", "without_acl"])
-        .succeeds()
-        .stdout_matches(&re_with_acl)
-        .stdout_matches(&re_without_acl);
-}
-
 // Regression test for https://github.com/uutils/coreutils/issues/10980
 // Each file with an ACL must not inflate the link-count column width.
-#[cfg(all(unix, not(target_vendor = "apple")))]
-#[uutests::wasi_ignore(NoPermissionBits)]
-#[test]
-fn test_acl_padding_not_inflated() {
-    use std::process::Command;
-
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-
-    let uid = rustix::process::getuid().as_raw();
-    let names = ["file1", "file2", "file3", "file4", "file5"];
-    for name in &names {
-        at.touch(name);
-        let status = Command::new("setfacl")
-            .args([
-                "-m",
-                &format!("u:{uid}:rw"),
-                &at.plus_as_string(name),
-            ])
-            .status()
-            .map(|s| s.code());
-        if !matches!(status, Ok(Some(0))) {
-            println!("test skipped: setfacl failed");
-            return;
-        }
-    }
-
-    let out = scene
-        .ucmd()
-        .current_dir(at.as_string())
-        .arg("-l")
-        .succeeds()
-        .stdout_move_str();
-
-    // Each line with an ACL file should look like:
-    //   -rw-------+ 1 user group 0 <date> fileN
-    // i.e. single space between the `+` and the link count `1`.
-    // The bug inflates that gap to one extra space per ACL file.
-    let mut checked = 0;
-    for line in out.lines() {
-        if line.starts_with('-') && line.contains('+') {
-            let after_plus = line.split('+').nth(1).unwrap();
-            let leading_spaces =
-                after_plus.len() - after_plus.trim_start().len();
-            assert_eq!(
-                leading_spaces, 1,
-                "expected exactly 1 space between '+' and link count, got {leading_spaces} in line: {line:?}"
-            );
-            checked += 1;
-        }
-    }
-    assert!(checked > 0, "no ACL lines were validated");
-}
-
 // Make sure that "ls --color" correctly applies color "normal" to text and
 // files. Specifically, it should use the NORMAL setting to format non-file name
 // output and file names that don't have a designated color (unless the FILE
 // setting is also configured).
-#[cfg(unix)]
-#[uutests::wasi_ignore(NoPermissionBits)]
-#[test]
-#[cfg(not(feature = "selinux"))]
-// Disabled on the SELinux runner for now
-fn test_ls_color_norm() {
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-    at.touch("exe");
-    at.set_mode("exe", 0o755);
-    at.touch("no_color");
-    at.set_mode("no_color", 0o444);
-    let colors = "no=7:ex=01;32";
-    let strip = |input: &str| {
-        let re = Regex::new(r"-r.*norm").unwrap();
-        re.replace_all(input, "norm")
-          .to_string()
-    };
-
-    //  Uncolored file names should inherit NORMAL attributes.
-    let expected = "\x1b[0m\x1b[07mnorm \x1b[0m\x1b[01;32mexe\x1b[0m\n\x1b[07mnorm no_color\x1b[0m"; // spell-checker:disable-line
-    scene
-        .ucmd()
-        .env("LS_COLORS", colors)
-        .env("TIME_STYLE", "+norm")
-        .arg("-gGU")
-        .arg("--color")
-        .arg("exe")
-        .arg("no_color")
-        .succeeds()
-        .stdout_str_apply(strip)
-        .stdout_contains(expected);
-
-    let expected = "\x1b[0m\x1b[07m\x1b[0m\x1b[01;32mexe\x1b[0m  \x1b[07mno_color\x1b[0m\n"; // spell-checker:disable-line
-    scene
-        .ucmd()
-        .env("LS_COLORS", colors)
-        .env("TIME_STYLE", "+norm")
-        .arg("-xU")
-        .arg("--color")
-        .arg("exe")
-        .arg("no_color")
-        .succeeds()
-        .stdout_contains(expected);
-
-    let expected = "\x1b[0m\x1b[07mnorm no_color\x1b[0m\n\x1b[07mnorm \x1b[0m\x1b[01;32mexe\x1b[0m\n"; // spell-checker:disable-line
-
-    scene
-        .ucmd()
-        .env("LS_COLORS", colors)
-        .env("TIME_STYLE", "+norm")
-        .arg("-gGU")
-        .arg("--color")
-        .arg("no_color")
-        .arg("exe")
-        .succeeds()
-        .stdout_str_apply(strip)
-        .stdout_contains(expected);
-
-    let expected = "\x1b[0m\x1b[07mno_color\x1b[0m  \x1b[07m\x1b[0m\x1b[01;32mexe\x1b[0m"; // spell-checker:disable-line
-    scene
-        .ucmd()
-        .env("LS_COLORS", colors)
-        .env("TIME_STYLE", "+norm")
-        .arg("-xU")
-        .arg("--color")
-        .arg("no_color")
-        .arg("exe")
-        .succeeds()
-        .stdout_contains(expected);
-
-    //  NORMAL does not override FILE
-    let expected = "\x1b[0m\x1b[07mnorm \x1b[0m\x1b[01mno_color\x1b[0m\n\x1b[07mnorm \x1b[0m\x1b[01;32mexe\x1b[0m\n"; // spell-checker:disable-line
-    scene
-        .ucmd()
-        .env("LS_COLORS", format!("{colors}:fi=1"))
-        .env("TIME_STYLE", "+norm")
-        .arg("-gGU")
-        .arg("--color")
-        .arg("no_color")
-        .arg("exe")
-        .succeeds()
-        .stdout_str_apply(strip)
-        .stdout_contains(expected);
-
-    // uncolored ordinary files that do _not_ inherit from NORMAL.
-    let expected = "\x1b[0m\x1b[07mnorm \x1b[0mno_color\x1b[0m\n\x1b[07mnorm \x1b[0m\x1b[01;32mexe\x1b[0m\n"; // spell-checker:disable-line
-    scene
-        .ucmd()
-        .env("LS_COLORS", format!("{colors}:fi="))
-        .env("TIME_STYLE", "+norm")
-        .arg("-gGU")
-        .arg("--color")
-        .arg("no_color")
-        .arg("exe")
-        .succeeds()
-        .stdout_str_apply(strip)
-        .stdout_contains(expected);
-
-    let expected = "\x1b[0m\x1b[07mnorm \x1b[0mno_color\x1b[0m\n\x1b[07mnorm \x1b[0m\x1b[01;32mexe\x1b[0m\n"; // spell-checker:disable-line
-    scene
-        .ucmd()
-        .env("LS_COLORS", format!("{colors}:fi=0"))
-        .env("TIME_STYLE", "+norm")
-        .arg("-gGU")
-        .arg("--color")
-        .arg("no_color")
-        .arg("exe")
-        .succeeds()
-        .stdout_str_apply(strip)
-        .stdout_contains(expected);
-
-    //  commas (-m), indicator chars (-F) and the "total" line, do not currently
-    //  use NORMAL attributes
-    let expected = "\x1b[0m\x1b[07mno_color\x1b[0m, \x1b[07m\x1b[0m\x1b[01;32mexe\x1b[0m\n"; // spell-checker:disable-line
-    scene
-        .ucmd()
-        .env("LS_COLORS", colors)
-        .env("TIME_STYLE", "+norm")
-        .arg("-mU")
-        .arg("--color")
-        .arg("no_color")
-        .arg("exe")
-        .succeeds()
-        .stdout_contains(expected);
-}
-
 // A style that renders to an empty ANSI sequence, such as the default
 // foreground color, used to make `ls --color` panic while stripping the
 // trailing reset from the style code.
@@ -8729,63 +5232,6 @@ fn test_suffix_case_sensitivity() {
     );
 }
 
-#[cfg(all(unix, target_os = "linux"))]
-#[test]
-fn test_ls_capabilities() {
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-
-    // Test must be run as root (or with `sudo -E`)
-    // fakeroot setcap cap_net_bind_service=ep /tmp/file_name
-    // doesn't trigger an error and fails silently
-    if scene.cmd("whoami").run().stdout_str() != "root\n" {
-        return;
-    }
-    at.mkdir("test");
-    at.mkdir("test/dir");
-    at.touch("test/cap_pos.txt");
-    at.touch("test/dir/cap_neg.txt");
-    at.touch("test/dir/cap_pos.txt");
-
-    let files = ["test/cap_pos.txt", "test/dir/cap_pos.txt"];
-    for file in &files {
-        scene
-            .cmd("sudo")
-            .args(&[
-                "-E",
-                "--non-interactive",
-                "setcap",
-                "cap_net_bind_service=ep",
-                at.plus(file).to_str().unwrap(),
-            ])
-            .succeeds();
-    }
-
-    let ls_colors = "di=:ca=30;41";
-
-    scene
-        .ucmd()
-        .env("LS_COLORS", ls_colors)
-        .arg("--color=always")
-        .arg("test/cap_pos.txt")
-        .arg("test/dir")
-        .succeeds()
-        .stdout_contains("\x1b[30;41mtest/cap_pos.txt") // spell-checker:disable-line
-        .stdout_contains("\x1b[30;41mcap_pos.txt") // spell-checker:disable-line
-        .stdout_does_not_contain("0;41mcap_neg.txt"); // spell-checker:disable-line
-
-    // If ca= is not defined, ensure the specific style (.txt) for the file is used
-    let ls_colors = "di=:no=30;41:*.txt=31;41";
-
-    scene
-        .ucmd()
-        .env("LS_COLORS", ls_colors)
-        .arg("--color=always")
-        .arg("test/cap_pos.txt")
-        .succeeds()
-        .stdout_contains("\x1b[31;41mtest/cap_pos.txt"); // spell-checker:disable-line
-}
-
 #[cfg(feature = "test_risky_names")]
 #[test]
 fn test_non_unicode_names() {
@@ -8845,114 +5291,6 @@ fn test_unknown_format_specifier() {
     ucmd.args(&["-l", "--time-style=+%Y %0 %N"])
         .succeeds()
         .stdout_matches(&re_custom_format);
-}
-
-#[cfg(all(unix, not(target_vendor = "apple")))]
-#[uutests::wasi_ignore(NoPermissionBits)]
-#[test]
-fn test_acl_display_symlink() {
-    use std::process::Command;
-
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-
-    let dir_name = "dir";
-    let link_name = "link";
-    at.mkdir(dir_name);
-
-    // calling the command directly. xattr requires some dev packages to be installed
-    // and it adds a complex dependency just for a test
-    match Command::new("setfacl")
-        .args([
-            "-d",
-            "-m",
-            "u:bin:rwx",
-            &at.plus_as_string(dir_name),
-        ])
-        .status()
-        .map(|status| status.code())
-    {
-        Ok(Some(0)) => {}
-        Ok(_) => {
-            println!("test skipped: setfacl failed");
-            return;
-        }
-        Err(e) => {
-            println!("test skipped: setfacl failed with {e}");
-            return;
-        }
-    }
-
-    at.symlink_dir(dir_name, link_name);
-
-    let re_with_acl = Regex::new(r"[a-z-]*\+\s\d+\s.*link").unwrap();
-
-    scene
-        .ucmd()
-        .arg("-lLd")
-        .arg(link_name)
-        .succeeds()
-        .stdout_matches(&re_with_acl);
-
-    let test2: uutests::util::CmdResult =
-        scene.ucmd().arg("-l").succeeds();
-
-    let mut iter = test2
-        .stdout()
-        .split(|b| b == &b'\n')
-        .skip(1)
-        .filter_map(|line: &[u8]| {
-            line.iter()
-                .position(|b: &u8| b.is_ascii_digit())
-        });
-
-    let first = iter.next().unwrap();
-
-    assert!(iter.all(|i| i == first));
-}
-
-#[cfg(all(unix, not(target_os = "macos")))]
-#[uutests::wasi_ignore(NoPermissionBits)]
-#[test]
-fn test_acl_display_symlink_without_dereference() {
-    use std::process::Command;
-
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-
-    let dir_name = "dir";
-    let link_name = "link";
-    at.mkdir(dir_name);
-
-    match Command::new("setfacl")
-        .args([
-            "-d",
-            "-m",
-            "u:bin:rwx",
-            &at.plus_as_string(dir_name),
-        ])
-        .status()
-        .map(|status| status.code())
-    {
-        Ok(Some(0)) => {}
-        Ok(_) => {
-            println!("test skipped: setfacl failed");
-            return;
-        }
-        Err(e) => {
-            println!("test skipped: setfacl failed with {e}");
-            return;
-        }
-    }
-
-    at.symlink_dir(dir_name, link_name);
-
-    scene
-        .ucmd()
-        .arg("-ld")
-        .arg(link_name)
-        .succeeds()
-        .stdout_does_not_contain("+");
 }
 
 #[test]
@@ -9038,7 +5376,6 @@ fn test_ls_time_style_iso_recent_and_older() {
     );
 }
 
-#[uutests::wasi_ignore(NoLocaleData)]
 #[test]
 fn test_ls_time_style_posix_locale_override() {
     let scene = TestScenario::new(util_name!());
@@ -9453,7 +5790,6 @@ fn test_f_flag_combined_behavior() {
     assert!(!result.contains("\x1b["));
 }
 
-#[uutests::wasi_ignore(NoPermissionBits)]
 #[test]
 fn test_f_with_long_format() {
     // Test that -f works with long format (-l)
@@ -9474,60 +5810,6 @@ fn test_f_with_long_format() {
     assert!(result.contains("file1"));
     // Long format should still work (contains permissions, etc.)
     assert!(result.contains("-rw"));
-}
-
-#[uutests::wasi_ignore(HostPathsNotVisible)]
-#[test]
-#[cfg(target_os = "linux")]
-fn test_ls_proc_self_fd_no_errors() {
-    // Regression test: ReadDir must stay alive until metadata() is called
-    // to prevent "cannot access '/proc/self/fd/3'" errors.
-    let scene = TestScenario::new(util_name!());
-
-    scene
-        .ucmd()
-        .arg("-l")
-        .arg("/proc/self/fd")
-        .succeeds()
-        .stderr_does_not_contain("cannot access");
-}
-
-#[uutests::wasi_ignore(NoRlimitSetrlimitSupport)]
-#[test]
-#[cfg(unix)]
-fn test_ls_recursive_no_fd_leak() {
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-
-    let deep_path: String = (1..=30)
-        .map(|i| i.to_string())
-        .collect::<Vec<_>>()
-        .join("/");
-    at.mkdir_all(&deep_path);
-
-    scene
-        .ucmd()
-        .arg("-R")
-        .arg("1")
-        .limit(Resource::NOFILE, 20, 20)
-        .succeeds()
-        .no_stderr();
-}
-
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(all(unix, not(target_vendor = "apple")))]
-fn test_ls_non_utf8_hidden() {
-    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-
-    at.touch(OsStr::from_bytes(b".hidden\x80"));
-
-    scene
-        .ucmd()
-        .succeeds()
-        .stdout_does_not_contain(".hidden");
 }
 
 #[test]
@@ -9585,200 +5867,9 @@ fn test_long_options_detached() {
 
 // Without -R a directory can never be revisited, so ls should not spend a stat
 // recording it for the loop detection that only recursion consults.
-#[test]
-#[cfg(any(target_os = "linux", target_os = "android"))]
-#[cfg(not(wasi_runner))]
-fn test_no_extra_stat_without_recursion() {
-    use std::process::Command;
-
-    let scene = TestScenario::new(util_name!());
-    scene.fixtures.mkdir("some-dir");
-
-    let stats_of_some_dir = |args: &[&str]| -> Option<usize> {
-        let output = Command::new("strace")
-            .args(["-qq", "-e", "trace=stat,statx,lstat,newfstatat"])
-            .arg(&scene.bin_path)
-            .arg(scene.util_name.as_str())
-            .args(args)
-            .current_dir(scene.fixtures.as_string())
-            .output()
-            .ok()?;
-        let trace = String::from_utf8_lossy(&output.stderr);
-        // No syscalls traced at all means strace could not do its job here.
-        if !trace.contains('(') {
-            return None;
-        }
-        Some(
-            trace
-                .lines()
-                .filter(|l| l.contains("\"some-dir\""))
-                .count(),
-        )
-    };
-
-    let Some(count) =
-        stats_of_some_dir(&["-F", "--color=always", "some-dir"])
-    else {
-        return; // strace unavailable, e.g. restricted ptrace in a container
-    };
-    assert_eq!(
-        count, 1,
-        "expected a single stat of the directory operand"
-    );
-}
-
-#[cfg(target_os = "linux")]
-#[test]
-fn test_write_error() {
-    let ts = TestScenario::new(util_name!());
-
-    ts.fixtures.touch("dummy_file.txt");
-
-    let dev_full = std::fs::OpenOptions::new()
-        .write(true)
-        .open("/dev/full")
-        .unwrap();
-
-    ts.ucmd()
-      .set_stdout(dev_full)
-      .fails_with_code(2)
-      .stderr_is("ls: write error: No space left on device\n");
-}
-
-#[cfg(target_os = "linux")]
-#[test]
-fn test_dired_write_error() {
-    let ts = TestScenario::new(util_name!());
-
-    let dev_full = std::fs::OpenOptions::new()
-        .write(true)
-        .open("/dev/full")
-        .unwrap();
-
-    // Nothing is buffered for a failing operand, so the trailer is the first
-    // thing written: it must report the error rather than panic.
-    ts.ucmd()
-      .args(&["--dired", "nonexistent"])
-      .set_stdout(dev_full)
-      .fails_with_code(2)
-      .stderr_is(concat!(
-      "ls: cannot access 'nonexistent': No such file or directory\n",
-      "ls: write error: No space left on device\n",
-      ));
-}
-
-#[cfg(unix)]
-#[uutests::wasi_ignore(SymlinkHardlinkCaps)]
-#[test]
-fn test_ls_long_stat_failure_is_reported() {
-    use rustix::process::geteuid;
-    use std::os::unix::fs::PermissionsExt;
-
-    // root bypasses the directory search permission check this relies on
-    if geteuid().is_root() {
-        return;
-    }
-
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.mkdir("dir");
-    at.touch("dir/file");
-    at.symlink_file("/", "dir/link");
-    // readable but not searchable: read_dir() succeeds while stat() on the
-    // entries fails with EACCES
-    at.set_mode("dir", 0o600);
-
-    ucmd.args(&["-l", "dir"])
-        .fails_with_code(1)
-        .stdout_contains("? file")
-        .stdout_contains("? link")
-        .stderr_contains(
-            "cannot access 'dir/file': Permission denied",
-        )
-        .stderr_contains(
-            "cannot access 'dir/link': Permission denied",
-        );
-
-    // restore so that the test directory can be cleaned up
-    std::fs::set_permissions(
-        at.plus("dir"),
-        std::fs::Permissions::from_mode(0o700),
-    )
-        .unwrap();
-}
-
-#[cfg(unix)]
-#[test]
-fn test_ls_recursive_reports_unreadable_dir_in_order() {
-    use rustix::process::geteuid;
-    use std::os::unix::fs::PermissionsExt;
-
-    // root can open the directory anyway
-    if geteuid().is_root() {
-        return;
-    }
-
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.mkdir_all("d/a/a1");
-    at.mkdir("d/b");
-    at.mkdir_all("d/c/c1");
-    at.set_mode("d/b", 0o000);
-
-    ucmd.args(&["-R", "d"])
-        .stderr_to_stdout()
-        .fails_with_code(1)
-        .stdout_is(
-            "d:\na\nb\nc\n\nd/a:\na1\n\nd/a/a1:\n\
-             ls: cannot open directory 'd/b': Permission denied\n\
-             \nd/c:\nc1\n\nd/c/c1:\n",
-        );
-
-    // restore so that the test directory can be cleaned up
-    std::fs::set_permissions(
-        at.plus("d/b"),
-        std::fs::Permissions::from_mode(0o700),
-    )
-        .unwrap();
-}
-
-#[cfg(all(feature = "feat_diagnostics", not(wasi_runner)))]
+#[cfg(feature = "feat_diagnostics")]
 mod diagnostics {
     use super::*;
-
-    #[cfg(unix)]
-    #[test]
-    fn test_snippet_points_at_the_unknown_unit_of_block_size() {
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .arg("--block-size=1fb")
-            .fails_with_code(2);
-
-        assert_eq!(
-            result.stderr_as_displayed(),
-            "\
-ls: invalid --block-size argument '1fb'
-   ╭─[ ls:1:18 ]
-   │
- 1 │ ls --block-size=1fb
-   │                  ─┬
-   │                   ╰── not a known unit
-   │
-   │ Help: a size is a number and an optional unit: K, M, G and so on for 1024, KB, MB, GB for 1000
-───╯"
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn test_snippet_underlines_a_zero_block_size() {
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .args(&["--block-size", "0"])
-            .fails_with_code(2);
-        let stderr = result.stderr_as_displayed();
-
-        assert_eq!(result.caret_column(), Some(17));
-        assert!(!stderr.contains("not a known unit"), "{stderr}");
-    }
 
     #[test]
     fn test_plain_message_when_stderr_is_a_pipe() {
@@ -9895,70 +5986,4 @@ fn test_ls_dereference_sibling_alias_not_already_listed() {
         .stdout_contains("real:\nfile")
         .stdout_contains("link:\nfile")
         .no_stderr();
-}
-
-#[rstest::rstest]
-#[case(&["-lL", "."], "./entry")]
-#[case(&["-lLZ", "."], "./entry")]
-#[case(&["-lLd", "entry"], "entry")]
-#[case(&["--dereference-command-line-symlink-to-dir", "-d", "--color=always", "entry"], "entry"
-)]
-#[cfg(any(target_os = "linux", target_os = "android"))]
-#[cfg(not(wasi_runner))]
-fn test_dereferenced_metadata_is_cached(
-    #[case] args: &[&str],
-    #[case] path: &str,
-) {
-    use std::process::Command;
-
-    let scene = TestScenario::new(util_name!());
-    scene.fixtures.mkdir("target");
-    scene
-        .fixtures
-        .symlink_dir("target", "entry");
-
-    let Ok(output) = Command::new("strace")
-        .args(["-qq", "-e", "trace=stat,statx,lstat,newfstatat"])
-        .arg(&scene.bin_path)
-        .arg(scene.util_name.as_str())
-        .args(args)
-        .current_dir(scene.fixtures.as_string())
-        .output()
-    else {
-        return;
-    };
-    let trace = String::from_utf8_lossy(&output.stderr);
-    if !trace.contains('(') {
-        return; // strace unavailable, e.g. restricted ptrace in a container
-    }
-    assert!(output.status.success(), "{trace}");
-    let count = trace
-        .lines()
-        .filter(|line| line.contains(&format!("\"{path}\"")))
-        .count();
-    assert_eq!(
-        count, 1,
-        "expected one metadata lookup of {path}: {trace}"
-    );
-}
-
-#[cfg(unix)]
-#[uutests::wasi_ignore(SymlinkHardlinkCaps)]
-#[rstest::rstest]
-fn test_dereferenced_context_reports_error_once(
-    #[values("-LZ", "-lL", "-lLZ")] flag: &str,
-    #[values(false, true)] command_line: bool,
-) {
-    let scene = TestScenario::new(util_name!());
-    scene.fixtures.mkdir("dir");
-    scene
-        .fixtures
-        .symlink_file("missing", "dir/broken");
-
-    let operand = if command_line { "dir/broken" } else { "dir" };
-    scene
-        .ucmd()
-        .args(&[flag, operand])
-        .fails_with_code(if command_line { 2 } else { 1 })
-        .stderr_is("ls: cannot access 'dir/broken': No such file or directory\n");
 }

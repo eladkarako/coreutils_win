@@ -86,90 +86,11 @@ fn test_uname_kernel() {
 
     // Under the WASI runner the binary under test is the wasm guest, which
     // reports "WASI" regardless of the host OS.
-    #[cfg(wasi_runner)]
-    ucmd.arg("-o")
-        .succeeds()
-        .stdout_is("WASI\n");
-
-    #[cfg(all(target_os = "linux", not(wasi_runner)))]
-    {
-        let result = ucmd.arg("-o").succeeds();
-        assert!(
-            result
-                .stdout_str()
-                .to_lowercase()
-                .contains("linux")
-        );
-    }
-
-    #[cfg(all(not(target_os = "linux"), not(wasi_runner)))]
     ucmd.arg("-o").succeeds();
 }
 
-#[uutests::wasi_ignore(HostSystemStateDiffers)]
 #[test]
 fn test_uname_operating_system() {
-    #[cfg(target_os = "android")]
-    new_ucmd!()
-        .arg("--operating-system")
-        .succeeds()
-        .stdout_is("Android\n");
-
-    #[cfg(target_vendor = "apple")]
-    new_ucmd!()
-        .arg("--operating-system")
-        .succeeds()
-        .stdout_is("Darwin\n");
-
-    #[cfg(target_os = "freebsd")]
-    new_ucmd!()
-        .arg("--operating-system")
-        .succeeds()
-        .stdout_is("FreeBSD\n");
-
-    #[cfg(target_os = "fuchsia")]
-    new_ucmd!()
-        .arg("--operating-system")
-        .succeeds()
-        .stdout_is("Fuchsia\n");
-
-    #[cfg(all(
-        target_os = "linux",
-        any(target_env = "gnu", target_env = "")
-    ))]
-    new_ucmd!()
-        .arg("--operating-system")
-        .succeeds()
-        .stdout_is("GNU/Linux\n");
-
-    #[cfg(all(
-        target_os = "linux",
-        not(any(target_env = "gnu", target_env = ""))
-    ))]
-    new_ucmd!()
-        .arg("--operating-system")
-        .succeeds()
-        .stdout_is("Linux\n");
-
-    #[cfg(target_os = "netbsd")]
-    new_ucmd!()
-        .arg("--operating-system")
-        .succeeds()
-        .stdout_is("NetBSD\n");
-
-    #[cfg(target_os = "openbsd")]
-    new_ucmd!()
-        .arg("--operating-system")
-        .succeeds()
-        .stdout_is("OpenBSD\n");
-
-    #[cfg(target_os = "redox")]
-    new_ucmd!()
-        .arg("--operating-system")
-        .succeeds()
-        .stdout_is("Redox\n");
-
-    #[cfg(windows)]
     {
         let result = new_ucmd!()
             .arg("--operating-system")

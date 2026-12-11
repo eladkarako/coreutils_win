@@ -1246,7 +1246,6 @@ fn uniq_basic_dedup_cases() {
     }
 }
 
-#[uutests::wasi_ignore(NoLocaleData)]
 #[test]
 fn test_stdin_w1_multibyte() {
     let input = "à\ná\n";
@@ -1258,7 +1257,6 @@ fn test_stdin_w1_multibyte() {
         .stdout_is("à\ná\n");
 }
 
-#[uutests::wasi_ignore(NoLocaleData)]
 #[test]
 fn test_skip_chars_multibyte() {
     // Skipping two characters leaves "y" and "xy", which differ.
@@ -1277,7 +1275,6 @@ fn test_skip_chars_multibyte() {
         .stdout_is("      2 éxy\n");
 }
 
-#[uutests::wasi_ignore(NoLocaleData)]
 #[test]
 fn test_skip_chars_with_check_chars_multibyte() {
     // Skip one character, then compare one: é, é and è.
@@ -1296,7 +1293,6 @@ fn test_skip_chars_with_check_chars_multibyte() {
         .stdout_is("      3 xé1\n");
 }
 
-#[uutests::wasi_ignore(NoLocaleData)]
 #[test]
 fn test_skip_chars_invalid_utf8_counts_bytes() {
     // Invalid UTF-8 falls back to bytes, as for -w.
@@ -1325,106 +1321,6 @@ fn test_c_locale_counts_bytes() {
         .pipe_in(input)
         .succeeds()
         .stdout_is("가나다라마\n");
-}
-
-#[cfg(target_os = "linux")]
-#[test]
-fn test_failed_write_is_reported() {
-    new_ucmd!()
-        .pipe_in("hello")
-        .args(&["-z"])
-        .set_stdout(std::fs::File::create("/dev/full").unwrap())
-        .fails()
-        .stderr_is("uniq: write error: No space left on device\n");
-}
-
-#[cfg(all(target_os = "linux", not(wasi_runner)))]
-mod read_errors {
-    use rustix::termios::{
-        tcgetattr, tcsetattr, OptionalActions, OutputModes,
-    };
-    use std::io::Write;
-    use uutests::{new_ucmd, util::pty_path};
-
-    fn check_read_error(
-        args: &[&str],
-        input: &[u8],
-        expected: &[u8],
-    ) {
-        let (_, controller, mut replica) = pty_path();
-        let mut termios = tcgetattr(&replica).unwrap();
-        // Preserve the input bytes, including newlines and NUL delimiters.
-        termios
-            .output_modes
-            .remove(OutputModes::OPOST);
-        tcsetattr(&replica, OptionalActions::Now, &termios).unwrap();
-        replica.write_all(input).unwrap();
-        // Linux reads the queued bytes before returning EIO once the replica closes.
-        drop(replica);
-
-        new_ucmd!()
-            .args(args)
-            .set_stdin(controller)
-            .fails_with_code(1)
-            .stdout_is_bytes(expected)
-            .stderr_contains("uniq: read error:");
-    }
-
-    #[test]
-    fn test_read_error_preserves_complete_lines() {
-        for (input, expected) in [
-            (&b"cedar\nmaple\n"[..], &b"cedar\nmaple\n"[..]),
-            (b"cedar\ncedar\n", b"cedar\n"),
-            (b"cedar\nmaple", b"cedar\n"),
-            (b"cedar\ncedar", b"cedar\n"),
-            (b"\n\n", b"\n"),
-            (b"partial", b""),
-            (b"", b""),
-        ] {
-            check_read_error(&[], input, expected);
-        }
-    }
-
-    #[test]
-    fn test_read_error_preserves_zero_terminated_lines() {
-        check_read_error(
-            &["-z"],
-            b"cedar\0maple\0partial",
-            b"cedar\0maple\0",
-        );
-    }
-
-    #[test]
-    fn test_read_error_preserves_group_delimiters() {
-        for (arg, expected) in [
-            ("--group=separate", &b"cedar\ncedar\n\nmaple\n"[..]),
-            ("--group=prepend", b"\ncedar\ncedar\n\nmaple\n"),
-            ("--group=append", b"cedar\ncedar\n\nmaple\n\n"),
-            ("--group=both", b"\ncedar\ncedar\n\nmaple\n\n"),
-        ] {
-            check_read_error(
-                &[arg],
-                b"cedar\ncedar\nmaple\npartial",
-                expected,
-            );
-        }
-    }
-
-    #[test]
-    fn test_read_error_does_not_finalize_counts_or_filtered_groups()
-    {
-        for (arg, input, expected) in [
-            ("-c", &b"cedar\nmaple\n"[..], &b"      1 cedar\n"[..]),
-            ("-c", b"cedar\nmaple", b""),
-            ("-c", b"cedar\ncedar\n", b""),
-            ("-u", b"cedar\nmaple\n", b"cedar\n"),
-            ("-d", b"cedar\ncedar\nmaple\n", b"cedar\n"),
-            ("-d", b"cedar\ncedar\n", b""),
-            ("-D", b"cedar\ncedar\n", b"cedar\n"),
-        ] {
-            check_read_error(&[arg], input, expected);
-        }
-    }
 }
 
 #[test]

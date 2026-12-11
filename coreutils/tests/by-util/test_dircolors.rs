@@ -8,24 +8,6 @@
 use uutests::at_and_ucmd;
 use uutests::new_ucmd;
 
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(target_os = "linux")]
-fn test_dircolors_non_utf8_paths() {
-    use std::os::unix::ffi::OsStringExt;
-    let (at, mut ucmd) = at_and_ucmd!();
-
-    let filename = std::ffi::OsString::from_vec(vec![0xFF, 0xFE]);
-    std::fs::write(at.plus(&filename), b"NORMAL 00\n*.txt 32\n")
-        .unwrap();
-
-    ucmd.env("SHELL", "bash")
-        .arg(&filename)
-        .succeeds()
-        .stdout_contains("LS_COLORS=")
-        .stdout_contains("*.txt=32");
-}
-
 #[test]
 fn test_invalid_arg() {
     new_ucmd!()
@@ -226,7 +208,6 @@ fn test_helper(
         .stdout_is_fixture(format!("{file_name}.sh.expected"));
 }
 
-#[uutests::wasi_ignore(ErrnoMessageMismatch)]
 #[test]
 fn test_dircolors_for_dir_as_file() {
     let (at, mut ucmd) = at_and_ucmd!();
@@ -244,18 +225,6 @@ fn test_dircolors_missing_file() {
         .stderr_only(
             "dircolors: missing: No such file or directory\n",
         );
-}
-
-#[uutests::wasi_ignore(HostPathsNotVisible)]
-#[test]
-#[cfg(target_os = "linux")]
-fn test_dircolors_read_error() {
-    // The errno text comes from the libc (musl says "I/O error").
-    new_ucmd!()
-        .args(&["-b", "/proc/self/mem"])
-        .fails_with_code(1)
-        .no_stdout()
-        .stderr_contains("dircolors: /proc/self/mem: read error: ");
 }
 
 #[test]

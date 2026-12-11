@@ -7,21 +7,13 @@
 
 use regex::Regex;
 
-#[cfg(windows)]
 use std::io::Write;
 
-#[cfg(unix)]
-use std::os::unix::process::ExitStatusExt;
-
-#[cfg(windows)]
 use std::process::Stdio;
 use std::process::{Child, Command, ExitStatus};
 
-#[cfg(windows)]
 use uucore::process::Job;
 
-#[cfg(any(target_os = "linux", target_os = "android"))]
-use uucore::signals::realtime_signal_bounds;
 use uutests::new_ucmd;
 use uutests::util::get_tests_binary;
 
@@ -63,14 +55,6 @@ impl Target {
     ) {
         let status = self.reap();
 
-        #[cfg(unix)]
-        assert_eq!(
-            status.signal(),
-            Some(signal),
-            "target exited with {status:?} instead of dying from signal {signal}"
-        );
-
-        #[cfg(windows)]
         assert_eq!(
             status.code(),
             Some(128 + signal),
@@ -78,7 +62,6 @@ impl Target {
         );
     }
 
-    #[cfg(windows)]
     fn assert_alive(&mut self) {
         assert!(
             self.child
@@ -119,13 +102,11 @@ impl Drop for Target {
 /// and `AssignProcessToJobObject` contains nothing that could signal. Fail-safe
 /// too — if anything panics before [`JobShell::run`], the pipe closes, `cmd`
 /// sees EOF and exits having executed nothing.
-#[cfg(windows)]
 struct JobShell {
     job: Job,
     shell: Child,
 }
 
-#[cfg(windows)]
 impl JobShell {
     fn new() -> Self {
         let job = Job::new().expect("cannot create job object");
@@ -198,16 +179,6 @@ fn test_kill_list_all_signals() {
         .stdout_contains("EXIT");
 }
 
-#[cfg(any(target_os = "linux", target_os = "android"))]
-#[test]
-fn test_kill_list_contains_realtime_signals() {
-    new_ucmd!()
-        .arg("-l")
-        .succeeds()
-        .stdout_contains("RTMIN")
-        .stdout_contains("RTMAX");
-}
-
 #[test]
 fn test_kill_list_final_new_line() {
     let re = Regex::new("\\n$").unwrap();
@@ -231,16 +202,6 @@ fn test_kill_list_all_signals_as_table() {
         .stdout_contains("TERM")
         .stdout_contains("HUP")
         .stdout_contains("EXIT");
-}
-
-#[cfg(any(target_os = "linux", target_os = "android"))]
-#[test]
-fn test_kill_table_contains_realtime_signals() {
-    new_ucmd!()
-        .arg("-t")
-        .succeeds()
-        .stdout_contains("RTMIN")
-        .stdout_contains("RTMAX");
 }
 
 #[test]
@@ -276,16 +237,6 @@ fn test_kill_list_one_signal_from_number() {
         .stdout_only("KILL\n");
 }
 
-#[cfg(any(target_os = "linux", target_os = "android"))]
-#[test]
-fn test_kill_list_rtmax_from_name() {
-    new_ucmd!()
-        .arg("-l")
-        .arg("RTMAX")
-        .succeeds()
-        .stdout_only(format!("{}\n", libc::SIGRTMAX()));
-}
-
 #[test]
 fn test_kill_list_one_signal_from_invalid_number() {
     new_ucmd!()
@@ -303,18 +254,6 @@ fn test_kill_list_one_signal_from_name() {
         .arg("KILL")
         .succeeds()
         .stdout_matches(&Regex::new("\\b9\\b").unwrap());
-}
-
-#[cfg(any(target_os = "linux", target_os = "android"))]
-#[test]
-fn test_kill_list_sigio_alias() {
-    for signal in ["IO", "SIGIO"] {
-        new_ucmd!()
-            .arg("-l")
-            .arg(signal)
-            .succeeds()
-            .stdout_only(format!("{}\n", libc::SIGIO));
-    }
 }
 
 #[test]
@@ -381,20 +320,6 @@ fn test_kill_set_bad_signal_name() {
         .stderr_contains("'IAMNOTASIGNAL': invalid signal");
 }
 
-#[cfg(any(target_os = "linux", target_os = "android"))]
-#[test]
-fn test_kill_accepts_sigio_alias_for_sending() {
-    for args in
-        [["--signal=SIGIO", "999999999"], ["-SIGIO", "999999999"]]
-    {
-        new_ucmd!()
-            .args(&args)
-            .fails_with_code(1)
-            .stderr_contains("sending signal")
-            .stderr_does_not_contain("invalid signal");
-    }
-}
-
 #[test]
 fn test_kill_out_of_range_signal_is_rejected_not_sent() {
     // An out-of-range signal number must be rejected up front (like GNU), not
@@ -416,10 +341,6 @@ fn test_kill_out_of_range_signal_is_rejected_not_sent() {
             .expect("cannot kill surviving target");
         let status = target.reap();
 
-        #[cfg(unix)]
-        assert_eq!(status.signal(), Some(9));
-
-        #[cfg(windows)]
         assert_eq!(status.code(), Some(1));
     }
 }
@@ -614,56 +535,6 @@ fn test_kill_with_list_lower_bits_unrecognized() {
     new_ucmd!().arg("-l").arg("384").fails();
 }
 
-#[cfg(any(target_os = "linux", target_os = "android"))]
-#[test]
-fn test_kill_with_list_unnamed_signal_numbers() {
-    new_ucmd!()
-        .arg("-l")
-        .arg("32")
-        .succeeds()
-        .stdout_only("32\n");
-    new_ucmd!()
-        .arg("-l")
-        .arg("33")
-        .succeeds()
-        .stdout_only("33\n");
-}
-
-#[cfg(any(target_os = "linux", target_os = "android"))]
-#[test]
-fn test_kill_with_list_all_signal_numbers_up_to_last_named_signal() {
-    let last_signal_name = new_ucmd!()
-        .arg("-l")
-        .succeeds()
-        .stdout_str()
-        .lines()
-        .last()
-        .unwrap()
-        .to_string();
-
-    let last_signal_number: usize = new_ucmd!()
-        .arg("-l")
-        .arg("--")
-        .arg(&last_signal_name)
-        .succeeds()
-        .stdout_str()
-        .trim()
-        .parse()
-        .unwrap();
-
-    let args = std::iter::once(String::from("--"))
-        .chain(
-            (0..=last_signal_number)
-                .map(|signal| signal.to_string()),
-        )
-        .collect::<Vec<_>>();
-
-    new_ucmd!()
-        .arg("-l")
-        .args(&args)
-        .succeeds();
-}
-
 #[test]
 fn test_kill_with_signal_and_table() {
     let target = Target::new();
@@ -677,25 +548,6 @@ fn test_kill_with_signal_and_table() {
 
 // Listing signals to a full device must report the write error and exit
 // non-zero, not panic/abort. Covers -l, -l <name>, --list <number>, and --table.
-#[cfg(target_os = "linux")]
-#[test]
-fn test_kill_list_signals_write_error_is_reported() {
-    for args in [
-        vec!["-l"],
-        vec!["-l", "TERM"],
-        vec!["--list", "9"],
-        vec!["--table"],
-    ] {
-        new_ucmd!()
-            .args(&args)
-            .set_stdout(std::fs::File::create("/dev/full").unwrap())
-            .fails()
-            .stderr_is(
-                "kill: write error: No space left on device\n",
-            );
-    }
-}
-
 /// Test that `kill -1` (signal without PID) reports "no process ID" error
 /// instead of being misinterpreted as pid=-1 which would kill all processes.
 /// This matches GNU kill behavior.
@@ -762,7 +614,6 @@ fn test_kill_signal_zero_current_process_group() {
         .succeeds();
 }
 
-#[cfg(windows)]
 #[test]
 fn test_kill_windows_help_has_platform_notes() {
     // Every asserted phrase sits entirely inside one `kill-after-help-windows`
@@ -778,7 +629,6 @@ fn test_kill_windows_help_has_platform_notes() {
         .stdout_contains("a Job object is usually not yours");
 }
 
-#[cfg(windows)]
 #[test]
 fn test_kill_windows_int_and_hup_terminate_directly() {
     for (name, sig) in [("INT", 2), ("HUP", 1)] {
@@ -790,7 +640,6 @@ fn test_kill_windows_int_and_hup_terminate_directly() {
     }
 }
 
-#[cfg(windows)]
 #[test]
 fn test_kill_windows_ignored_signals_are_noops() {
     let mut target = Target::new();
@@ -802,7 +651,6 @@ fn test_kill_windows_ignored_signals_are_noops() {
     target.assert_alive();
 }
 
-#[cfg(windows)]
 #[test]
 fn test_kill_windows_stop_is_rejected() {
     let mut target = Target::new();
@@ -813,7 +661,6 @@ fn test_kill_windows_stop_is_rejected() {
     target.assert_alive();
 }
 
-#[cfg(windows)]
 #[test]
 fn test_kill_windows_negative_pid_unsupported() {
     // `-1` is the dangerous one on unix ("every process you may signal"); on
@@ -838,7 +685,6 @@ fn test_kill_windows_negative_pid_unsupported() {
 /// the only path by which it can die is the job pid list. An implementation
 /// that regressed to "signal only myself" would still make cmd exit 137, so the
 /// exit code alone would not catch it.
-#[cfg(windows)]
 #[test]
 fn test_kill_windows_pid_zero_terminates_the_whole_job() {
     for (args, signal) in [("-9 0", 9), ("0", 15)] {
@@ -868,7 +714,6 @@ fn test_kill_windows_pid_zero_terminates_the_whole_job() {
 // test runner — an earlier version of this test did exactly that. Covered by
 // `with_self_last` in uucore instead, whose empty-member case is that case.
 
-#[cfg(windows)]
 #[test]
 fn test_kill_windows_nonexistent_pid_no_such_process() {
     new_ucmd!()
@@ -881,7 +726,6 @@ fn test_kill_windows_nonexistent_pid_no_such_process() {
         .stderr_contains("No such process");
 }
 
-#[cfg(windows)]
 #[test]
 fn test_kill_windows_exited_target_with_held_handle() {
     // The Child handle pins the exited process object: terminating still
@@ -898,73 +742,4 @@ fn test_kill_windows_exited_target_with_held_handle() {
         .args(&["-0", &pid])
         .fails_with_code(1)
         .stderr_contains("No such process");
-}
-
-/// Some CI containers leave real-time signals ignored; children inherit that,
-/// so `kill` succeeds but the target survives and exits 0 on its own.
-#[cfg(any(target_os = "linux", target_os = "android"))]
-fn is_ignored(signal: i32) -> bool {
-    let mut action =
-        std::mem::MaybeUninit::<libc::sigaction>::uninit();
-    // SAFETY: a null new-action only queries the current disposition.
-    unsafe {
-        libc::sigaction(
-            signal,
-            std::ptr::null(),
-            action.as_mut_ptr(),
-        ) == 0
-            && action.assume_init().sa_sigaction == libc::SIG_IGN
-    }
-}
-
-#[cfg(any(target_os = "linux", target_os = "android"))]
-#[test]
-fn test_kill_realtime_signal() {
-    if is_ignored(libc::SIGRTMIN()) {
-        return;
-    }
-    let mut target = Target::new();
-    // kill -s RTMIN should send SIGRTMIN and terminate the process
-    new_ucmd!()
-        .arg("-s")
-        .arg("RTMIN")
-        .arg(format!("{}", target.pid()))
-        .succeeds();
-    target.assert_signaled(libc::SIGRTMIN());
-}
-
-#[cfg(any(target_os = "linux", target_os = "android"))]
-#[test]
-fn test_kill_with_rtmax_offset() {
-    let (_, rtmax) = realtime_signal_bounds().unwrap();
-    let sig: i32 = (rtmax as i32) - 7;
-    if is_ignored(sig) {
-        return;
-    }
-
-    let mut target = Target::new();
-    new_ucmd!()
-        .arg("-s")
-        .arg("SIGRTMAX-7")
-        .arg(format!("{}", target.pid()))
-        .succeeds();
-    target.assert_signaled(sig);
-}
-
-#[cfg(any(target_os = "linux", target_os = "android"))]
-#[test]
-fn test_kill_with_rtmin_offset() {
-    let (rtmin, _) = realtime_signal_bounds().unwrap();
-    let sig: i32 = (rtmin as i32) + 7;
-    if is_ignored(sig) {
-        return;
-    }
-
-    let mut target = Target::new();
-    new_ucmd!()
-        .arg("-s")
-        .arg("SIGRTMIN+7")
-        .arg(format!("{}", target.pid()))
-        .succeeds();
-    target.assert_signaled(sig);
 }

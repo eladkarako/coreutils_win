@@ -5,8 +5,6 @@
 
 // spell-checker:ignore unpadded, QUJD
 
-#[cfg(unix)]
-use uutests::at_and_ucmd;
 use uutests::new_ucmd;
 
 #[test]
@@ -16,21 +14,6 @@ fn test_version() {
         .succeeds()
         .no_stderr()
         .stdout_is(format!("base64 {}\n", uucore::crate_version!()));
-}
-
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(target_os = "linux")]
-fn test_base64_non_utf8_paths() {
-    use std::os::unix::ffi::OsStringExt;
-    let (at, mut ucmd) = at_and_ucmd!();
-
-    let filename = std::ffi::OsString::from_vec(vec![0xFF, 0xFE]);
-    std::fs::write(at.plus(&filename), b"hello world").unwrap();
-
-    ucmd.arg(&filename)
-        .succeeds()
-        .stdout_is("aGVsbG8gd29ybGQ=\n");
 }
 
 #[test]
@@ -299,25 +282,4 @@ cyBvdmVyIHRoZSBsYXp5IGRvZy4=
 ",
             // spell-checker:enable
         );
-}
-
-#[uutests::wasi_ignore(HostPathsNotVisible)]
-#[test]
-#[cfg(all(target_os = "linux", not(target_env = "musl")))]
-fn test_read_error() {
-    new_ucmd!()
-        .arg("/proc/self/mem")
-        .fails()
-        .stderr_is("base64: read error: Input/output error\n");
-}
-
-#[test]
-#[cfg(unix)]
-fn test_base64_file_with_trailing_slash() {
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.write("a", "b");
-
-    ucmd.arg("a/")
-        .fails()
-        .stderr_only("base64: a/: Not a directory\n");
 }

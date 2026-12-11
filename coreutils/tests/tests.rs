@@ -6,7 +6,6 @@
 // Use the ctor attribute to run this function before any tests
 #[ctor::ctor(unsafe)]
 fn init() {
-    // UUTESTS_BINARY_PATH overrides the binary (e.g. a WASI one via wasmtime)
     uutests::util::set_default_tests_binary("coreutils");
 }
 

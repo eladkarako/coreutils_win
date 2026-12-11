@@ -16,48 +16,14 @@
 
 use core::str;
 
-#[cfg(unix)]
-use libc::mode_t;
-
-#[cfg(all(
-    unix,
-    not(any(target_os = "fuchsia", target_os = "redox"))
-))]
-use nix::pty::OpenptyResult;
-
-#[cfg(unix)]
-use nix::sys;
-
-#[cfg(unix)]
-use nix::sys::stat::{self, SFlag};
 use pretty_assertions::assert_eq;
 
-#[cfg(unix)]
-use rlimit::{setrlimit, Resource};
 use std::borrow::Cow;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::VecDeque;
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, hard_link, remove_file, File, OpenOptions};
 use std::io::{self, BufWriter, Read, Result, Write};
 
-#[cfg(unix)]
-use std::os::fd::OwnedFd;
-
-#[cfg(unix)]
-use std::os::unix::fs::{
-    symlink as symlink_dir, symlink as symlink_file, PermissionsExt,
-};
-
-#[cfg(unix)]
-use std::os::unix::net::UnixListener;
-
-#[cfg(unix)]
-use std::os::unix::process::CommandExt;
-
-#[cfg(unix)]
-use std::os::unix::process::ExitStatusExt;
-
-#[cfg(windows)]
 use std::os::windows::fs::{symlink_dir, symlink_file};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
@@ -209,20 +175,6 @@ const DEFAULT_ENV: [(&str, &str); 2] =
 /// Test if the program is running under CI
 pub fn is_ci() -> bool {
     env::var("CI").is_ok_and(|s| s.eq_ignore_ascii_case("true"))
-}
-
-/// Check if a locale is available on the system by verifying that
-/// `locale charmap` returns `"UTF-8"` when `LC_ALL` is set to the given locale.
-#[cfg(unix)]
-pub fn is_locale_available(locale: &str) -> bool {
-    use std::process::Command;
-    Command::new("locale")
-        .env("LC_ALL", locale)
-        .arg("charmap")
-        .output()
-        .is_ok_and(|o| {
-            String::from_utf8_lossy(&o.stdout).trim() == "UTF-8"
-        })
 }
 
 /// Read a test scenario fixture, returning its bytes
@@ -442,84 +394,6 @@ impl CmdResult {
         self.try_exit_status().expect(
             "Program must be run first or has not finished, yet",
         )
-    }
-
-    /// Return the signal the child process received if any.
-    ///
-    /// # Platform specific behavior
-    ///
-    /// This method is only available on unix systems.
-    #[cfg(unix)]
-    pub fn signal(&self) -> Option<i32> {
-        self.exit_status().signal()
-    }
-
-    /// Assert that the given signal `value` equals the signal the child process received.
-    ///
-    /// See also [`std::os::unix::process::ExitStatusExt::signal`].
-    ///
-    /// # Platform specific behavior
-    ///
-    /// This assertion method is only available on unix systems.
-    #[cfg(unix)]
-    #[track_caller]
-    pub fn signal_is(
-        &self,
-        value: i32,
-    ) -> &Self {
-        let actual = self.signal().unwrap_or_else(|| {
-            panic!(
-                "Expected process to be terminated by the '{value}' signal, but exit status is: '{}'",
-                self.try_exit_status()
-                    .map_or("Not available".to_string(), |e| e.to_string())
-            )
-        });
-
-        assert_eq!(actual, value);
-        self
-    }
-
-    /// Assert that the given signal `name` equals the signal the child process received.
-    ///
-    /// Strings like `SIGINT`, `INT` or a number like `15` are all valid names.  See also
-    /// [`std::os::unix::process::ExitStatusExt::signal`] and
-    /// [`uucore::signals::signal_by_name_or_value`]
-    ///
-    /// # Platform specific behavior
-    ///
-    /// This assertion method is only available on unix systems, except for dragonfly, fuchsia, haiku and hurd.
-    #[cfg(all(
-        unix,
-        not(any(
-            target_os = "dragonfly",
-            target_os = "fuchsia",
-            target_os = "haiku",
-            target_os = "hurd"
-        ))
-    ))]
-    #[track_caller]
-    pub fn signal_name_is(
-        &self,
-        name: &str,
-    ) -> &Self {
-        use uucore::signals::signal_by_name_or_value;
-        let expected: i32 = signal_by_name_or_value(name)
-            .unwrap_or_else(|| {
-                panic!("Invalid signal name or value: '{name}'")
-            })
-            .try_into()
-            .unwrap();
-
-        let actual = self.signal().unwrap_or_else(|| {
-            panic!(
-                "Expected process to be terminated by the '{name}' signal, but exit status is: '{}'",
-                self.try_exit_status()
-                    .map_or("Not available".to_string(), |e| e.to_string())
-            )
-        });
-
-        assert_eq!(actual, expected);
-        self
     }
 
     /// Returns a reference to the program's standard output as a slice of bytes
@@ -994,17 +868,7 @@ impl CmdResult {
         &self,
         msg: T,
     ) -> &Self {
-        // When testing via a WASM runner, the binary sees only its filename
-        // (via --argv0), not the full host path.
-        let bin_display: Cow<'_, str> =
-            if env::var("UUTESTS_WASM_RUNNER").is_ok() {
-                self.bin_path
-                    .file_name()
-                    .unwrap_or(self.bin_path.as_os_str())
-                    .to_string_lossy()
-            } else {
-                Cow::Owned(self.bin_path.display().to_string())
-            };
+        let bin_display = self.bin_path.display().to_string();
         self.stderr_only(format!(
             "{0}: {2}\nTry '{1} {0} --help' for more information.\n",
             self.util_name.as_ref().unwrap(), // This shouldn't be called using a normal command
@@ -1253,36 +1117,7 @@ pub fn recursive_copy(
 }
 
 pub fn get_root_path() -> &'static str {
-    if cfg!(windows) { "C:\\" } else { "/" }
-}
-
-/// Compares the extended attributes (xattrs) of two files or directories.
-///
-/// # Returns
-///
-/// `true` if both paths have the same set of extended attributes, `false` otherwise.
-#[cfg(any(
-    target_os = "freebsd",
-    target_os = "hurd",
-    target_os = "linux",
-    target_os = "android",
-    target_os = "netbsd"
-))]
-pub fn compare_xattrs<P1: AsRef<Path>, P2: AsRef<Path>>(
-    path1: P1,
-    path2: P2,
-) -> bool {
-    let get_sorted_xattrs = |list: Result<xattr::XAttrs>| {
-        list.map(|attrs| {
-            let mut attrs = attrs.collect::<Vec<_>>();
-            attrs.sort();
-            attrs
-        })
-            .unwrap_or_default()
-    };
-
-    get_sorted_xattrs(xattr::list(path1))
-        == get_sorted_xattrs(xattr::list(path2))
+    "C:\\"
 }
 
 /// Object-oriented path struct that represents and operates on
@@ -1559,53 +1394,6 @@ impl AtPath {
         let _ = self.make_file(file);
     }
 
-    #[cfg(unix)]
-    pub fn mkfifo<P: AsRef<Path>>(
-        &self,
-        fifo: P,
-    ) {
-        // rustix::fs::mkfifoat is linux only
-        use nix::sys::stat::Mode;
-        let path = self.plus(fifo);
-        log_info("mkfifo", path.display());
-
-        let mode = Mode::S_IRUSR | Mode::S_IWUSR;
-        nix::unistd::mkfifo(&path, mode).expect("mkfifo failed");
-    }
-
-    #[cfg(unix)]
-    pub fn mksocket<P: AsRef<Path>>(
-        &self,
-        socket: P,
-    ) {
-        let path = self.plus(socket);
-        log_info("mksocket", path.display());
-        UnixListener::bind(path)
-            .expect("Socket file creation failed.");
-    }
-
-    #[cfg(unix)]
-    pub fn is_fifo<P: AsRef<Path>>(
-        &self,
-        fifo: P,
-    ) -> bool {
-        stat::stat(&self.plus(fifo)).is_ok_and(|s| {
-            SFlag::from_bits_truncate(s.st_mode)
-                .contains(SFlag::S_IFIFO)
-        })
-    }
-
-    #[cfg(unix)]
-    pub fn is_char_device<P: AsRef<Path>>(
-        &self,
-        char_dev: P,
-    ) -> bool {
-        stat::stat(&self.plus(char_dev)).is_ok_and(|s| {
-            SFlag::from_bits_truncate(s.st_mode)
-                .contains(SFlag::S_IFCHR)
-        })
-    }
-
     pub fn hard_link<P1: AsRef<Path>, P2: AsRef<Path>>(
         &self,
         original: P1,
@@ -1620,7 +1408,6 @@ impl AtPath {
         hard_link(original, link).unwrap();
     }
 
-    #[cfg(any(unix, windows))]
     fn symlink_inner(
         &self,
         original: &Path,
@@ -1633,7 +1420,6 @@ impl AtPath {
         symlink_file(original, link).unwrap();
     }
 
-    #[cfg(any(unix, windows))]
     pub fn symlink_file<P1: AsRef<Path>, P2: AsRef<Path>>(
         &self,
         original: P1,
@@ -1645,7 +1431,6 @@ impl AtPath {
         );
     }
 
-    #[cfg(any(unix, windows))]
     pub fn relative_symlink_file<
         P1: AsRef<Path>,
         P2: AsRef<Path>,
@@ -1655,7 +1440,6 @@ impl AtPath {
         link: P2,
     ) {
         // Windows stores the target verbatim, so use native separators
-        #[cfg(windows)]
         let original: PathBuf =
             original.as_ref().components().collect();
         self.symlink_inner(
@@ -1664,7 +1448,6 @@ impl AtPath {
         );
     }
 
-    #[cfg(any(unix, windows))]
     fn symlink_dir_inner(
         &self,
         original: &Path,
@@ -1677,7 +1460,6 @@ impl AtPath {
         symlink_dir(original, link).unwrap();
     }
 
-    #[cfg(any(unix, windows))]
     pub fn symlink_dir<P1: AsRef<Path>, P2: AsRef<Path>>(
         &self,
         original: P1,
@@ -1689,14 +1471,12 @@ impl AtPath {
         );
     }
 
-    #[cfg(any(unix, windows))]
     pub fn relative_symlink_dir<P1: AsRef<Path>, P2: AsRef<Path>>(
         &self,
         original: P1,
         link: P2,
     ) {
         // Windows stores the target verbatim, so use native separators
-        #[cfg(windows)]
         let original: PathBuf =
             original.as_ref().components().collect();
         self.symlink_dir_inner(
@@ -1779,13 +1559,6 @@ impl AtPath {
     pub fn root_dir_resolved(&self) -> String {
         log_info("current_directory_resolved", "");
 
-        // Under a WASM runner the fixtures directory is mapped to the guest's
-        // preopened root ("--dir=<subdir>::/"), so the binary under test sees
-        // it as "/" rather than the host's absolute path.
-        if env::var("UUTESTS_WASM_RUNNER").is_ok() {
-            return "/".to_owned();
-        }
-
         let s = self
             .subdir
             .canonicalize()
@@ -1810,25 +1583,6 @@ impl AtPath {
         }
     }
 
-    /// Set the permissions of the specified file.
-    ///
-    /// # Panics
-    ///
-    /// This function panics if there is an error loading the metadata
-    /// or setting the permissions of the file.
-    #[cfg(unix)]
-    pub fn set_mode<P: AsRef<Path>>(
-        &self,
-        filename: P,
-        mode: u32,
-    ) {
-        let path = self.plus(filename);
-        let mut perms = fs::metadata(&path)
-            .unwrap()
-            .permissions();
-        perms.set_mode(mode);
-        fs::set_permissions(&path, perms).unwrap();
-    }
 }
 
 /// An environment for running a single uutils test case, serves three functions:
@@ -1842,85 +1596,10 @@ pub struct TestScenario {
     pub util_name: String,
     pub fixtures: AtPath,
     tmpd: Rc<TempDir>,
-    #[cfg(any(
-        target_os = "linux",
-        target_os = "android",
-        target_os = "freebsd"
-    ))]
-    tmp_fs_mountpoint: Option<OsString>,
-}
-
-impl TestScenario {
-    pub fn new<T>(util_name: T) -> Self
-        where
-            T: AsRef<str>,
-    {
-        let tmpd = Rc::new(TempDir::new().unwrap());
-        println!("bin: {:?}", get_tests_binary!());
-        let ts = Self {
-            bin_path: PathBuf::from(get_tests_binary!()),
-            util_name: util_name.as_ref().into(),
-            fixtures: AtPath::new(tmpd.as_ref().path()),
-            tmpd,
-            #[cfg(any(
-                target_os = "linux",
-                target_os = "android",
-                target_os = "freebsd"
-            ))]
-            tmp_fs_mountpoint: None,
-        };
-        let mut fixture_path_builder = env::current_dir().unwrap();
-        fixture_path_builder.push(TESTS_DIR);
-        fixture_path_builder.push(FIXTURES_DIR);
-        fixture_path_builder.push(util_name.as_ref());
-        if fs::metadata(&fixture_path_builder)
-            .is_ok_and(|m| m.is_dir())
-        {
-            recursive_copy(
-                &fixture_path_builder,
-                &ts.fixtures.subdir,
-            )
-                .unwrap();
-        }
-        ts
-    }
-
     /// Returns builder for invoking the target uutils binary. Paths given are
     /// treated relative to the environment's unique temporary test directory.
     pub fn ucmd(&self) -> UCommand {
         UCommand::from_test_scenario(self)
-    }
-
-    /// Builds a utility command in a user namespace with multiple unmapped groups.
-    /// Returns `None` if there are too few supplementary groups or `unshare -U` is unavailable.
-    #[cfg(target_os = "linux")]
-    pub fn ucmd_with_unmapped_groups(&self) -> Option<UCommand> {
-        // Multiple inherited groups all become the overflow GID in an unmapped namespace.
-        if rustix::process::getgroups()
-            .unwrap()
-            .len()
-            < 2
-        {
-            eprintln!(
-                "Skipping: requires at least two supplementary groups"
-            );
-            return None;
-        }
-        if !Command::new("unshare")
-            .args(["-U", "true"])
-            .output()
-            .is_ok_and(|output| output.status.success())
-        {
-            eprintln!("Skipping: unshare -U does not work");
-            return None;
-        }
-
-        let mut command = self.cmd("unshare");
-        command
-            .args(&["-U", "--"])
-            .arg(&self.bin_path)
-            .arg(&self.util_name);
-        Some(command)
     }
 
     /// Returns builder for invoking any system command. Paths given are treated
@@ -1958,77 +1637,11 @@ impl TestScenario {
         UCommand::with_util(util_name, self.tmpd.clone())
     }
 
-    /// Mounts a temporary filesystem at the specified mount point.
-    #[cfg(any(
-        target_os = "linux",
-        target_os = "android",
-        target_os = "freebsd"
-    ))]
-    pub fn mount_temp_fs<P: AsRef<Path>>(
-        &mut self,
-        mount_point: P,
-    ) -> core::result::Result<(), String> {
-        if self.tmp_fs_mountpoint.is_some() {
-            return Err("already mounted".to_string());
-        }
-        let cmd_result = self
-            .cmd("mount")
-            .arg("-t")
-            .arg("tmpfs")
-            .arg("-o")
-            .arg("size=640k") // ought to be enough
-            .arg("tmpfs")
-            .arg(mount_point.as_ref())
-            .run();
-        if !cmd_result.succeeded() {
-            return Err(format!(
-                "mount failed: {}",
-                cmd_result.stderr_str()
-            ));
-        }
-        self.tmp_fs_mountpoint = Some(
-            mount_point
-                .as_ref()
-                .as_os_str()
-                .to_os_string(),
-        );
-        Ok(())
-    }
-
-    /// Unmounts the temporary filesystem if it is currently mounted.
-    #[cfg(any(
-        target_os = "linux",
-        target_os = "android",
-        target_os = "freebsd"
-    ))]
-    pub fn umount_temp_fs(&mut self) {
-        if let Some(mount_point) = self.tmp_fs_mountpoint.as_ref() {
-            self.cmd("umount")
-                .arg(mount_point)
-                .succeeds();
-            self.tmp_fs_mountpoint = None;
-        }
-    }
 }
 
 impl Drop for TestScenario {
     fn drop(&mut self) {
-        #[cfg(any(
-            target_os = "linux",
-            target_os = "android",
-            target_os = "freebsd"
-        ))]
-        self.umount_temp_fs();
     }
-}
-
-#[cfg(unix)]
-#[derive(Debug, Default)]
-pub struct TerminalSimulation {
-    pub size: Option<libc::winsize>,
-    pub stdin: bool,
-    pub stdout: bool,
-    pub stderr: bool,
 }
 
 /// A `UCommand` is a builder wrapping an individual Command that provides several additional features:
@@ -2061,33 +1674,6 @@ pub struct UCommand {
     stdout: Option<Stdio>,
     stderr: Option<Stdio>,
     bytes_into_stdin: Option<Vec<u8>>,
-    #[cfg(unix)]
-    limits: Vec<(Resource, u64, u64)>,
-    #[cfg(unix)]
-    ignore_sigxfsz: bool,
-    stderr_to_stdout: bool,
-    timeout: Option<Duration>,
-    #[cfg(unix)]
-    terminal_simulation: Option<TerminalSimulation>,
-    tmpd: Option<Rc<TempDir>>, // drop last
-    #[cfg(unix)]
-    umask: Option<mode_t>,
-}
-
-impl UCommand {
-    /// Create a new plain [`UCommand`].
-    ///
-    /// Executes a command that must be given as argument (for example with [`UCommand::arg`] in a
-    /// shell (`sh -c` on unix platforms or `cmd /C` on windows).
-    ///
-    /// Per default the environment is cleared and the working directory is set to an individual
-    /// temporary directory for safety purposes.
-    pub fn new() -> Self {
-        Self {
-            ..Default::default()
-        }
-    }
-
     /// Create a [`UCommand`] for a specific uutils utility.
     ///
     /// Sets the temporary directory to `tmpd` and the execution binary to the path where
@@ -2269,38 +1855,6 @@ impl UCommand {
         self
     }
 
-    #[cfg(unix)]
-    pub fn limit(
-        &mut self,
-        resource: Resource,
-        soft_limit: u64,
-        hard_limit: u64,
-    ) -> &mut Self {
-        self.limits
-            .push((resource, soft_limit, hard_limit));
-        self
-    }
-
-    /// Ignore SIGXFSZ in the child, so that exceeding an `Fsize` [`limit`](Self::limit) makes
-    /// the write fail with `EFBIG` instead of killing the process.
-    ///
-    /// Only the child's disposition changes; the test process is left alone.
-    #[cfg(unix)]
-    pub fn ignore_sigxfsz(&mut self) -> &mut Self {
-        self.ignore_sigxfsz = true;
-        self
-    }
-
-    /// The umask is a value that restricts the permissions of newly created files and directories.
-    #[cfg(unix)]
-    pub fn umask(
-        &mut self,
-        umask: mode_t,
-    ) -> &mut Self {
-        self.umask = Some(umask);
-        self
-    }
-
     /// Set the timeout for [`UCommand::run`] and similar methods in [`UCommand`].
     ///
     /// After the timeout elapsed these `run` methods (besides [`UCommand::run_no_wait`]) will
@@ -2314,101 +1868,6 @@ impl UCommand {
     ) -> &mut Self {
         self.timeout = Some(timeout);
         self
-    }
-
-    /// Set if process should be run in a simulated terminal
-    ///
-    /// This is useful to test behavior that is only active if e.g. `stdout.is_terminal()` is `true`.
-    /// This function uses default terminal size and attaches stdin, stdout and stderr to that terminal.
-    /// For more control over the terminal simulation, use `terminal_sim_stdio`
-    /// (unix: pty, windows: `ConPTY`[not yet supported])
-    #[cfg(unix)]
-    pub fn terminal_simulation(
-        &mut self,
-        enable: bool,
-    ) -> &mut Self {
-        if enable {
-            self.terminal_simulation = Some(TerminalSimulation {
-                stdin: true,
-                stdout: true,
-                stderr: true,
-                ..Default::default()
-            });
-        } else {
-            self.terminal_simulation = None;
-        }
-        self
-    }
-
-    /// Allows to simulate a terminal use-case with specific properties.
-    ///
-    /// This is useful to test behavior that is only active if e.g. `stdout.is_terminal()` is `true`.
-    /// This function allows to set a specific size and to attach the terminal to only parts of the in/out.
-    #[cfg(unix)]
-    pub fn terminal_sim_stdio(
-        &mut self,
-        config: TerminalSimulation,
-    ) -> &mut Self {
-        self.terminal_simulation = Some(config);
-        self
-    }
-
-    /// Attach stderr (and only stderr) to a simulated terminal, with colors
-    /// disabled through `NO_COLOR`.
-    ///
-    /// This is useful to test output that is only rendered when
-    /// `stderr.is_terminal()` is `true`, such as the rich error reports of
-    /// `chmod` or `test`, while letting assertions see plain text.
-    #[cfg(unix)]
-    pub fn terminal_sim_stderr(&mut self) -> &mut Self {
-        self.terminal_sim_stdio(TerminalSimulation {
-            stderr: true,
-            ..Default::default()
-        })
-            .env("NO_COLOR", "1")
-    }
-
-    #[cfg(unix)]
-    fn read_from_pty(
-        pty_fd: OwnedFd,
-        out: File,
-    ) {
-        let read_file = File::from(pty_fd);
-        let mut reader = io::BufReader::new(read_file);
-        let mut writer = BufWriter::new(out);
-        let result = io::copy(&mut reader, &mut writer);
-        match result {
-            Ok(_) => {}
-            // Input/output error (os error 5) is returned due to pipe closes. Buffer gets content anyway.
-            Err(e) if e.raw_os_error().unwrap_or_default() == 5 => {}
-            Err(e) => {
-                eprintln!("Unexpected error: {e:?}");
-                panic!("error forwarding output of pty");
-            }
-        }
-    }
-
-    #[cfg(unix)]
-    fn spawn_reader_thread(
-        captured_output: Option<CapturedOutput>,
-        pty_fd_master: OwnedFd,
-        name: String,
-    ) -> Option<CapturedOutput> {
-        if let Some(mut captured_output_i) = captured_output {
-            let fd = captured_output_i.try_clone().unwrap();
-
-            let handle = thread::Builder::new()
-                .name(name)
-                .spawn(move || {
-                    Self::read_from_pty(pty_fd_master, fd);
-                })
-                .unwrap();
-
-            captured_output_i.reader_thread_handle = Some(handle);
-            Some(captured_output_i)
-        } else {
-            None
-        }
     }
 
     /// Build the `std::process::Command` and apply the defaults on fields which were not specified
@@ -2447,19 +1906,7 @@ impl UCommand {
                 Some(PathBuf::from(&*get_tests_binary!()));
             self.args.push_front(util_name.into());
         // neither `bin_path` nor `util_name` was set so we apply the default to run the arguments
-        // in a platform specific shell
-        } else if cfg!(unix) {
-            #[cfg(target_os = "android")]
-            let bin_path = PathBuf::from("/system/bin/sh");
-
-            #[cfg(not(target_os = "android"))]
-            let bin_path = PathBuf::from("/bin/sh");
-
-            self.bin_path = Some(bin_path);
-            let c_arg = OsString::from("-c");
-            if !self.args.contains(&c_arg) {
-                self.args.push_front(c_arg);
-            }
+        // in the Windows command shell
         } else {
             self.bin_path = Some(PathBuf::from("cmd"));
             let c_arg = OsString::from("/C");
@@ -2472,8 +1919,8 @@ impl UCommand {
             }
         }
 
-        // Resolve the working directory before building the command, since WASM
-        // runners need it as an absolute --dir argument.
+        // Resolve the working directory before building the command so that
+        // every child process starts from an absolute path.
         let work_dir = if let Some(current_dir) = &self.current_dir {
             std::path::absolute(current_dir)
                 .unwrap_or_else(|_| current_dir.clone())
@@ -2487,17 +1934,6 @@ impl UCommand {
             path
         };
 
-        // If UUTESTS_WASM_RUNNER is set (e.g. "wasmtime"), run the binary through
-        // that runner so host-compiled tests can exercise a WASI binary. Only
-        // apply to the coreutils binary under test, not to helper commands like
-        // sh or seq that should run natively on the host.
-        let wasm_runner = env::var("UUTESTS_WASM_RUNNER")
-            .ok()
-            .filter(|_| {
-                self.bin_path.as_deref()
-                    == Some(Path::new(get_tests_binary()))
-            });
-
         // Collect environment variables for the command.
         let mut cmd_env: Vec<(OsString, OsString)> = Vec::new();
         cmd_env.extend(
@@ -2508,14 +1944,10 @@ impl UCommand {
         if let Some(path) = env::var_os("PATH") {
             cmd_env.push(("PATH".into(), path));
         }
-        if cfg!(windows) {
-            // spell-checker:ignore (dll) rsaenh
-            // %SYSTEMROOT% is required on Windows to initialize crypto provider
-            if let Some(systemroot) = env::var_os("SYSTEMROOT") {
-                cmd_env.push(("SYSTEMROOT".into(), systemroot));
-            }
-        } else if let Some(ld_preload) = env::var_os("LD_PRELOAD") {
-            cmd_env.push(("LD_PRELOAD".into(), ld_preload));
+        // spell-checker:ignore (dll) rsaenh
+        // %SYSTEMROOT% is required on Windows to initialize crypto provider
+        if let Some(systemroot) = env::var_os("SYSTEMROOT") {
+            cmd_env.push(("SYSTEMROOT".into(), systemroot));
         }
         if let Some(llvm_profile) = env::var_os("LLVM_PROFILE_FILE")
         {
@@ -2523,49 +1955,11 @@ impl UCommand {
         }
         cmd_env.extend(self.env_vars.iter().cloned());
 
-        let mut command = if let Some(ref runner) = wasm_runner {
-            let bin = self.bin_path.as_ref().unwrap();
-            let mut cmd = Command::new(runner);
-            // Map the working directory as the WASI guest's root. Only files
-            // under this directory are visible to the guest; tests using
-            // absolute host paths outside it must be skipped.
-            cmd.arg(format!("--dir={}::/", work_dir.display()));
-            cmd.arg("--argv0");
-            cmd.arg(
-                bin.file_name()
-                   .unwrap_or(bin.as_os_str()),
-            );
-            // WASI reads the first duplicate, whereas Command::envs uses the last.
-            // Resolve overrides before forwarding them to the guest.
-            let wasm_env: BTreeMap<_, _> = cmd_env
-                .iter()
-                .map(|(key, val)| (key, val))
-                .collect();
-            for (key, val) in &wasm_env {
-                if let (Some(k), Some(v)) =
-                    (key.to_str(), val.to_str())
-                {
-                    cmd.arg("--env");
-                    cmd.arg(format!("{k}={v}"));
-                }
-            }
-            cmd.arg(bin);
-            cmd
-        } else {
-            Command::new(self.bin_path.as_ref().unwrap())
-        };
+        let mut command = Command::new(self.bin_path.as_ref().unwrap());
         command.args(&self.args);
         command.current_dir(&work_dir);
         command.env_clear();
         command.envs(cmd_env);
-
-        // Guest env uses --env, but wasmtime itself requires an absolute HOME
-        // for its module cache to avoid runner aborts.
-        if wasm_runner.is_some()
-            && let Some(host_home) = env::var_os("HOME")
-        {
-            command.env("HOME", host_home);
-        }
 
         if self.timeout.is_none() {
             self.timeout = Some(Duration::from_secs(30));
@@ -2574,16 +1968,6 @@ impl UCommand {
         let mut captured_stdout = None;
         let mut captured_stderr = None;
 
-        #[cfg(all(
-            unix,
-            not(any(target_os = "fuchsia", target_os = "redox"))
-        ))]
-        let mut stdin_pty: Option<File> = None;
-
-        #[cfg(not(all(
-            unix,
-            not(any(target_os = "fuchsia", target_os = "redox"))
-        )))]
         let stdin_pty: Option<File> = None;
         if self.stderr_to_stdout {
             let mut output = CapturedOutput::default();
@@ -2624,107 +2008,6 @@ impl UCommand {
                 )
                 .stdout(stdout)
                 .stderr(stderr);
-        }
-
-        #[cfg(all(
-            unix,
-            not(any(target_os = "fuchsia", target_os = "redox"))
-        ))]
-        if let Some(simulated_terminal) = &self.terminal_simulation {
-            let terminal_size =
-                simulated_terminal
-                    .size
-                    .unwrap_or(libc::winsize {
-                        ws_col: 80,
-                        ws_row: 30,
-                        ws_xpixel: 80 * 8,
-                        ws_ypixel: 30 * 10,
-                    });
-
-            if simulated_terminal.stdin {
-                let OpenptyResult {
-                    slave: pi_slave,
-                    master: pi_master,
-                } = open_pty(Some(&terminal_size));
-                // Read the echo, as a terminal would. This also keeps the PTY
-                // open until the child closes it, so closing stdin doesn't hang it up.
-                let mut echo =
-                    File::from(pi_master.try_clone().unwrap());
-                thread::spawn(move || {
-                    io::copy(&mut echo, &mut io::sink())
-                });
-                stdin_pty = Some(File::from(pi_master));
-                command.stdin(pi_slave);
-            }
-
-            if simulated_terminal.stdout {
-                let OpenptyResult {
-                    slave: po_slave,
-                    master: po_master,
-                } = open_pty(Some(&terminal_size));
-                captured_stdout = Self::spawn_reader_thread(
-                    captured_stdout,
-                    po_master,
-                    "stdout_reader".to_string(),
-                );
-                command.stdout(po_slave);
-            }
-
-            if simulated_terminal.stderr {
-                let OpenptyResult {
-                    slave: pe_slave,
-                    master: pe_master,
-                } = open_pty(Some(&terminal_size));
-                captured_stderr = Self::spawn_reader_thread(
-                    captured_stderr,
-                    pe_master,
-                    "stderr_reader".to_string(),
-                );
-                command.stderr(pe_slave);
-            }
-        }
-
-        #[cfg(unix)]
-        if !self.limits.is_empty() {
-            // just to be safe: move a copy of the limits list into the closure.
-            // this way the closure is fully self-contained.
-            let limits_copy = self.limits.clone();
-            let closure = move || -> Result<()> {
-                for &(resource, soft_limit, hard_limit) in
-                    &limits_copy
-                {
-                    setrlimit(resource, soft_limit, hard_limit)?;
-                }
-                Ok(())
-            };
-            // SAFETY: the closure is self-contained and doesn't do any memory
-            // writes that would need to be propagated back to the parent process.
-            // also, the closure doesn't access stdin, stdout and stderr.
-            unsafe {
-                command.pre_exec(closure);
-            }
-        }
-
-        #[cfg(unix)]
-        if self.ignore_sigxfsz {
-            // SAFETY: signal() is async-signal-safe, and an ignored disposition
-            // survives exec.
-            unsafe {
-                command.pre_exec(|| {
-                    libc::signal(libc::SIGXFSZ, libc::SIG_IGN);
-                    Ok(())
-                });
-            }
-        }
-
-        #[cfg(unix)]
-        if let Some(umask) = self.umask {
-            unsafe {
-                command.pre_exec(move || {
-                    libc::umask(umask);
-                    Ok(())
-                });
-            }
         }
 
         (command, captured_stdout, captured_stderr, stdin_pty)
@@ -3231,82 +2514,6 @@ impl UChild {
         self
     }
 
-    /// Try to kill the child process and wait for its termination.
-    ///
-    /// This method blocks until the child process is killed, but returns an error if `self.timeout`
-    /// or the default of 60s was reached. If no such error happened, the process resources are
-    /// released, so there is usually no need to call `wait` or alike on unix systems although it's
-    /// still possible to do so.
-    ///
-    /// # Platform specific behavior
-    ///
-    /// On unix systems the child process resources will be released like a call to [`Child::wait`]
-    /// or alike would do.
-    ///
-    /// # Error
-    ///
-    /// If [`Child::kill`] returned an error or if the child process could not be terminated within
-    /// `self.timeout` or the default of 60s.
-    #[cfg(unix)]
-    pub fn try_kill_with_custom_signal(
-        &mut self,
-        signal_name: sys::signal::Signal,
-    ) -> Result<()> {
-        let start = Instant::now();
-        sys::signal::kill(
-            nix::unistd::Pid::from_raw(
-                self.raw.id().try_into().unwrap(),
-            ),
-            signal_name,
-        )
-            .unwrap();
-
-        let timeout = self
-            .timeout
-            .unwrap_or(Duration::from_secs(60));
-        // As a side effect, we're cleaning up the killed child process with the implicit call to
-        // `Child::try_wait` in `self.is_alive`, which reaps the process id on unix systems. We
-        // always fail with error on timeout if `self.timeout` is set to zero.
-        while self.is_alive() || timeout == Duration::ZERO {
-            if start.elapsed() < timeout {
-                self.delay(10);
-            } else {
-                return Err(io::Error::other(format!(
-                    "kill: Timeout of '{}s' reached",
-                    timeout.as_secs_f64()
-                )));
-            }
-            hint::spin_loop();
-        }
-
-        Ok(())
-    }
-
-    /// Terminate the child process using custom signal parameter and wait for the termination.
-    ///
-    /// Ignores any errors happening during [`Child::kill`] (i.e. child process already exited) but
-    /// still panics on timeout.
-    ///
-    /// # Panics
-    /// If the child process could not be terminated within `self.timeout` or the default of 60s.
-    #[cfg(unix)]
-    pub fn kill_with_custom_signal(
-        &mut self,
-        signal_name: sys::signal::Signal,
-    ) -> &mut Self {
-        self.try_kill_with_custom_signal(signal_name)
-            .or_else(|error| {
-                // We still throw the error on timeout in the `try_kill` function
-                if error.kind() == io::ErrorKind::Other {
-                    Err(error)
-                } else {
-                    Ok(())
-                }
-            })
-            .unwrap();
-        self
-    }
-
     /// Wait for the child process to terminate and return a [`CmdResult`].
     ///
     /// See `wait_with_output` for details on timeouts etc. This method can also be run if
@@ -3770,187 +2977,11 @@ pub fn whoami() -> String {
         })
 }
 
-/// Open a PTY whose two ends are close-on-exec, so that commands started by
-/// other tests in the meantime don't inherit them.
-#[cfg(all(
-    unix,
-    not(any(target_os = "fuchsia", target_os = "redox"))
-))]
-fn open_pty(size: Option<&libc::winsize>) -> OpenptyResult {
-    #[cfg(any(
-        target_os = "linux",
-        target_os = "android",
-        target_os = "freebsd"
-    ))]
-    {
-        use rustix::fs::{open, Mode, OFlags};
-        use rustix::pty::{
-            grantpt, openpt, ptsname, unlockpt, OpenptFlags,
-        };
-        use rustix::termios::{tcsetwinsize, Winsize};
-
-        let master = openpt(
-            OpenptFlags::RDWR
-                | OpenptFlags::NOCTTY
-                | OpenptFlags::CLOEXEC,
-        )
-            .unwrap();
-        grantpt(&master).unwrap();
-        unlockpt(&master).unwrap();
-        let name = ptsname(&master, Vec::new()).unwrap();
-        let slave = open(
-            name,
-            OFlags::RDWR | OFlags::NOCTTY | OFlags::CLOEXEC,
-            Mode::empty(),
-        )
-            .unwrap();
-        if let Some(size) = size {
-            let size = Winsize {
-                ws_row: size.ws_row,
-                ws_col: size.ws_col,
-                ws_xpixel: size.ws_xpixel,
-                ws_ypixel: size.ws_ypixel,
-            };
-            tcsetwinsize(&slave, size).unwrap();
-        }
-        OpenptyResult { master, slave }
-    }
-
-    // Elsewhere a PTY can't be opened close-on-exec, so a command started
-    // between openpty and fcntl can still inherit it.
-    #[cfg(not(any(
-        target_os = "linux",
-        target_os = "android",
-        target_os = "freebsd"
-    )))]
-    {
-        use nix::fcntl::{fcntl, FcntlArg, FdFlag};
-
-        let pty = nix::pty::openpty(size, None).unwrap();
-        for fd in [&pty.master, &pty.slave] {
-            fcntl(fd, FcntlArg::F_SETFD(FdFlag::FD_CLOEXEC))
-                .unwrap();
-        }
-        pty
-    }
-}
-
-/// Create a PTY (pseudo-terminal) for testing utilities that require a TTY.
-///
-/// Returns a tuple of (path, controller, replica) where:
-/// - path: The filesystem path to the PTY replica device
-/// - controller: The controller file
-/// - replica: The replica file
-#[cfg(all(
-    unix,
-    not(any(target_os = "fuchsia", target_os = "redox"))
-))]
-pub fn pty_path() -> (String, File, File) {
-    use nix::unistd::ttyname;
-    let pty = open_pty(None);
-    let path = ttyname(&pty.slave)
-        .expect("Failed to get PTY path")
-        .to_string_lossy()
-        .to_string();
-    (path, pty.master.into(), pty.slave.into())
-}
-
-/// Add prefix 'g' for `util_name` if not on linux
-#[cfg(unix)]
-pub fn host_name_for(util_name: &str) -> Cow<'_, str> {
-    // In some environments, e.g. macOS/freebsd, the GNU coreutils are prefixed with "g"
-    // to not interfere with the BSD counterparts already in `$PATH`.
-    #[cfg(not(target_os = "linux"))]
-    {
-        // make call to `host_name_for` idempotent
-        if util_name.starts_with('g') && util_name != "groups" {
-            util_name.into()
-        } else {
-            format!("g{util_name}").into()
-        }
-    }
-
-    #[cfg(target_os = "linux")]
-    util_name.into()
-}
-
 // Choose same coreutils version with ubuntu-latest runner: https://github.com/actions/runner-images/tree/main/images/ubuntu
 const VERSION_MIN: &str = "9.4"; // minimum Version for the reference `coreutil` in `$PATH`
 
 const UUTILS_WARNING: &str = "uutils-tests-warning";
 const UUTILS_INFO: &str = "uutils-tests-info";
-
-/// Run `util_name --version` and return Ok if the version is >= `version_expected`.
-/// Returns an error if
-///     * `util_name` cannot run
-///     * the version cannot be parsed
-///     * the version is too low
-///
-/// This is used by `expected_result` to check if the coreutils version is >= `VERSION_MIN`.
-/// It makes sense to use this manually in a test if a feature
-/// is tested that was introduced after `VERSION_MIN`
-///
-/// Example:
-///
-/// ```no_run
-/// use uutests::util::*;
-/// const VERSION_MIN_MULTIPLE_USERS: &str = "8.31";
-///
-/// #[test]
-/// fn test_xyz() {
-///     unwrap_or_return!(check_coreutil_version(
-///         util_name!(),
-///         VERSION_MIN_MULTIPLE_USERS
-///     ));
-///     // proceed with the test...
-/// }
-/// ```
-#[cfg(unix)]
-pub fn check_coreutil_version(
-    util_name: &str,
-    version_expected: &str,
-) -> std::result::Result<String, String> {
-    // example:
-    // $ id --version | head -n 1
-    // id (GNU coreutils) 8.32.162-4eda
-
-    let util_name = &host_name_for(util_name);
-    log_info("run", format!("{util_name} --version"));
-    let version_check = match Command::new(util_name.as_ref())
-        .env("LC_ALL", "C")
-        .arg("--version")
-        .output()
-    {
-        Ok(s) => s,
-        Err(e) => {
-            return Err(format!(
-                "{UUTILS_WARNING}: '{util_name}' {e}"
-            ));
-        }
-    };
-    std::str::from_utf8(&version_check.stdout).unwrap()
-                                              .split('\n')
-                                              .collect::<Vec<_>>()
-                                              .first()
-                                              .map_or_else(
-                                                  || Err(format!("{UUTILS_WARNING}: unexpected output format for reference coreutil: '{util_name} --version'")),
-                                                  |s| {
-                                                      if s.contains(&format!("(GNU coreutils) {version_expected}")) {
-                                                          Ok(format!("{UUTILS_INFO}: {s}"))
-                                                      } else if s.contains("(GNU coreutils)") {
-                                                          let version_found = parse_coreutil_version(s);
-                                                          let version_expected = version_expected.parse::<f32>().unwrap_or_default();
-                                                          if version_found > version_expected {
-                                                              Ok(format!("{UUTILS_INFO}: version for the reference coreutil '{util_name}' is higher than expected; expected: {version_expected}, found: {version_found}"))
-                                                          } else {
-                                                              Err(format!("{UUTILS_WARNING}: version for the reference coreutil '{util_name}' does not match; expected: {version_expected}, found: {version_found}"))
-                                                          }
-                                                      } else {
-                                                          Err(format!("{UUTILS_WARNING}: no coreutils version string found for reference coreutils '{util_name} --version'"))
-                                                      }
-                                                  },
-                                              )
-}
 
 // simple heuristic to parse the coreutils SemVer string, e.g. "id (GNU coreutils) 8.32.263-0475"
 fn parse_coreutil_version(version_string: &str) -> f32 {
@@ -3964,196 +2995,6 @@ fn parse_coreutil_version(version_string: &str) -> f32 {
         .join(".")
         .parse::<f32>()
         .unwrap_or_default()
-}
-
-/// This runs the GNU coreutils `util_name` binary in `$PATH` in order to
-/// dynamically gather reference values on the system.
-/// If the `util_name` in `$PATH` doesn't include a coreutils version string,
-/// or the version is too low, this returns an error and the test should be skipped.
-///
-/// Arguments:
-/// - `ts`: The test context.
-/// - `args`: Command-line variables applied to the command.
-/// - `envs`: Environment variables applied to the command invocation.
-///
-/// Example:
-///
-/// ```no_run
-/// use uutests::util::*;
-/// #[test]
-/// fn test_xyz() {
-///     let ts = TestScenario::new(util_name!());
-///     let result = ts.ucmd().run();
-///     let exp_result = unwrap_or_return!(expected_result(&ts, &[]));
-///     result
-///         .stdout_is(exp_result.stdout_str())
-///         .stderr_is(exp_result.stderr_str())
-///         .code_is(exp_result.code());
-/// }
-///```
-#[cfg(unix)]
-pub fn gnu_cmd_result(
-    ts: &TestScenario,
-    args: &[&str],
-    envs: &[(&str, &str)],
-) -> std::result::Result<CmdResult, String> {
-    let util_name = ts.util_name.as_str();
-    println!("{}", check_coreutil_version(util_name, VERSION_MIN)?);
-    let util_name = host_name_for(util_name);
-
-    let result = ts
-        .cmd(util_name.as_ref())
-        .env("PATH", path())
-        .envs(DEFAULT_ENV)
-        .envs(envs.iter().copied())
-        .args(args)
-        .run();
-
-    let (stdout, stderr): (String, String) =
-        if cfg!(target_os = "linux") {
-            (
-                result.stdout_str().to_string(),
-                result.stderr_str_lossy().to_string(),
-            )
-        } else {
-            // `host_name_for` added prefix, strip 'g' prefix from results:
-            let from = util_name.to_string() + ":";
-            let to = &from[1..];
-            (
-                result.stdout_str().replace(&from, to),
-                result
-                    .stderr_str_lossy()
-                    .replace(&from, to),
-            )
-        };
-
-    Ok(CmdResult::new(
-        ts.bin_path
-          .as_os_str()
-          .to_str()
-          .unwrap()
-          .to_string(),
-        Some(ts.util_name.clone()),
-        Some(result.tmpd()),
-        result.exit_status,
-        stdout.as_bytes(),
-        stderr.as_bytes(),
-    ))
-}
-
-/// This runs the GNU coreutils `util_name` binary in `$PATH` in order to
-/// dynamically gather reference values on the system.
-/// If the `util_name` in `$PATH` doesn't include a coreutils version string,
-/// or the version is too low, this returns an error and the test should be skipped.
-///
-/// Example:
-///
-/// ```no_run
-/// use uutests::util::*;
-/// #[test]
-/// fn test_xyz() {
-///     let ts = TestScenario::new(util_name!());
-///     let result = ts.ucmd().run();
-///     let exp_result = unwrap_or_return!(expected_result(&ts, &[]));
-///     result
-///         .stdout_is(exp_result.stdout_str())
-///         .stderr_is(exp_result.stderr_str())
-///         .code_is(exp_result.code());
-/// }
-///```
-#[cfg(unix)]
-pub fn expected_result(
-    ts: &TestScenario,
-    args: &[&str],
-) -> std::result::Result<CmdResult, String> {
-    gnu_cmd_result(ts, args, &[])
-}
-
-/// This is a convenience wrapper to run a ucmd with root permissions.
-/// It can be used to test programs when being root is needed
-/// This runs `sudo -E --non-interactive target/debug/coreutils util_name args`
-/// This is primarily designed to run in an environment where whoami is in $path
-/// and where non-interactive sudo is possible.
-/// To check if i) non-interactive sudo is possible and ii) if sudo works, this runs:
-/// `sudo -E --non-interactive whoami` first.
-///
-/// This return an `Err()` if run inside CICD because there's no 'sudo'.
-///
-/// Example:
-///
-/// ```no_run
-/// use uutests::util::*;
-/// #[test]
-/// fn test_xyz() {
-///    let ts = TestScenario::new("whoami");
-///    let expected = "root\n".to_string();
-///    if let Ok(result) = run_ucmd_as_root(&ts, &[]) {
-///        result.stdout_is(expected);
-///    } else {
-///        println!("TEST SKIPPED");
-///    }
-/// }
-///```
-#[cfg(unix)]
-pub fn run_ucmd_as_root(
-    ts: &TestScenario,
-    args: &[&str],
-) -> std::result::Result<CmdResult, String> {
-    run_ucmd_as_root_with_stdin_stdout(ts, args, None, None)
-}
-
-#[cfg(unix)]
-pub fn run_ucmd_as_root_with_stdin_stdout(
-    ts: &TestScenario,
-    args: &[&str],
-    stdin: Option<&str>,
-    stdout: Option<&str>,
-) -> std::result::Result<CmdResult, String> {
-    if is_ci() {
-        Err(format!("{UUTILS_INFO}: {}", "cannot run inside CI"))
-    } else {
-        // check if we can run 'sudo'
-        log_info("run", "sudo -E --non-interactive whoami");
-        match Command::new("sudo")
-            .envs(DEFAULT_ENV)
-            .args(["-E", "--non-interactive", "whoami"])
-            .output()
-        {
-            Ok(output)
-            if String::from_utf8_lossy(&output.stdout)
-                .eq("root\n") =>
-                {
-                    // we can run sudo and we're root
-                    // run ucmd as root:
-                    let mut cmd = ts.cmd("sudo");
-                    cmd.env("PATH", path())
-                       .envs(DEFAULT_ENV)
-                       .arg("-E")
-                       .arg("--non-interactive")
-                       .arg(&ts.bin_path)
-                       .arg(&ts.util_name)
-                       .args(args);
-                    if let Some(stdin) = stdin {
-                        cmd.set_stdin(File::open(stdin).unwrap());
-                    }
-                    if let Some(stdout) = stdout {
-                        cmd.set_stdout(File::open(stdout).unwrap());
-                    }
-                    Ok(cmd.run())
-                }
-            Ok(output)
-            if String::from_utf8_lossy(&output.stderr)
-                .eq("sudo: a password is required\n") =>
-                {
-                    Err("Cannot run non-interactive sudo".to_string())
-                }
-            Ok(_output) => {
-                Err("\"sudo whoami\" didn't return \"root\""
-                    .to_string())
-            }
-            Err(e) => Err(format!("{UUTILS_WARNING}: {e}")),
-        }
-    }
 }
 
 /// Sanity checks for test utils
@@ -4257,11 +3098,7 @@ mod tests {
     fn test_command_result_when_no_output_with_exit_32() {
         let result = run_cmd("exit 32");
 
-        if cfg!(windows) {
-            std::assert!(result.bin_path.ends_with("cmd"));
-        } else {
-            std::assert!(result.bin_path.ends_with("sh"));
-        }
+        std::assert!(result.bin_path.ends_with("cmd"));
 
         std::assert!(result.util_name.is_none());
         std::assert!(result.tmpd.is_some());
@@ -4315,18 +3152,10 @@ mod tests {
 
     #[test]
     fn test_command_result_when_stdout_with_exit_0() {
-        #[cfg(windows)]
         let (result, vector, string) = (
             run_cmd("echo hello& exit 0"),
             vec![b'h', b'e', b'l', b'l', b'o', b'\r', b'\n'],
             "hello\r\n",
-        );
-
-        #[cfg(not(windows))]
-        let (result, vector, string) = (
-            run_cmd("echo hello; exit 0"),
-            vec![b'h', b'e', b'l', b'l', b'o', b'\n'],
-            "hello\n",
         );
 
         assert!(result.exit_status.is_some());
@@ -4345,18 +3174,10 @@ mod tests {
 
     #[test]
     fn test_command_result_when_stderr_with_exit_0() {
-        #[cfg(windows)]
         let (result, vector, string) = (
             run_cmd("echo hello>&2& exit 0"),
             vec![b'h', b'e', b'l', b'l', b'o', b'\r', b'\n'],
             "hello\r\n",
-        );
-
-        #[cfg(not(windows))]
-        let (result, vector, string) = (
-            run_cmd("echo hello >&2; exit 0"),
-            vec![b'h', b'e', b'l', b'l', b'o', b'\n'],
-            "hello\n",
         );
 
         assert!(result.exit_status.is_some());
@@ -4375,15 +3196,10 @@ mod tests {
 
     #[test]
     fn test_std_does_not_contain() {
-        #[cfg(windows)]
         let res = run_cmd(
             "(echo This is a likely error message& echo This is a likely error message>&2) & exit 0",
         );
 
-        #[cfg(not(windows))]
-        let res = run_cmd(
-            "echo This is a likely error message; echo This is a likely error message >&2; exit 0",
-        );
         res.stdout_does_not_contain("unlikely");
         res.stderr_does_not_contain("unlikely");
     }
@@ -4391,13 +3207,8 @@ mod tests {
     #[test]
     #[should_panic]
     fn test_stdout_does_not_contain_fail() {
-        #[cfg(windows)]
         let res =
             run_cmd("echo This is a likely error message& exit 0");
-
-        #[cfg(not(windows))]
-        let res =
-            run_cmd("echo This is a likely error message; exit 0");
 
         res.stdout_does_not_contain("likely");
     }
@@ -4405,14 +3216,8 @@ mod tests {
     #[test]
     #[should_panic]
     fn test_stderr_does_not_contain_fail() {
-        #[cfg(windows)]
         let res = run_cmd(
             "echo This is a likely error message>&2 & exit 0",
-        );
-
-        #[cfg(not(windows))]
-        let res = run_cmd(
-            "echo This is a likely error message >&2; exit 0",
         );
 
         res.stderr_does_not_contain("likely");
@@ -4420,14 +3225,8 @@ mod tests {
 
     #[test]
     fn test_stdout_matches() {
-        #[cfg(windows)]
         let res = run_cmd(
             "(echo This is a likely error message& echo This is a likely error message>&2 ) & exit 0",
-        );
-
-        #[cfg(not(windows))]
-        let res = run_cmd(
-            "echo This is a likely error message; echo This is a likely error message >&2; exit 0",
         );
 
         let positive = regex::Regex::new(".*likely.*").unwrap();
@@ -4439,14 +3238,8 @@ mod tests {
     #[test]
     #[should_panic]
     fn test_stdout_matches_fail() {
-        #[cfg(windows)]
         let res = run_cmd(
             "(echo This is a likely error message& echo This is a likely error message>&2) & exit 0",
-        );
-
-        #[cfg(not(windows))]
-        let res = run_cmd(
-            "echo This is a likely error message; echo This is a likely error message >&2; exit 0",
         );
 
         let negative = regex::Regex::new(".*unlikely.*").unwrap();
@@ -4456,257 +3249,12 @@ mod tests {
     #[test]
     #[should_panic]
     fn test_stdout_not_matches_fail() {
-        #[cfg(windows)]
         let res = run_cmd(
             "(echo This is a likely error message& echo This is a likely error message>&2) & exit 0",
-        );
-
-        #[cfg(not(windows))]
-        let res = run_cmd(
-            "echo This is a likely error message; echo This is a likely error message >&2; exit 0",
         );
 
         let positive = regex::Regex::new(".*likely.*").unwrap();
         res.stdout_does_not_match(&positive);
     }
 
-    #[test]
-    #[cfg(unix)]
-    fn test_parse_coreutil_version() {
-        use std::assert_eq;
-        assert_eq!(
-            parse_coreutil_version(
-                "id (GNU coreutils) 9.0.123-0123"
-            )
-                .to_string(),
-            "9"
-        );
-        assert_eq!(
-            parse_coreutil_version(
-                "id (GNU coreutils) 8.32.263-0475"
-            )
-                .to_string(),
-            "8.32"
-        );
-        assert_eq!(
-            parse_coreutil_version(
-                "id (GNU coreutils) 8.25.123-0123"
-            )
-                .to_string(),
-            "8.25"
-        );
-        assert_eq!(
-            parse_coreutil_version("id (GNU coreutils) 9.0")
-                .to_string(),
-            "9"
-        );
-        assert_eq!(
-            parse_coreutil_version("id (GNU coreutils) 8.32")
-                .to_string(),
-            "8.32"
-        );
-        assert_eq!(
-            parse_coreutil_version("id (GNU coreutils) 8.25")
-                .to_string(),
-            "8.25"
-        );
-    }
-
-    #[test]
-    #[cfg(unix)]
-    fn test_check_coreutil_version() {
-        match check_coreutil_version("id", VERSION_MIN) {
-            Ok(s) => assert!(s.starts_with("uutils-tests-")),
-            Err(s) => assert!(s.starts_with("uutils-tests-warning")),
-        }
-
-        #[cfg(target_os = "linux")]
-        std::assert_eq!(
-            check_coreutil_version("no test name", VERSION_MIN),
-            Err("uutils-tests-warning: 'no test name' \
-            No such file or directory (os error 2)"
-                .to_string())
-        );
-    }
-
-    #[test]
-    #[cfg(unix)]
-    fn test_expected_result() {
-        let ts = TestScenario::new("id");
-        // assert!(expected_result(&ts, &[]).is_ok());
-        match expected_result(&ts, &[]) {
-            Ok(r) => assert!(r.succeeded()),
-            Err(s) => assert!(s.starts_with("uutils-tests-warning")),
-        }
-        let ts = TestScenario::new("no test name");
-        assert!(expected_result(&ts, &[]).is_err());
-    }
-
-    #[test]
-    #[cfg(unix)]
-    fn test_host_name_for() {
-        #[cfg(target_os = "linux")]
-        {
-            std::assert_eq!(host_name_for("id"), "id");
-            std::assert_eq!(host_name_for("groups"), "groups");
-            std::assert_eq!(host_name_for("who"), "who");
-        }
-
-        #[cfg(not(target_os = "linux"))]
-        {
-            // spell-checker:ignore (strings) ggroups gwho
-            std::assert_eq!(host_name_for("id"), "gid");
-            std::assert_eq!(host_name_for("groups"), "ggroups");
-            std::assert_eq!(host_name_for("who"), "gwho");
-            std::assert_eq!(host_name_for("gid"), "gid");
-            std::assert_eq!(host_name_for("ggroups"), "ggroups");
-            std::assert_eq!(host_name_for("gwho"), "gwho");
-        }
-    }
-
-    #[test]
-    #[cfg(unix)]
-    fn test_run_ucmd_as_root() {
-        if is_ci() {
-            println!("TEST SKIPPED (cannot run inside CI)");
-        } else {
-            // Skip test if we can't guarantee non-interactive `sudo`, or if we're not "root"
-            if let Ok(output) = Command::new("sudo")
-                .env("LC_ALL", "C")
-                .args(["-E", "--non-interactive", "whoami"])
-                .output()
-            {
-                if output.status.success()
-                    && String::from_utf8_lossy(&output.stdout)
-                    .eq("root\n")
-                {
-                    let ts = TestScenario::new("whoami");
-                    std::assert_eq!(
-                        run_ucmd_as_root(&ts, &[])
-                            .unwrap()
-                            .stdout_str()
-                            .trim(),
-                        "root"
-                    );
-                } else {
-                    println!("TEST SKIPPED (we're not root)");
-                }
-            } else {
-                println!("TEST SKIPPED (cannot run sudo)");
-            }
-        }
-    }
-
-    #[cfg(any(
-        target_os = "freebsd",
-        target_os = "hurd",
-        target_os = "linux",
-        target_os = "android",
-        target_os = "netbsd"
-    ))]
-    #[test]
-    fn test_compare_xattrs() {
-        use tempfile::tempdir;
-
-        let temp_dir = tempdir().unwrap();
-        let file_path1 = temp_dir.path().join("test_file1.txt");
-        let file_path2 = temp_dir.path().join("test_file2.txt");
-
-        File::create(&file_path1).unwrap();
-        File::create(&file_path2).unwrap();
-
-        let test_attr = "user.test_attr";
-        let test_value = b"test value";
-        xattr::set(&file_path1, test_attr, test_value).unwrap();
-
-        assert!(!compare_xattrs(&file_path1, &file_path2));
-
-        xattr::set(&file_path2, test_attr, test_value).unwrap();
-        assert!(compare_xattrs(&file_path1, &file_path2));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn test_application_of_process_resource_limits_unlimited_file_size()
-    {
-        let ts = TestScenario::new("util");
-        ts.cmd("sh")
-          .args(&["-c", "ulimit -Sf; ulimit -Hf"])
-          .succeeds()
-          .no_stderr()
-          .stdout_is("unlimited\nunlimited\n");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn test_application_of_process_resource_limits_limited_file_size()
-    {
-        let unit_size_bytes = if cfg!(target_vendor = "apple") {
-            1024
-        } else {
-            512
-        };
-
-        let ts = TestScenario::new("util");
-        ts.cmd("sh")
-          .args(&["-c", "ulimit -Sf; ulimit -Hf"])
-          .limit(
-              Resource::FSIZE,
-              8 * unit_size_bytes,
-              16 * unit_size_bytes,
-          )
-          .succeeds()
-          .no_stderr()
-          .stdout_is("8\n16\n");
-    }
-
-    #[cfg(unix)]
-    #[cfg(not(target_os = "openbsd"))]
-    #[test]
-    fn test_altering_umask() {
-        use uucore::mode::get_umask;
-        let p_umask = get_umask();
-        // make sure we are not testing against the same umask
-        let c_umask = if p_umask == 0o002 { 0o007 } else { 0o002 };
-        let expected = if cfg!(target_os = "android") {
-            if p_umask == 0o002 { "007\n" } else { "002\n" }
-        } else if p_umask == 0o002 {
-            "0007\n"
-        } else {
-            "0002\n"
-        };
-
-        let ts = TestScenario::new("util");
-        ts.cmd_shell("umask")
-          .umask(c_umask)
-          .succeeds()
-          .stdout_is(expected);
-        std::assert_eq!(p_umask, get_umask()); // make sure parent umask didn't change
-    }
-
-    #[cfg(any(
-        target_os = "linux",
-        target_os = "android",
-        target_os = "freebsd"
-    ))]
-    #[test]
-    fn test_mount_temp_fs() {
-        let mut scene = TestScenario::new("util");
-        let at = &scene.fixtures;
-        // Test must be run as root (or with `sudo -E`)
-        if scene.cmd("whoami").run().stdout_str() != "root\n" {
-            return;
-        }
-        at.mkdir("mountpoint");
-        let mountpoint = at.plus("mountpoint");
-        scene
-            .mount_temp_fs(mountpoint.to_str().unwrap())
-            .unwrap();
-        scene
-            .cmd("df")
-            .arg("-h")
-            .arg(mountpoint)
-            .succeeds()
-            .stdout_contains("tmpfs");
-    }
 }

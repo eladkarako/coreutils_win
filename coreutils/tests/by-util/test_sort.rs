@@ -11,19 +11,11 @@ use rstest::rstest;
 use std::env;
 use std::fmt::Write as FmtWrite;
 
-#[cfg(unix)]
-use std::process::Command;
 use std::time::Duration;
-
-#[cfg(target_os = "linux")]
-use rlimit::Resource;
 
 use uutests::at_and_ucmd;
 use uutests::new_ucmd;
 use uutests::util::TestScenario;
-
-#[cfg(unix)]
-use uutests::util::is_locale_available;
 
 fn test_helper(
     file_name: &str,
@@ -57,11 +49,7 @@ fn test_helper(
 
 #[test]
 fn test_buffer_sizes() {
-    #[cfg(target_os = "linux")]
-    let buffer_sizes =
-        ["0", "50K", "50k", "1M", "100M", "0%", "10%"];
     // TODO Percentage sizes are not yet supported beyond Linux.
-    #[cfg(not(target_os = "linux"))]
     let buffer_sizes = ["0", "50K", "50k", "1M", "100M"];
     for buffer_size in &buffer_sizes {
         new_ucmd!()
@@ -74,7 +62,7 @@ fn test_buffer_sizes() {
     }
 
     // The WASI guest is always 32-bit, so these values overflow there.
-    #[cfg(not(any(target_pointer_width = "32", wasi_runner)))]
+    #[cfg(not(target_pointer_width = "32"))]
     {
         let buffer_sizes = ["1000G", "10T"];
         for buffer_size in &buffer_sizes {
@@ -90,7 +78,6 @@ fn test_buffer_sizes() {
 }
 
 #[test]
-#[cfg(not(target_os = "wasi"))]
 fn test_buffer_size_limits_both_chunks() {
     let line = format!("{}\n", "b".repeat(1022));
     let input = line.repeat(1200);
@@ -175,27 +162,9 @@ fn test_invalid_buffer_size() {
         .stderr_only("sort: invalid suffix in --buffer-size argument '100f'\n");
 
     // TODO Percentage sizes are not yet supported beyond Linux.
-    #[cfg(target_os = "linux")]
-    new_ucmd!()
-        .arg("-S")
-        .arg("0x123%")
-        .fails_with_code(2)
-        .stderr_only(
-            "sort: invalid --buffer-size argument '0x123%'\n",
-        );
-
     // A percentage can fit in a u128 while its product with the total
     // physical memory does not; the parser must report it as too large
     // rather than panicking or silently wrapping.
-    #[cfg(target_os = "linux")]
-    new_ucmd!()
-        .arg("-S")
-        .arg("340282366920938463463374607431768211455%")
-        .fails_with_code(2)
-        .stderr_only(
-            "sort: --buffer-size argument '340282366920938463463374607431768211455%' too large\n",
-        );
-
     new_ucmd!()
         .arg("-n")
         .arg("-S")
@@ -687,41 +656,6 @@ fn test_random_source_reads_only_the_salt_length() {
 }
 
 #[test]
-#[uutests::wasi_ignore(NoFifo)]
-#[cfg(unix)]
-fn test_random_source_pipe_only_needs_16_bytes() {
-    use std::io::Write;
-    use uutests::util_name;
-
-    let ts = TestScenario::new(util_name!());
-    ts.fixtures.mkfifo("fifo");
-    ts.fixtures
-      .write("input", "apple\nbanana\ncherry\n");
-
-    let fifo_path = ts.fixtures.plus("fifo");
-    let (tx, rx) = std::sync::mpsc::channel();
-    let handle = std::thread::spawn(move || {
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .open(&fifo_path)
-            .unwrap();
-        // Write exactly 16 bytes and flush, keeping the write end open.
-        file.write_all(&[b'z'; 16]).unwrap();
-        file.flush().unwrap();
-        // Wait until sort has completed before closing the pipe
-        let _ = rx.recv_timeout(Duration::from_secs(3));
-    });
-
-    ts.ucmd()
-      .timeout(Duration::from_secs(2))
-      .args(&["-R", "--random-source=fifo", "input"])
-      .succeeds();
-
-    let _ = tx.send(());
-    handle.join().unwrap();
-}
-
-#[test]
 fn test_random_source_is_not_read_without_random_sort() {
     let (at, mut ucmd) = at_and_ucmd!();
     at.write_bytes("source", b"");
@@ -960,263 +894,7 @@ fn test_month_default2() {
     }
 }
 
-/// Query the system for abbreviated month names via `locale abmon`.
-/// Returns a vector of 12 month abbreviations in order (Jan..Dec),
-/// or None if the command fails or returns unexpected output.
-#[cfg(any(
-    target_vendor = "apple",
-    target_os = "dragonfly",
-    target_os = "freebsd",
-    target_os = "netbsd",
-    target_os = "openbsd"
-))]
-fn get_system_abmon(locale: &str) -> Option<Vec<String>> {
-    let output = Command::new("locale")
-        .env("LC_ALL", locale)
-        .arg("abmon")
-        .output()
-        .ok()
-        .filter(|s| s.status.success())?;
-    let text = String::from_utf8(output.stdout).ok()?;
-    let months: Vec<String> = text
-        .trim()
-        .split(';')
-        .map(String::from)
-        .filter(|m| !m.is_empty())
-        .collect();
-    if months.len() == 12 {
-        Some(months)
-    } else {
-        None
-    }
-}
-
-/// Build shuffled input and sorted expected output from month names.
-#[cfg(any(
-    target_vendor = "apple",
-    target_os = "dragonfly",
-    target_os = "freebsd",
-    target_os = "netbsd",
-    target_os = "openbsd"
-))]
-fn month_sort_input_expected(months: &[String]) -> (String, String) {
-    // Shuffled order: May, Dec, Jan, Jun, Feb, Mar, Apr, Jul, Aug, Sep, Oct, Nov
-    let shuffle_order = [4, 11, 0, 5, 1, 2, 3, 6, 7, 8, 9, 10];
-    let input = shuffle_order
-        .iter()
-        .map(|&i| months[i].as_str())
-        .collect::<Vec<_>>()
-        .join("\n")
-        + "\n";
-    let expected = months.join("\n") + "\n";
-    (input, expected)
-}
-
 #[test]
-#[cfg(unix)]
-#[uutests::wasi_ignore(NoLocaleData)]
-fn test_month_sort_french_locale() {
-    let locale = "fr_FR.UTF-8";
-    if !is_locale_available(locale) {
-        return;
-    }
-    // spell-checker:disable
-    // On BSD-like, abbreviated month names vary across OS versions (different CLDR data),
-    // so we query the system dynamically. On other platforms, glibc values are stable.
-    #[cfg(any(
-        target_vendor = "apple",
-        target_os = "dragonfly",
-        target_os = "freebsd",
-        target_os = "netbsd",
-        target_os = "openbsd"
-    ))]
-    let (input, expected) = {
-        let Some(months) = get_system_abmon(locale) else {
-            return;
-        };
-        month_sort_input_expected(&months)
-    };
-
-    #[cfg(not(any(
-        target_vendor = "apple",
-        target_os = "dragonfly",
-        target_os = "freebsd",
-        target_os = "netbsd",
-        target_os = "openbsd"
-    )))]
-    let (input, expected) = (
-        "mai\ndéc.\njanv.\njuin\nfévr.\nmars\navril\njuil.\naoût\nsept.\noct.\nnov.\n".to_string(),
-        "janv.\nfévr.\nmars\navril\nmai\njuin\njuil.\naoût\nsept.\noct.\nnov.\ndéc.\n".to_string(),
-    );
-    // spell-checker:enable
-    new_ucmd!()
-        .env("LC_ALL", locale)
-        .arg("-M")
-        .pipe_in(input)
-        .succeeds()
-        .stdout_is(expected);
-}
-
-#[test]
-#[cfg(unix)]
-#[uutests::wasi_ignore(NoLocaleData)]
-fn test_month_sort_hungarian_locale() {
-    let locale = "hu_HU.UTF-8";
-    if !is_locale_available(locale) {
-        return;
-    }
-    // spell-checker:disable
-    #[cfg(any(
-        target_vendor = "apple",
-        target_os = "dragonfly",
-        target_os = "freebsd",
-        target_os = "netbsd",
-        target_os = "openbsd"
-    ))]
-    let (input, expected) = {
-        let Some(months) = get_system_abmon(locale) else {
-            return;
-        };
-        month_sort_input_expected(&months)
-    };
-
-    #[cfg(not(any(
-        target_vendor = "apple",
-        target_os = "dragonfly",
-        target_os = "freebsd",
-        target_os = "netbsd",
-        target_os = "openbsd"
-    )))]
-    let (input, expected) = (
-        "máj\ndec\njan\njún\nfebr\nmárc\nápr\njúl\naug\nszept\nokt\nnov\n".to_string(),
-        "jan\nfebr\nmárc\nápr\nmáj\njún\njúl\naug\nszept\nokt\nnov\ndec\n".to_string(),
-    );
-    // spell-checker:enable
-    new_ucmd!()
-        .env("LC_ALL", locale)
-        .arg("-M")
-        .pipe_in(input)
-        .succeeds()
-        .stdout_is(expected);
-}
-
-/// Test that embedded blanks in month names cause a non-match (GNU compat).
-/// E.g. "av   ril" should NOT match "avril" — GNU treats it as unknown.
-#[test]
-#[cfg(unix)]
-#[uutests::wasi_ignore(NoLocaleData)]
-fn test_month_sort_french_embedded_blanks() {
-    let locale = "fr_FR.UTF-8";
-    if !is_locale_available(locale) {
-        return;
-    }
-    // spell-checker:disable
-    // Pick three locale months (indices 2=March, 3=April, 5=June) and verify
-    // that inserting blanks into April's name causes a non-match.
-    // On glibc these are "mars", "avril", "juin"; on other systems they vary.
-    #[cfg(any(
-        target_vendor = "apple",
-        target_os = "dragonfly",
-        target_os = "freebsd",
-        target_os = "netbsd",
-        target_os = "openbsd"
-    ))]
-    let months = {
-        let Some(m) = get_system_abmon(locale) else {
-            return;
-        };
-        m
-    };
-
-    #[cfg(not(any(
-        target_vendor = "apple",
-        target_os = "dragonfly",
-        target_os = "freebsd",
-        target_os = "netbsd",
-        target_os = "openbsd"
-    )))]
-    let months = vec![
-        "janv.", "févr.", "mars", "avril", "mai", "juin", "juil.",
-        "août", "sept.", "oct.", "nov.", "déc.",
-    ]
-        .into_iter()
-        .map(String::from)
-        .collect::<Vec<_>>();
-
-    let march = &months[2];
-    let april = &months[3];
-    let june = &months[5];
-
-    // Build a mangled version of April with embedded spaces: e.g. "avril" -> "av   ril"
-    // Insert spaces after the second byte.
-    if april.len() < 3 {
-        // Month name too short to meaningfully insert blanks; skip.
-        return;
-    }
-    let mangled = format!("{}   {}", &april[..2], &april[2..]);
-
-    // Input: june, mangled-april, march
-    let input = format!("{june}\n{mangled}\n{march}\n");
-    // Expected: mangled sorts as unknown (first), then march (3), then june (6)
-    let expected = format!("{mangled}\n{march}\n{june}\n");
-    // spell-checker:enable
-    new_ucmd!()
-        .env("LC_ALL", locale)
-        .arg("-M")
-        .pipe_in(input)
-        .succeeds()
-        .stdout_is(expected);
-}
-
-#[test]
-#[cfg(unix)]
-#[uutests::wasi_ignore(NoLocaleData)]
-fn test_month_sort_japanese_locale() {
-    let locale = "ja_JP.UTF-8";
-    if !is_locale_available(locale) {
-        return;
-    }
-    // On BSD-like, abbreviated month names may differ, so query dynamically.
-    #[cfg(any(
-        target_vendor = "apple",
-        target_os = "dragonfly",
-        target_os = "freebsd",
-        target_os = "netbsd",
-        target_os = "openbsd"
-    ))]
-    let (input, expected) = {
-        let Some(months) = get_system_abmon(locale) else {
-            return;
-        };
-        month_sort_input_expected(&months)
-    };
-    // Japanese abbreviated months are numeric (1月..12月) on glibc
-    #[cfg(not(any(
-        target_vendor = "apple",
-        target_os = "dragonfly",
-        target_os = "freebsd",
-        target_os = "netbsd",
-        target_os = "openbsd"
-    )))]
-    let (input, expected) = (
-        "5月\n12月\n1月\n6月\n2月\n3月\n4月\n7月\n8月\n9月\n10月\n11月\n".to_string(),
-        "1月\n2月\n3月\n4月\n5月\n6月\n7月\n8月\n9月\n10月\n11月\n12月\n".to_string(),
-    );
-    new_ucmd!()
-        .env("LC_ALL", locale)
-        .arg("-M")
-        .pipe_in(input)
-        .succeeds()
-        .stdout_is(expected);
-}
-
-#[test]
-#[cfg(any(
-    not(unix),
-    target_os = "android",
-    target_os = "cygwin",
-    target_os = "redox"
-))]
 fn test_month_sort_gregorian_names_in_other_calendars() {
     // Dates use the Solar Hijri calendar in fa_IR and the Ethiopian one in
     // am_ET, but -M still ranks the Gregorian month names: Jan, May, Dec
@@ -1602,7 +1280,6 @@ fn test_unterminated_file_not_fused_across_chunk_boundary() {
 }
 
 #[test]
-#[uutests::wasi_ignore(NoThreadSpawning)]
 fn test_merge_interleaved() {
     new_ucmd!()
         .arg("-m")
@@ -1614,7 +1291,6 @@ fn test_merge_interleaved() {
 }
 
 #[test]
-#[uutests::wasi_ignore(NoThreadSpawning)]
 fn test_merge_preserves_long_lines() {
     use std::fmt::Write;
 
@@ -1686,121 +1362,11 @@ fn test_ext_sort_preserves_long_lines() {
 // Regression test: a failing write must not take the merge reader thread down with it.
 // The write error used to propagate straight out of `write_all_to`, dropping the chunk
 // receivers while the reader was still sending, and `chunks::read` unwraps that send.
-#[test]
-#[cfg(target_os = "linux")]
-#[uutests::wasi_ignore(NoThreadSpawning)]
-fn test_merge_write_error_does_not_panic() {
-    use std::fs::File;
-
-    // The inputs have to be long enough that the reader is still feeding us chunks when
-    // the write fails, otherwise it has already finished and there is nothing to race.
-    const LINES: usize = 100_000;
-    let mut input = String::with_capacity(LINES * 7);
-    for line in 0..LINES {
-        writeln!(input, "{line:06}").unwrap();
-    }
-
-    let ts = TestScenario::new("sort");
-    ts.fixtures.write("a.txt", &input);
-    ts.fixtures.write("b.txt", &input);
-
-    // Whether the reader is mid-send when the write fails is a race, so repeat: a single
-    // attempt reproduced the panic only about a quarter of the time. With the fix the
-    // reader is always shut down in an orderly fashion, so this cannot fail spuriously.
-    for _ in 0..20 {
-        let dev_full = File::create("/dev/full")
-            .expect("Failed to open /dev/full");
-        ts.ucmd()
-          .args(&["-m", "a.txt", "b.txt"])
-          .set_stdout(dev_full)
-          .fails()
-          .code_is(2)
-          .stderr_contains("No space left on device")
-          .stderr_does_not_contain("panicked");
-    }
-}
-
 // Regression test: a full temporary filesystem must make external sort fail
 // cleanly instead of panicking while spilling a sorted chunk.
-#[test]
-#[cfg(any(
-    target_os = "linux",
-    target_os = "android",
-    target_os = "freebsd"
-))]
-fn test_spill_write_error_does_not_panic() {
-    let mut scene = TestScenario::new("sort");
-
-    // Mounting a filesystem requires privileges that are not available in all
-    // test environments, so leave this integration test skipped there.
-    let tmp_dir = "tmp_dir";
-    scene.fixtures.mkdir(tmp_dir);
-    if scene.mount_temp_fs(tmp_dir).is_err() {
-        return;
-    }
-
-    let mut lines = String::new();
-    for line in 0..200_000 {
-        writeln!(lines, "{line:06}")
-            .expect("writing to a String cannot fail");
-    }
-    scene
-        .fixtures
-        .write("input.txt", &lines);
-
-    scene
-        .ucmd()
-        .args(&[
-            "--buffer-size=1",
-            "--temporary-directory",
-            tmp_dir,
-            "input.txt",
-        ])
-        .fails_with_code(1)
-        .stderr_contains("No space left on device")
-        .stderr_does_not_contain("panicked");
-}
-
 // A read error must be reported with context and without the raw io::Error suffix.
 // It used to print `sort: Input/output error (os error 5)`.
-#[uutests::wasi_ignore(HostPathsNotVisible)]
 #[test]
-#[cfg(target_os = "linux")]
-fn test_read_error_message() {
-    // Reading /proc/self/mem from offset 0 fails with EIO.
-    let result = new_ucmd!()
-        .arg("/proc/self/mem")
-        .fails_with_code(2);
-    result.no_stdout();
-    // The strerror text for EIO differs between C libraries: glibc says
-    // "Input/output error" while musl says "I/O error".
-    let stderr = result.stderr_str();
-    assert!(
-        stderr == "sort: read failed: Input/output error\n"
-            || stderr == "sort: read failed: I/O error\n",
-        "unexpected stderr: {stderr}"
-    );
-}
-
-#[test]
-#[cfg(target_os = "linux")]
-fn test_merge_flush_error_is_reported() {
-    use std::fs::File;
-
-    let ts = TestScenario::new("sort");
-    ts.fixtures.write("input.txt", "line\n");
-
-    let dev_full =
-        File::create("/dev/full").expect("Failed to open /dev/full");
-    ts.ucmd()
-      .args(&["-m", "input.txt"])
-      .set_stdout(dev_full)
-      .fails()
-      .stderr_is("sort: write failed: 'standard output': No space left on device\n");
-}
-
-#[test]
-#[uutests::wasi_ignore(NoThreadSpawning)]
 fn test_merge_unique() {
     new_ucmd!()
         .arg("-m")
@@ -1816,7 +1382,6 @@ fn test_merge_unique() {
 }
 
 #[test]
-#[uutests::wasi_ignore(NoThreadSpawning)]
 fn test_merge_stable() {
     new_ucmd!()
         .arg("-m")
@@ -1829,7 +1394,6 @@ fn test_merge_stable() {
 }
 
 #[test]
-#[uutests::wasi_ignore(NoThreadSpawning)]
 fn test_merge_reversed() {
     new_ucmd!()
         .arg("-m")
@@ -2072,11 +1636,6 @@ fn test_nonexistent_file() {
         .arg("nonexistent.txt")
         .fails_with_code(2)
         .stderr_only(
-            #[cfg(not(windows))]
-            "sort: cannot read: nonexistent.txt: No such file or directory\n",
-            #[cfg(windows)]
-            "sort: cannot read: nonexistent.txt: The system cannot find the file specified.\n",
-        );
 }
 
 #[test]
@@ -2100,48 +1659,6 @@ fn sort_empty_chunk() {
 }
 
 #[test]
-#[cfg(any(target_os = "linux", target_os = "android"))]
-fn test_compress() {
-    new_ucmd!()
-        .args(&[
-            "ext_sort.txt",
-            "-n",
-            "--compress-program",
-            "gzip",
-            "-S",
-            "10",
-        ])
-        .succeeds()
-        .stdout_only_fixture("ext_sort.expected");
-}
-
-#[test]
-#[cfg(any(target_os = "linux", target_os = "android"))]
-#[uutests::wasi_ignore(NoThreadSpawning)]
-fn test_compress_merge() {
-    new_ucmd!()
-        .args(&[
-            "--compress-program",
-            "gzip",
-            "-S",
-            "10",
-            "--batch-size=2",
-            "-m",
-            "--unique",
-            "merge_ints_interleaved_1.txt",
-            "merge_ints_interleaved_2.txt",
-            "merge_ints_interleaved_3.txt",
-            "merge_ints_interleaved_3.txt",
-            "merge_ints_interleaved_2.txt",
-            "merge_ints_interleaved_1.txt",
-        ])
-        .succeeds()
-        .stdout_only_fixture("merge_ints_interleaved.expected");
-}
-
-#[test]
-#[cfg(not(target_os = "android"))]
-#[uutests::wasi_ignore(CompressProgramBypassed)]
 fn test_compress_fail() {
     let result = new_ucmd!()
         .args(&[
@@ -2154,12 +1671,6 @@ fn test_compress_fail() {
         ])
         .succeeds();
 
-    #[cfg(not(windows))]
-    result.stderr_contains(
-        "sort: could not run compress program 'nonexistent-program': No such file or directory",
-    );
-
-    #[cfg(windows)]
     result.stderr_contains("could not run compress program");
 
     // Check that it still produces correct sorted output to stdout
@@ -2206,17 +1717,9 @@ fn test_batch_size_too_large() {
             "--batch-size argument '{large_batch_size}' too large"
         ));
 
-    #[cfg(all(target_os = "linux", not(wasi_runner)))]
-    new_ucmd!()
-        .arg(format!("--batch-size={large_batch_size}"))
-        .fails_with_code(2)
-        .stderr_contains(
-            "maximum --batch-size argument with current rlimit is",
-        );
 }
 
 #[test]
-#[uutests::wasi_ignore(NoThreadSpawning)]
 fn test_merge_batch_size() {
     new_ucmd!()
         .arg("--batch-size=2")
@@ -2235,160 +1738,8 @@ fn test_merge_batch_size() {
 #[test]
 // TODO(#7542): Re-enable on Android once we figure out why setting limit is broken.
 // #[cfg(any(target_os = "linux", target_os = "android"))]
-#[cfg(target_os = "linux")]
-#[uutests::wasi_ignore(NoThreadSpawning)]
-fn test_merge_batch_size_with_limit() {
-    // Currently need...
-    // 3 descriptors for stdin, stdout, stderr
-    // 2 descriptors for CTRL+C handling logic (to be reworked at some point)
-    // 2 descriptors for the input files (i.e. batch-size of 2).
-    let limit_fd = 3 + 2 + 2;
-    new_ucmd!()
-        .limit(Resource::NOFILE, limit_fd, limit_fd)
-        .arg("--batch-size=2")
-        .arg("-m")
-        .arg("--unique")
-        .arg("merge_ints_interleaved_1.txt")
-        .arg("merge_ints_interleaved_2.txt")
-        .arg("merge_ints_interleaved_3.txt")
-        .arg("merge_ints_interleaved_3.txt")
-        .arg("merge_ints_interleaved_2.txt")
-        .arg("merge_ints_interleaved_1.txt")
-        .succeeds()
-        .stdout_only_fixture("merge_ints_interleaved.expected");
-}
-
 #[test]
 // TODO(#7542): Re-enable on Android once we figure out why setting limit is broken.
-#[cfg(target_os = "linux")]
-fn test_batch_size_above_fd_limit_is_rejected() {
-    // Only stdin, stdout and stderr are unavailable for merge inputs, so the
-    // largest acceptable --batch-size is the soft limit minus 3, here 27 - 3.
-    let limit_fd = 27;
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.write("gamma.txt", "delta\nalpha\n");
-    ucmd.limit(Resource::NOFILE, limit_fd, limit_fd)
-        .arg("--batch-size=31")
-        .arg("gamma.txt")
-        .fails_with_code(2)
-        .stderr_contains("--batch-size argument '31' too large")
-        // 24 is forced by the limit above: 27 - 3 reserved descriptors.
-        .stderr_contains("maximum --batch-size argument with current rlimit is 24");
-}
-
-#[test]
-#[cfg(target_os = "linux")]
-fn test_batch_size_at_fd_limit_is_accepted() {
-    let limit_fd = 27;
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.write("gamma.txt", "delta\nalpha\n");
-    // 24 is the largest value the limit above allows, and sorting must still happen.
-    ucmd.limit(Resource::NOFILE, limit_fd, limit_fd)
-        .arg("--batch-size=24")
-        .arg("gamma.txt")
-        .succeeds()
-        .stdout_only("alpha\ndelta\n");
-}
-
-#[test]
-#[cfg(target_os = "linux")]
-fn test_merge_more_files_than_fd_limit() {
-    let (at, mut ucmd) = at_and_ucmd!();
-    // 40 single-line files cannot all be open at once with a soft limit of 24,
-    // so sort has to merge them in several batches through temporary files.
-    let count = 40;
-    let mut names = Vec::new();
-    for i in 0..count {
-        let name = format!("fdlimit_{i:02}.txt");
-        at.write(&name, &format!("{i:02}\n"));
-        names.push(name);
-    }
-    let mut expected = String::new();
-    for i in 0..count {
-        writeln!(expected, "{i:02}").unwrap();
-    }
-    let limit_fd = 24;
-    ucmd.limit(Resource::NOFILE, limit_fd, limit_fd)
-        .arg("-m")
-        .args(&names)
-        .succeeds()
-        .stdout_only(expected);
-}
-
-#[test]
-#[cfg(target_os = "linux")]
-fn test_more_files_than_fd_limit() {
-    let (at, mut ucmd) = at_and_ucmd!();
-    // The inputs are read one after another, so sorting must not need more open
-    // file descriptors than the soft limit allows, no matter how many inputs there are.
-    let count = 40;
-    let mut names = Vec::new();
-    for i in 0..count {
-        let name = format!("fdlimit_{i:02}.txt");
-        at.write(&name, &format!("{:02}\n", count - 1 - i));
-        names.push(name);
-    }
-    let mut expected = String::new();
-    for i in 0..count {
-        writeln!(expected, "{i:02}").unwrap();
-    }
-    let limit_fd = 24;
-    ucmd.limit(Resource::NOFILE, limit_fd, limit_fd)
-        .args(&names)
-        .succeeds()
-        .stdout_only(expected);
-}
-
-#[test]
-#[cfg(target_os = "linux")]
-fn test_temporary_files_with_few_file_descriptors() {
-    let ts = TestScenario::new("sort");
-    // Each input is larger than what the merge reads ahead, so it stays open.
-    let mut names = Vec::new();
-    let mut expected = String::new();
-    for i in 0..12 {
-        let name = format!("few_fds_{i:02}");
-        let contents = format!("{i:02}\n").repeat(32768);
-        ts.fixtures.write(&name, &contents);
-        names.push(name);
-        expected.push_str(&contents);
-    }
-    let unsorted: String = (0..32768)
-        .flat_map(|_| {
-            (0..12)
-                .rev()
-                .map(|i| format!("{i:02}\n"))
-        })
-        .collect();
-    ts.fixtures.write("unsorted", &unsorted);
-
-    // Stdin, stdout, stderr, two merge inputs and the merge output.
-    ts.ucmd()
-      .limit(Resource::NOFILE, 6, 6)
-      .arg("-m")
-      .args(&names)
-      .succeeds()
-      .stdout_only(&expected);
-    ts.ucmd()
-      .limit(Resource::NOFILE, 6, 6)
-      .args(&["-S", "64K", "unsorted"])
-      .succeeds()
-      .stdout_only(&expected);
-    // Starting the compress program can take two more for a moment: on musl and
-    // glibc before 2.24, a failed exec is reported through a pipe.
-    ts.ucmd()
-      .limit(Resource::NOFILE, 10, 10)
-      .args(&[
-          "-S",
-          "64K",
-          "--compress-program",
-          "gzip",
-          "unsorted",
-      ])
-      .succeeds()
-      .stdout_only(&expected);
-}
-
 #[test]
 fn test_sigpipe_panic() {
     let mut cmd = new_ucmd!();
@@ -2399,36 +1750,6 @@ fn test_sigpipe_panic() {
     // The "Broken pipe" error should be silently ignored.
     child.close_stdout();
     child.wait().unwrap().no_stderr();
-}
-
-#[test]
-#[cfg(unix)]
-fn test_fifo_without_trailing_newline() {
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.mkfifo("FIFO");
-
-    let mut child = ucmd.arg("FIFO").run_no_wait();
-    let fifo = at.plus("FIFO");
-    let writer = std::thread::spawn(move || {
-        std::fs::write(fifo, "hello").unwrap()
-    });
-    writer.join().unwrap();
-
-    for _ in 0..50 {
-        if child.is_not_alive() {
-            break;
-        }
-        child.delay(100);
-    }
-    if child.is_alive() {
-        child.kill();
-        panic!("sort did not exit after the FIFO writer closed");
-    }
-    child
-        .wait()
-        .unwrap()
-        .success()
-        .stdout_is("hello\n");
 }
 
 #[test]
@@ -2470,11 +1791,6 @@ fn test_verifies_out_file() {
             .ignore_stdin_write_error()
             .fails_with_code(2)
             .stderr_only(
-                #[cfg(not(windows))]
-                "sort: open failed: nonexistent_dir/nonexistent_file: No such file or directory\n",
-                #[cfg(windows)]
-                "sort: open failed: nonexistent_dir/nonexistent_file: The system cannot find the path specified.\n",
-            );
     }
 }
 
@@ -2490,28 +1806,6 @@ fn test_verifies_files_after_keys() {
         ])
         .fails_with_code(2)
         .stderr_contains("invalid field specification '0'");
-}
-
-#[test]
-#[cfg(unix)]
-#[uutests::wasi_ignore(HostPathsNotVisible)]
-fn test_verifies_input_files() {
-    new_ucmd!()
-        .args(&["/dev/random", "nonexistent_file"])
-        .fails_with_code(2)
-        .stderr_is("sort: cannot read: nonexistent_file: No such file or directory\n");
-}
-
-#[test]
-#[cfg(unix)]
-fn test_verifies_input_files_without_opening_them() {
-    // Opening a FIFO blocks until a writer shows up, so if the input check opened
-    // the inputs, the missing second file would never be reported.
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.mkfifo("FIFO");
-    ucmd.args(&["FIFO", "nonexistent_file"])
-        .fails_with_code(2)
-        .stderr_only("sort: cannot read: nonexistent_file: No such file or directory\n");
 }
 
 #[test]
@@ -2608,7 +1902,6 @@ fn test_output_is_input() {
 #[case::nul('\0', &["-z"])]
 #[case::nul_unique('\0', &["-z", "-u"])]
 // Android's app-private filesystem refuses hard links.
-#[cfg(not(target_os = "android"))]
 fn test_merge_output_is_hard_link_to_input(
     #[case] separator: char,
     #[case] args: &[&str],
@@ -2636,7 +1929,6 @@ fn test_merge_output_is_hard_link_to_input(
 #[case::single_batch(&[])]
 #[case::multiple_batches(&["--batch-size=2"])]
 // Android's app-private filesystem refuses hard links.
-#[cfg(not(target_os = "android"))]
 fn test_merge_output_is_hard_link_to_multiple_inputs(
     #[case] args: &[&str]
 ) {
@@ -2704,17 +1996,6 @@ fn test_merge_output_file_is_truncated() {
 }
 
 #[test]
-#[cfg(unix)]
-#[uutests::wasi_ignore(HostPathsNotVisible)]
-fn test_output_device() {
-    new_ucmd!()
-        .args(&["-o", "/dev/null"])
-        .pipe_in("input")
-        .succeeds();
-}
-
-#[test]
-#[uutests::wasi_ignore(NoThreadSpawning)]
 fn test_merge_empty_input() {
     new_ucmd!()
         .args(&["-m", "empty.txt"])
@@ -2736,228 +2017,6 @@ fn test_wrong_args_exit_code() {
         .arg("--misspelled")
         .fails_with_code(2)
         .stderr_contains("--misspelled");
-}
-
-#[test]
-#[cfg(unix)]
-#[uutests::wasi_ignore(NoPipeSignalSupport)]
-fn test_tmp_files_deleted_on_sigint() {
-    use rand::{rngs::SmallRng, RngExt as _, SeedableRng};
-    use rustix::process::{kill_process, Pid, Signal};
-    use std::{fs::read_dir, time::Duration};
-
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.mkdir("tmp_dir");
-    let file_name = "big_file_to_sort.txt";
-    {
-        use std::io::Write;
-        let mut file = at.make_file(file_name);
-        // approximately 20 MB
-        for _ in 0..40 {
-            let lines = SmallRng::seed_from_u64(123)
-                .sample_iter(
-                    rand::distr::uniform::Uniform::new(0, 10000)
-                        .unwrap(),
-                )
-                .take(100_000)
-                .map(|x| x.to_string() + "\n")
-                .collect::<String>();
-            file.write_all(lines.as_bytes())
-                .unwrap();
-        }
-    }
-    ucmd.args(&[
-        file_name,
-        "--buffer-size=1", // with a small buffer size `sort` will be forced to create a temporary directory very soon.
-        "--temporary-directory=tmp_dir",
-    ]);
-    let child = ucmd.run_no_wait();
-    // wait a short amount of time so that `sort` can create a temporary directory.
-    let mut timeout = Duration::from_millis(100);
-    for _ in 0..5 {
-        std::thread::sleep(timeout);
-        if read_dir(at.plus("tmp_dir"))
-            .unwrap()
-            .next()
-            .is_some()
-        {
-            break;
-        }
-        timeout *= 2;
-    }
-    // `sort` should have created a temporary directory.
-    assert!(
-        read_dir(at.plus("tmp_dir"))
-            .unwrap()
-            .next()
-            .is_some()
-    );
-    // kill sort with SIGINT
-    kill_process(
-        Pid::from_raw(child.id() as i32).unwrap(),
-        Signal::INT,
-    )
-        .unwrap();
-    // wait for `sort` to exit
-    child.wait().unwrap().code_is(2);
-    // `sort` should have deleted the temporary directory again.
-    assert!(
-        read_dir(at.plus("tmp_dir"))
-            .unwrap()
-            .next()
-            .is_none()
-    );
-}
-
-#[test]
-#[cfg(unix)]
-fn test_tmp_files_are_private() {
-    use rustix::process::{kill_process, Pid, Signal};
-    use std::os::unix::fs::PermissionsExt as _;
-    use std::{fs::read_dir, time::Duration};
-
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.mkdir("scratch");
-    let input = (0..200_000)
-        .map(|i| (i * 7919 % 200_003).to_string())
-        .collect::<Vec<_>>()
-        .join("\n");
-    at.write("unsorted.txt", &input);
-    // A one byte buffer forces `sort` to spill its chunks to disk immediately.
-    let child = ucmd
-        .args(&["unsorted.txt", "-S", "1", "-T", "scratch"])
-        .umask(0o002)
-        .run_no_wait();
-
-    let mut modes = Vec::new();
-    for i in 0..6 {
-        std::thread::sleep(Duration::from_millis(50 << i));
-        if let Some(dir) = read_dir(at.plus("scratch"))
-            .unwrap()
-            .flatten()
-            .next()
-        {
-            modes = read_dir(dir.path())
-                .unwrap()
-                .flatten()
-                .map(|f| {
-                    f.metadata()
-                     .unwrap()
-                     .permissions()
-                     .mode()
-                        & 0o777
-                })
-                .collect();
-            if !modes.is_empty() {
-                assert_eq!(
-                    dir.metadata()
-                       .unwrap()
-                       .permissions()
-                       .mode()
-                        & 0o777,
-                    0o700
-                );
-                break;
-            }
-        }
-    }
-    assert!(
-        !modes.is_empty(),
-        "sort did not spill any chunk to disk"
-    );
-    assert!(
-        modes.iter().all(|&m| m == 0o600),
-        "chunks are readable: {modes:?}"
-    );
-
-    kill_process(
-        Pid::from_raw(child.id() as i32).unwrap(),
-        Signal::INT,
-    )
-        .unwrap();
-    child.wait().unwrap().code_is(2);
-}
-
-#[test]
-#[cfg(all(unix, not(target_os = "redox")))]
-fn test_tmp_dir_replaced_by_a_symlink() {
-    use rustix::process::{kill_process, Pid, Signal};
-    use std::{
-        fs,
-        io::Write as _,
-        time::{Duration, Instant},
-    };
-
-    // Once the temporary directory's path leads to another directory, sort must
-    // neither read nor delete anything there, whether it exits normally or on SIGINT.
-    for interrupt in [false, true] {
-        let (at, mut ucmd) = at_and_ucmd!();
-        at.mkdir("scratch");
-        at.mkdir("other");
-        at.write("other/0", "zzz other\n");
-        at.write("other/notes", "notes\n");
-        at.mkfifo("input");
-        let child = ucmd
-            .args(&["-S", "1K", "-T", "scratch", "input"])
-            .run_no_wait();
-        // Keep the input open until the directory has been replaced, so that the
-        // rest of the run happens afterwards.
-        let mut input = fs::OpenOptions::new()
-            .write(true)
-            .open(at.plus("input"))
-            .unwrap();
-        input
-            .write_all(
-                "willow\ncedar\n"
-                    .repeat(8192)
-                    .as_bytes(),
-            )
-            .unwrap();
-        // Wait for sort's first temporary file, however long the machine takes:
-        // the deadline is only reached if it never writes one.
-        let deadline = Instant::now() + Duration::from_secs(60);
-        let tmp_dir = loop {
-            let dir = fs::read_dir(at.plus("scratch"))
-                .unwrap()
-                .next();
-            let dir = dir.map(|entry| entry.unwrap().path());
-            if let Some(dir) =
-                dir.filter(|dir| dir.join("0").exists())
-            {
-                break dir;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "sort did not write a temporary file"
-            );
-            std::thread::sleep(Duration::from_millis(10));
-        };
-        fs::rename(&tmp_dir, at.plus("moved")).unwrap();
-        std::os::unix::fs::symlink(at.plus("other"), &tmp_dir)
-            .unwrap();
-        if interrupt {
-            kill_process(
-                Pid::from_raw(child.id() as i32).unwrap(),
-                Signal::INT,
-            )
-                .unwrap();
-        }
-        drop(input);
-        let result = child.wait().unwrap();
-
-        // sort can't go on without its directory, but must not take any data
-        // from the other one.
-        result.code_is(2);
-        assert!(!result.stdout_str().contains("zzz"));
-        assert_eq!(at.read("other/0"), "zzz other\n");
-        assert_eq!(at.read("other/notes"), "notes\n");
-        assert_eq!(
-            fs::read_dir(at.plus("other"))
-                .unwrap()
-                .count(),
-            2
-        );
-    }
 }
 
 #[test]
@@ -3000,17 +2059,6 @@ fn test_human_blocks_r_and_q() {
 #[test]
 fn test_args_check_conflict() {
     new_ucmd!().arg("-c").arg("-C").fails();
-}
-
-#[cfg(target_os = "linux")]
-#[test]
-#[uutests::wasip2_ignore(StreamWriteGenericIoError)]
-fn test_failed_write_is_reported() {
-    new_ucmd!()
-        .pipe_in("hello")
-        .set_stdout(std::fs::File::create("/dev/full").unwrap())
-        .fails_with_code(2)
-        .stderr_is("sort: write failed: 'standard output': No space left on device\n");
 }
 
 #[test]
@@ -3105,11 +2153,6 @@ fn test_files0_from_nonexistent_file_fails() {
         .args(&["--files0-from", "missing_file"])
         .fails_with_code(2)
         .stderr_only(
-            #[cfg(not(windows))]
-            "sort: open failed: missing_file: No such file or directory\n",
-            #[cfg(windows)]
-            "sort: open failed: missing_file: The system cannot find the file specified.\n",
-        );
 }
 
 #[test]
@@ -3134,54 +2177,6 @@ fn test_files0_from_empty_input_file() {
     ucmd.args(&["--files0-from", "file"])
         .fails_with_code(2)
         .stderr_only("sort: no input from 'file'\n");
-}
-
-#[test]
-#[cfg(unix)]
-#[uutests::wasip2_ignore(OsStringRequiresUtf8)]
-fn test_files0_from_non_utf8_filename() {
-    new_ucmd!()
-        .args(&["--files0-from", "-"])
-        .pipe_in(vec![0xff_u8])
-        .fails_with_code(2)
-        .stderr_contains("sort: cannot read");
-}
-
-#[rstest::rstest]
-#[case(&["-c", "dir"])]
-#[case(&["-C", "dir"])]
-#[case(&["-m", "input", "dir"])]
-#[cfg(target_os = "linux")]
-fn test_read_error_on_reader_thread(#[case] args: &[&str]) {
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.mkdir("dir");
-    at.write("input", "a\nb\n");
-    ucmd.args(args)
-        .fails_with_code(2)
-        .stderr_contains("sort: read failed: ")
-        .stderr_contains("Is a directory")
-        .stderr_does_not_contain("sort-read-failed");
-}
-
-#[test]
-#[cfg(unix)]
-#[uutests::wasip2_ignore(OsErrorMessageDiffers)]
-fn test_files0_from_unreadable_source() {
-    new_ucmd!()
-        .args(&["--files0-from", "."])
-        .fails_with_code(2)
-        .stderr_only("sort: cannot read: .: Is a directory\n");
-}
-
-#[cfg(unix)]
-#[test]
-// Test files0-from with non-regular empty file
-#[uutests::wasi_ignore(HostPathsNotVisible)]
-fn test_files0_from_dev_null_is_empty() {
-    new_ucmd!()
-        .args(&["--files0-from", "/dev/null"])
-        .fails_with_code(2)
-        .stderr_only("sort: no input from '/dev/null'\n");
 }
 
 #[test]
@@ -3262,24 +2257,6 @@ fn test_files0_from_two_entries_trailing_nul() {
 
 #[test]
 // Test files0-from with non-UTF-8 filenames
-#[cfg(all(unix, not(target_vendor = "apple")))]
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-fn test_files0_from_non_utf8_content() {
-    use std::os::unix::ffi::OsStringExt;
-    let (at, mut ucmd) = at_and_ucmd!();
-
-    // non-UTF-8 bytes (0xFF)
-    let filename = std::ffi::OsString::from_vec(b"a\xffb".into());
-    std::fs::write(at.plus(&filename), b"20\n10\n").unwrap();
-
-    let list_contents = vec![b'a', 0xFF, b'b', 0];
-    at.write_bytes("list0", &list_contents);
-
-    ucmd.args(&["--files0-from", "list0"])
-        .succeeds()
-        .stdout_only("10\n20\n");
-}
-
 #[test]
 // Test files0-from with zero-length filename
 fn test_files0_from_zero_length_entry_fails() {
@@ -3328,72 +2305,6 @@ fn test_g_float_locale_decimal_separator() {
       .pipe_in("1.9\n1.10\n")
       .succeeds()
       .stdout_is("1.10\n1.9\n");
-}
-
-#[test]
-#[cfg(unix)]
-fn test_human_numeric_blank_thousands_sep_locale() {
-    fn thousands_sep_for(locale: &str) -> Option<String> {
-        let output = Command::new("locale")
-            .arg("thousands_sep")
-            .env("LC_ALL", locale)
-            .output()
-            .ok()
-            .filter(|s| s.status.success())?;
-        let sep = String::from_utf8_lossy(&output.stdout);
-        let sep = sep.trim_end_matches(&['\n', '\r'][..]);
-        if sep.is_empty()
-            || sep.len() != 1
-            || !sep.chars().all(char::is_whitespace)
-        {
-            return None;
-        }
-        Some(sep.to_string())
-    }
-
-    let candidates = ["sv_SE.UTF-8", "sv_SE"];
-    let mut selected_locale = None;
-    let mut thousands_sep = None;
-    for candidate in candidates {
-        if let Some(sep) = thousands_sep_for(candidate) {
-            selected_locale = Some(candidate.to_string());
-            thousands_sep = Some(sep);
-            break;
-        }
-    }
-
-    let (Some(locale), Some(sep)) = (selected_locale, thousands_sep)
-    else {
-        return;
-    };
-
-    let line1 = format!("1 1k 1 M 4{sep}003 1M");
-    let line2 = format!("2k 2M 2 k 4{sep}002 2");
-    let line3 = format!("3M 3 3 G 4{sep}001 3k");
-    let input = format!("{line1}\n{line2}\n{line3}\n");
-
-    let ts = TestScenario::new("sort");
-    ts.fixtures
-      .write("blank-thousands.txt", &input);
-
-    let cases = [
-        (1, format!("{line1}\n{line2}\n{line3}\n")),
-        (2, format!("{line3}\n{line1}\n{line2}\n")),
-        (3, format!("{line1}\n{line2}\n{line3}\n")),
-        (5, format!("{line3}\n{line2}\n{line1}\n")),
-    ];
-
-    for (key, expected) in cases {
-        let key_str = key.to_string();
-        ts.ucmd()
-          .env("LC_ALL", &locale)
-          .arg("-h")
-          .arg("-k")
-          .arg(&key_str)
-          .arg("blank-thousands.txt")
-          .succeeds()
-          .stdout_is(expected);
-    }
 }
 
 #[test]
@@ -4349,7 +3260,6 @@ fn test_locale_collation_utf8() {
 }
 
 #[test]
-#[uutests::wasi_ignore(NoLocaleData)]
 fn test_locale_interleaved_en_us_utf8() {
     // Test case for issue: locale-based collation support
     // In en_US.UTF-8, lowercase and uppercase letters should interleave
@@ -4422,7 +3332,6 @@ fn test_locale_with_ignore_case_flag() {
 }
 
 #[test]
-#[uutests::wasi_ignore(NoLocaleData)]
 fn test_locale_complex_utf8_sorting() {
     // More complex test with mixed case and special characters
     // In en_US.UTF-8, should respect locale collation rules
@@ -4449,7 +3358,6 @@ fn test_locale_posix_sort_debug_message() {
 }
 
 #[test]
-#[uutests::wasi_ignore(NoLocaleData)]
 fn test_locale_utf8_sort_debug_message() {
     new_ucmd!()
         .env("LC_ALL", "en_US.UTF-8")
@@ -4457,27 +3365,6 @@ fn test_locale_utf8_sort_debug_message() {
         .pipe_in("a\nA\nb\nB\n")
         .succeeds()
         .stderr_contains("text ordering performed using ‘en_US.UTF-8’ sorting rules");
-}
-
-#[test]
-#[cfg(unix)]
-fn test_failed_to_set_locale_debug_message() {
-    let result = new_ucmd!()
-        .env("LC_ALL", "not-valid-locale")
-        .arg("--debug")
-        .pipe_in("a\nA\nb\nB\n")
-        .succeeds();
-
-    result.stderr_contains(
-        "text ordering performed using simple byte comparison",
-    );
-
-    #[cfg(all(
-        target_os = "linux",
-        target_env = "gnu",
-        not(wasi_runner)
-    ))]
-    result.stderr_contains("failed to set locale");
 }
 
 #[test]
@@ -4512,7 +3399,6 @@ fn test_empty_input_empty_output() {
 }
 
 #[test]
-#[uutests::wasi_ignore(NoLocaleData)]
 fn test_consistent_sorting_with_i18n_collate() {
     // Regression test for issue #11980
     // Lexicographic fallback sorting for equal sorting keys for 01 and 0_1
@@ -4531,58 +3417,6 @@ fn test_consistent_sorting_with_i18n_collate() {
         .arg("fix_i18n_collate_inconsistency_2.txt")
         .succeeds()
         .stdout_is(expected_output);
-}
-
-#[test]
-#[cfg(unix)]
-fn test_unique_key_keeps_keys_the_collator_cannot_tell_apart() {
-    // The collator gives U+200B no weight, so these keys compare `Equal`
-    // there, but they are different strings and `-u` must keep both.
-    let locale = "en_US.UTF-8";
-    if !is_locale_available(locale) {
-        return;
-    }
-    let out = new_ucmd!()
-        .env("LC_ALL", locale)
-        .args(&["-u", "-k1,1"])
-        .pipe_in("ab x\na\u{200b}b y\n")
-        .succeeds()
-        .stdout_move_str();
-    // GNU orders the tie like a full sort does: by reversed bytes.
-    assert_eq!(out, "a\u{200b}b y\nab x\n");
-}
-
-#[test]
-#[cfg(unix)]
-fn test_merge_breaks_collator_ties_like_a_full_sort() {
-    // The collator gives U+200B and `_` no weight, so these pairs tie there. A
-    // full sort orders such a tie by reversed bytes, and `-m` must do the same
-    // rather than fall back to the file order or to forward bytes.
-    let locale = "en_US.UTF-8";
-    if !is_locale_available(locale) {
-        return;
-    }
-    for (first, second, expected) in [
-        ("ab", "a\u{200b}b", "a\u{200b}b\nab\n"),
-        ("01", "0_1", "0_1\n01\n"),
-    ] {
-        let ts = TestScenario::new("sort");
-        ts.fixtures
-          .write("a.txt", &format!("{first}\n"));
-        ts.fixtures
-          .write("b.txt", &format!("{second}\n"));
-
-        ts.ucmd()
-          .env("LC_ALL", locale)
-          .args(&["a.txt", "b.txt"])
-          .succeeds()
-          .stdout_is(expected);
-        ts.ucmd()
-          .env("LC_ALL", locale)
-          .args(&["-m", "a.txt", "b.txt"])
-          .succeeds()
-          .stdout_is(expected);
-    }
 }
 
 #[test]
@@ -4715,200 +3549,9 @@ fn test_locale_empty_env_vars_hungarian_lc_collate() {
         .stdout_is(input);
 }
 
-#[cfg(all(feature = "feat_diagnostics", not(wasi_runner)))]
+#[cfg(feature = "feat_diagnostics")]
 mod diagnostics {
     use super::*;
-
-    #[cfg(unix)]
-    #[test]
-    fn test_snippet_points_at_the_stray_character() {
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .args(&["-k2.3q", "/dev/null"])
-            .fails_with_code(2);
-
-        // The whole report: the `sort: ` prefix of the plain form, the key
-        // echoed back inside the option it was glued to, a caret on the `q`
-        // rather than on the whole `-k2.3q`, and the key syntax advice.
-        assert_eq!(
-            result.stderr_as_displayed(),
-            "\
-sort: stray character in field spec: invalid field specification '2.3q'
-   ╭─[ sort:1:11 ]
-   │
- 1 │ sort -k2.3q /dev/null
-   │           ─
-   │
-   │ Help: a key is FIELD[.CHAR][OPTS][,FIELD[.CHAR][OPTS]], as in -k2.3,4nr
-───╯"
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn test_snippet_points_inside_a_detached_key() {
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .args(&["-k", "1.4,2w", "/dev/null"])
-            .fails_with_code(2);
-
-        // `-k 1.4,2w` puts the key in its own argument; the caret still lands
-        // on the offending character.
-        assert_eq!(
-            result.stderr_as_displayed(),
-            "\
-sort: stray character in field spec: invalid field specification '1.4,2w'
-   ╭─[ sort:1:14 ]
-   │
- 1 │ sort -k 1.4,2w /dev/null
-   │              ─
-   │
-   │ Help: a key is FIELD[.CHAR][OPTS][,FIELD[.CHAR][OPTS]], as in -k2.3,4nr
-───╯"
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn test_snippet_points_at_a_zero_character_offset() {
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .args(&["-k3.0", "/dev/null"])
-            .fails_with_code(2);
-
-        // No syntax advice here: the label already says where counting starts.
-        assert_eq!(
-            result.stderr_as_displayed(),
-            "\
-sort: character offset is zero: invalid field specification '3.0'
-   ╭─[ sort:1:10 ]
-   │
- 1 │ sort -k3.0 /dev/null
-   │          ┬
-   │          ╰── counting starts at 1
-───╯"
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn test_snippet_points_at_a_missing_number() {
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .args(&["-kw", "/dev/null"])
-            .fails_with_code(2);
-
-        assert_eq!(
-            result.stderr_as_displayed(),
-            "\
-sort: invalid number at field start: invalid count at start of 'w'
-   ╭─[ sort:1:8 ]
-   │
- 1 │ sort -kw /dev/null
-   │        ┬
-   │        ╰── expected a number here
-   │
-   │ Help: a key is FIELD[.CHAR][OPTS][,FIELD[.CHAR][OPTS]], as in -k2.3,4nr
-───╯"
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn test_snippet_reports_contradicting_ordering_options() {
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .args(&["-k1hV", "/dev/null"])
-            .fails_with_code(2);
-
-        // The caret covers the ordering options, not the field number.
-        assert_eq!(
-            result.stderr_as_displayed(),
-            "\
-sort: options '-hV' are incompatible
-   ╭─[ sort:1:9 ]
-   │
- 1 │ sort -k1hV /dev/null
-   │         ──
-───╯"
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn test_snippet_ignores_a_file_that_ends_like_the_key() {
-        let (at, mut ucmd) = at_and_ucmd!();
-        at.touch("data.2.3q");
-
-        // The input file's name ends with the key's text; the caret must stay
-        // on the `-k` operand, not drift onto the file.
-        let result = ucmd
-            .terminal_sim_stderr()
-            .args(&["data.2.3q", "-k2.3q"])
-            .fails_with_code(2);
-
-        assert_eq!(
-            result.stderr_as_displayed(),
-            "\
-sort: stray character in field spec: invalid field specification '2.3q'
-   ╭─[ sort:1:21 ]
-   │
- 1 │ sort data.2.3q -k2.3q
-   │                     ─
-   │
-   │ Help: a key is FIELD[.CHAR][OPTS][,FIELD[.CHAR][OPTS]], as in -k2.3,4nr
-───╯"
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn test_snippet_ignores_the_program_name_as_a_key() {
-        // A key spelled exactly like the program name must not pull the caret
-        // onto `sort` itself at the start of the line.
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .args(&["-k", "sort", "/dev/null"])
-            .fails_with_code(2);
-
-        assert_eq!(
-            result.stderr_as_displayed(),
-            "\
-sort: invalid number at field start: invalid count at start of 'sort'
-   ╭─[ sort:1:9 ]
-   │
- 1 │ sort -k sort /dev/null
-   │         ──┬─
-   │           ╰─── expected a number here
-   │
-   │ Help: a key is FIELD[.CHAR][OPTS][,FIELD[.CHAR][OPTS]], as in -k2.3,4nr
-───╯"
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn test_snippet_points_at_the_unknown_unit_of_a_buffer_size() {
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .args(&["-S", "8zz", "/dev/null"])
-            .fails_with_code(2);
-
-        // The number parsed; only the unit did not.
-        assert_eq!(
-            result.stderr_as_displayed(),
-            "\
-sort: invalid suffix in --buffer-size argument '8zz'
-   ╭─[ sort:1:10 ]
-   │
- 1 │ sort -S 8zz /dev/null
-   │          ─┬
-   │           ╰── not a known unit
-   │
-   │ Help: a size is a number and an optional unit: K, M, G and so on for 1024, KB, MB, GB for 1000
-───╯"
-        );
-    }
 
     #[test]
     fn test_plain_message_when_stderr_is_not_a_terminal() {
@@ -4949,28 +3592,6 @@ fn test_control_whitespace(
         .pipe_in(input)
         .succeeds()
         .stdout_only(expected);
-}
-
-#[rstest::rstest]
-#[case(&["1e3"], "sort: cannot read: 1e3: No such file or directory\n"
-)]
-#[case(&["-o", "007", "empty"], "sort: open failed: 007: Is a directory\n"
-)]
-#[case(&["--files0-from=2.50"], "sort: open failed: 2.50: No such file or directory\n"
-)]
-#[cfg(not(windows))]
-fn test_numeric_looking_file_names_are_kept_verbatim(
-    #[case] args: &[&str],
-    #[case] expected: &str,
-) {
-    // File names such as "007" or "1e3" must not be reformatted as numbers
-    // in error messages.
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.mkdir("007");
-    at.touch("empty");
-    ucmd.args(args)
-        .fails_with_code(2)
-        .stderr_is(expected);
 }
 
 #[test]

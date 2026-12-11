@@ -27,7 +27,6 @@ uucore = { workspace = true, features = [
     "process",
     "signals",
 ] }
-uutests_procs = { workspace = true }
 
 [dev-dependencies]
 ctor = { workspace = true }

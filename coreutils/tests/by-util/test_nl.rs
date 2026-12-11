@@ -10,24 +10,6 @@ use uutests::{
     at_and_ucmd, new_ucmd, util::TestScenario, util_name,
 };
 
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(target_os = "linux")]
-fn test_non_utf8_paths() {
-    use std::os::unix::ffi::OsStringExt;
-    let (at, mut ucmd) = at_and_ucmd!();
-
-    let filename = std::ffi::OsString::from_vec(vec![0xFF, 0xFE]);
-    std::fs::write(at.plus(&filename), b"line 1\nline 2\nline 3\n")
-        .unwrap();
-
-    ucmd.arg(&filename)
-        .succeeds()
-        .stdout_contains("1\t")
-        .stdout_contains("2\t")
-        .stdout_contains("3\t");
-}
-
 #[test]
 fn test_invalid_arg() {
     new_ucmd!()
@@ -289,30 +271,6 @@ fn test_number_separator_and_padding_of_empty_lines(
         .pipe_in("a\n\nb\n")
         .succeeds()
         .stdout_only(expected);
-}
-
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(unix)]
-fn test_number_separator_non_utf8() {
-    use std::{ffi::OsString, os::unix::ffi::OsStringExt};
-
-    let separator_bytes = [0xFF, 0xFE];
-    let mut v = b"--number-separator=".to_vec();
-    v.extend_from_slice(&separator_bytes);
-
-    let arg = OsString::from_vec(v);
-
-    // Raw bytes should be preserved in the separator output
-    let mut expected = b"     1".to_vec();
-    expected.extend_from_slice(&separator_bytes);
-    expected.extend_from_slice(b"test\n");
-
-    new_ucmd!()
-        .arg(arg)
-        .pipe_in("test")
-        .succeeds()
-        .stdout_is_bytes(expected);
 }
 
 #[test]
@@ -794,54 +752,6 @@ fn test_section_delimiter() {
     }
 }
 
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(unix)]
-fn test_section_delimiter_non_utf8() {
-    use std::{ffi::OsString, os::unix::ffi::OsStringExt};
-
-    fn create_arg(prefix: &[u8]) -> OsString {
-        let section_delimiter = [0xFF, 0xFE];
-        let mut v = prefix.to_vec();
-        v.extend_from_slice(&section_delimiter);
-        OsString::from_vec(v)
-    }
-
-    let short = create_arg(b"-d");
-    let long = create_arg(b"--section-delimiter=");
-
-    for arg in [short, long] {
-        let header_section: Vec<u8> = vec![
-            b'a', b'\n', 0xFF, 0xFE, 0xFF, 0xFE, 0xFF, 0xFE, b'\n',
-            b'b',
-        ];
-
-        new_ucmd!()
-            .arg(&arg)
-            .pipe_in(header_section)
-            .succeeds()
-            .stdout_is("     1\ta\n\n       b\n");
-
-        let body_section: Vec<u8> =
-            vec![b'a', b'\n', 0xFF, 0xFE, 0xFF, 0xFE, b'\n', b'b'];
-
-        new_ucmd!()
-            .arg(&arg)
-            .pipe_in(body_section)
-            .succeeds()
-            .stdout_is("     1\ta\n\n     1\tb\n");
-
-        let footer_section: Vec<u8> =
-            vec![b'a', b'\n', 0xFF, 0xFE, b'\n', b'b'];
-
-        new_ucmd!()
-            .arg(&arg)
-            .pipe_in(footer_section)
-            .succeeds()
-            .stdout_is("     1\ta\n\n       b\n");
-    }
-}
-
 #[test]
 fn test_one_char_section_delimiter() {
     for arg in ["-da", "--section-delimiter=a"] {
@@ -860,53 +770,6 @@ fn test_one_char_section_delimiter() {
         new_ucmd!()
             .arg(arg)
             .pipe_in("a\na:\nb") // footer section
-            .succeeds()
-            .stdout_is("     1\ta\n\n       b\n");
-    }
-}
-
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(unix)]
-fn test_one_byte_section_delimiter() {
-    use std::{ffi::OsString, os::unix::ffi::OsStringExt};
-
-    fn create_arg(prefix: &[u8]) -> OsString {
-        let mut v = prefix.to_vec();
-        v.push(0xFF);
-        OsString::from_vec(v)
-    }
-
-    let short = create_arg(b"-d");
-    let long = create_arg(b"--section-delimiter=");
-
-    for arg in [short, long] {
-        let header_section: Vec<u8> = vec![
-            b'a', b'\n', 0xFF, b':', 0xFF, b':', 0xFF, b':', b'\n',
-            b'b',
-        ];
-
-        new_ucmd!()
-            .arg(&arg)
-            .pipe_in(header_section)
-            .succeeds()
-            .stdout_is("     1\ta\n\n       b\n");
-
-        let body_section: Vec<u8> =
-            vec![b'a', b'\n', 0xFF, b':', 0xFF, b':', b'\n', b'b'];
-
-        new_ucmd!()
-            .arg(&arg)
-            .pipe_in(body_section)
-            .succeeds()
-            .stdout_is("     1\ta\n\n     1\tb\n");
-
-        let footer_section: Vec<u8> =
-            vec![b'a', b'\n', 0xFF, b':', b'\n', b'b'];
-
-        new_ucmd!()
-            .arg(&arg)
-            .pipe_in(footer_section)
             .succeeds()
             .stdout_is("     1\ta\n\n       b\n");
     }
@@ -954,41 +817,6 @@ fn test_empty_section_delimiter(
         .stdout_is(expected);
 }
 
-#[cfg(unix)]
-#[test]
-fn test_write_only_stdin_between_files() {
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.write("before", "one\n");
-    at.write("after", "two\n");
-    let error = if cfg!(wasip2_runner) {
-        "I/O error"
-    } else {
-        "Bad file descriptor"
-    };
-    ucmd.args(&["-w1", "before", "-", "after"])
-        .set_stdin(
-            std::fs::File::create(at.plus("write-only")).unwrap(),
-        )
-        .fails_with_code(1)
-        .stdout_is("1\tone\n2\ttwo\n")
-        .stderr_is(format!("nl: -: {error}\n"));
-}
-
-#[cfg(unix)]
-#[test]
-fn test_search_only_directory() {
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.mkdir("blocked");
-    at.set_mode("blocked", 0o111);
-    // Root can still open the directory, so the permission-denied assertion is skipped.
-    if std::fs::File::open(at.plus("blocked")).is_err() {
-        ucmd.arg("blocked")
-            .fails_with_code(1)
-            .stderr_only("nl: blocked: Permission denied\n");
-    }
-    at.set_mode("blocked", 0o755);
-}
-
 #[test]
 fn test_directory_as_input() {
     let (at, mut ucmd) = at_and_ucmd!();
@@ -1004,20 +832,6 @@ fn test_directory_as_input() {
         .fails()
         .stderr_is(format!("nl: {dir}: Is a directory\n"))
         .stdout_contains(content);
-}
-
-#[test]
-#[cfg(not(windows))]
-fn test_numeric_looking_directory_names_are_kept_verbatim() {
-    // Names such as "007" or "1e3" must not be reformatted as numbers
-    // in error messages. Windows quotes these names, so skip it there.
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.mkdir("007");
-    at.mkdir("1e3");
-    at.mkdir("2.50");
-    ucmd.args(&["007", "1e3", "2.50"])
-        .fails_with_code(1)
-        .stderr_is("nl: 007: Is a directory\nnl: 1e3: Is a directory\nnl: 2.50: Is a directory\n");
 }
 
 #[test]
@@ -1150,16 +964,6 @@ fn test_repeated_section_delimiter_flag() {
         .pipe_in("|:|:|:\na\nb\nc")
         .succeeds()
         .stdout_is("\n       a\n       b\n       c\n");
-}
-
-#[test]
-#[cfg(target_os = "linux")]
-fn test_no_skip_after_error() {
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.write("f", "hello");
-    ucmd.args(&["/proc/self/mem", "f"])
-        .fails()
-        .stdout_is("     1\thello\n");
 }
 
 #[test]

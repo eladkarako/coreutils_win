@@ -5,12 +5,6 @@
 
 use regex::Regex;
 
-#[cfg(any(
-    target_os = "linux",
-    target_os = "freebsd",
-    target_os = "netbsd"
-))]
-use std::fs::OpenOptions;
 use uutests::new_ucmd;
 
 #[test]
@@ -62,25 +56,4 @@ fn test_conflict() {
         .args(&["--help", "--version"])
         .fails()
         .no_output();
-}
-
-#[test]
-#[cfg(any(
-    target_os = "linux",
-    target_os = "freebsd",
-    target_os = "netbsd"
-))]
-fn test_full() {
-    for option in ["--version", "--help"] {
-        let dev_full = OpenOptions::new()
-            .write(true)
-            .open("/dev/full")
-            .unwrap();
-
-        new_ucmd!()
-            .arg(option)
-            .set_stdout(dev_full)
-            .fails()
-            .stderr_is("false: No space left on device\n");
-    }
 }

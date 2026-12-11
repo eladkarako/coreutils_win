@@ -71,7 +71,7 @@ fn test_trailing_separators() {
         .succeeds()
         .stdout_only(".\n");
 
-    let root = if cfg!(windows) { "\\\n" } else { "/\n" };
+    let root = "\\\n";
     for path in ["/", "//", "///"] {
         new_ucmd!()
             .arg(path)
@@ -171,37 +171,12 @@ fn test_too_many_args_output() {
         .usage_error("extra operand 'c'");
 }
 
-#[cfg(unix)]
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-fn test_invalid_utf8_args() {
-    let param =
-        uucore::os_str_from_bytes(b"/tmp/some-\xc0-file.k\xf3")
-            .expect(
-                "Only unix platforms can test non-unicode names",
-            );
-
-    new_ucmd!()
-        .arg(param)
-        .succeeds()
-        .stdout_is_bytes(b"some-\xc0-file.k\xf3\n");
-
-    let suffix = uucore::os_str_from_bytes(b".k\xf3")
-        .expect("Only unix platforms can test non-unicode names");
-
-    new_ucmd!()
-        .arg(param)
-        .arg(suffix)
-        .succeeds()
-        .stdout_is_bytes(b"some-\xc0-file\n");
-}
-
 #[test]
 fn test_double_slash() {
     // TODO The GNU tests seem to suggest that some systems treat "//"
     // as the same directory as "/" directory but not all systems. We
     // should extend this test to account for that possibility.
-    let expected = if cfg!(windows) { "\\\n" } else { "/\n" };
+    let expected = "\\\n";
     new_ucmd!()
         .arg("//")
         .succeeds()

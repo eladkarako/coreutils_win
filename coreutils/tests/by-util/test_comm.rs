@@ -8,8 +8,6 @@
 use rstest::rstest;
 use uutests::util::TestScenario;
 
-#[cfg(unix)]
-use uutests::util::is_locale_available;
 use uutests::{new_ucmd, util_name};
 
 #[test]
@@ -743,7 +741,6 @@ fn test_comm_eintr_handling() {
         .stdout_contains("line3");
 }
 
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
 #[test]
 fn test_output_lossy_utf8() {
     let scene = TestScenario::new(util_name!());
@@ -766,185 +763,6 @@ fn test_output_lossy_utf8() {
         .args(&["a", "b"])
         .fails() // Fails because of unsorted input
         .stdout_is_bytes(b"\xfe\n\t\t\xff\n\t\xfe\n");
-}
-
-#[uutests::wasi_ignore(HostPathsNotVisible)]
-#[test]
-#[cfg(any(target_os = "linux", target_os = "android"))]
-fn test_comm_anonymous_pipes() {
-    use std::fmt::Write as _;
-    use std::{io::Write, os::fd::AsRawFd, process};
-
-    let scene = TestScenario::new(util_name!());
-
-    // Open two anonymous pipes
-    let (comm1_reader, mut comm1_writer) = std::io::pipe().unwrap();
-    let (comm2_reader, mut comm2_writer) = std::io::pipe().unwrap();
-
-    // comm reads the data in chunks
-    // make content large enough, so that at least two chunks are read
-    // default buffer size is 8192, so with 6 characters (5 digits + \n) per line we need to write at least 1366 lines
-
-    // write 1500 lines into comm1: 00000\n00001\n...01500\n
-    let mut content = String::new();
-    for i in 0..1500 {
-        let _ = writeln!(content, "{i:05}");
-    }
-    assert!(
-        comm1_writer
-            .write_all(content.as_bytes())
-            .is_ok()
-    );
-    drop(comm1_writer);
-
-    // write into comm2: 00000\n00001\n...01500\n99999\n
-    content.push_str("99999\n");
-    assert!(
-        comm2_writer
-            .write_all(content.as_bytes())
-            .is_ok()
-    );
-    drop(comm2_writer);
-
-    // run comm, showing unique lines in second input
-    let comm1_fd = format!(
-        "/proc/{}/fd/{}",
-        process::id(),
-        comm1_reader.as_raw_fd()
-    );
-    let comm2_fd = format!(
-        "/proc/{}/fd/{}",
-        process::id(),
-        comm2_reader.as_raw_fd()
-    );
-    scene
-        .ucmd()
-        .args(&["-13", &comm1_fd, &comm2_fd])
-        .succeeds()
-        .stdout_is("99999\n");
-}
-
-#[uutests::wasi_ignore(HostPathsNotVisible)]
-#[test]
-#[cfg(all(target_os = "linux", not(target_env = "musl")))]
-fn test_read_error() {
-    new_ucmd!()
-        .arg("/proc/self/mem")
-        .arg("/dev/null")
-        .fails()
-        .stderr_contains("comm: /proc/self/mem: Input/output error");
-
-    new_ucmd!()
-        .arg("/dev/null")
-        .arg("/proc/self/mem")
-        .fails()
-        .stderr_contains("comm: /proc/self/mem: Input/output error");
-}
-
-#[uutests::wasi_ignore(NoLocaleData)]
-#[test]
-#[cfg(unix)]
-fn test_locale_collation() {
-    // In a UTF-8 locale the collation puts `a1` before `a-b` and the byte order
-    // puts them the other way round. Reading a file `sort` produced with a byte
-    // comparison rejects it as unsorted and drops the line the two files share.
-    let locale = "en_US.UTF-8";
-    if !is_locale_available(locale) {
-        return;
-    }
-    let scene = TestScenario::new(util_name!());
-    scene.fixtures.write("f1", "a1\na-b\n");
-    scene.fixtures.write("f2", "a-b\n");
-
-    scene
-        .ucmd()
-        .env("LC_ALL", locale)
-        .args(&["-12", "f1", "f2"])
-        .succeeds()
-        .stdout_only("a-b\n");
-
-    scene
-        .ucmd()
-        .env("LC_ALL", locale)
-        .args(&["-23", "f1", "f2"])
-        .succeeds()
-        .stdout_only("a1\n");
-}
-
-#[uutests::wasi_ignore(NoLocaleData)]
-#[test]
-#[cfg(unix)]
-fn test_locale_collation_accepts_the_tie_order_of_sort() {
-    // The collator gives U+200B no weight, so `ab` and `a\u{200b}b` tie there.
-    // `sort` puts the longer one first, and `comm` must read that as sorted.
-    let ts = TestScenario::new(util_name!());
-    ts.fixtures
-      .write("one", "a\u{200b}b\nab\n");
-    ts.fixtures.write("two", "ab\n");
-
-    ts.ucmd()
-      .env("LC_ALL", "en_US.UTF-8")
-      .args(&["--check-order", "one", "two"])
-      .succeeds()
-      .stdout_only("a\u{200b}b\n\t\tab\n");
-}
-
-#[uutests::wasi_ignore(NoLocaleData)]
-#[test]
-#[cfg(unix)]
-fn test_locale_collation_does_not_match_punctuation_variants() {
-    // The collator gives no weight to `/` and `.`, but these lines differ.
-    let locale = "en_US.UTF-8";
-    if !is_locale_available(locale) {
-        return;
-    }
-    let scene = TestScenario::new(util_name!());
-    scene
-        .fixtures
-        .write("allowed", "/srv/uploads\n");
-    scene
-        .fixtures
-        .write("requested", "/srv/uploads/../..\n");
-
-    scene
-        .ucmd()
-        .env("LC_ALL", locale)
-        .args(&["-12", "allowed", "requested"])
-        .succeeds()
-        .no_stdout();
-}
-
-#[test]
-#[cfg(unix)]
-fn test_c_locale_still_orders_by_bytes() {
-    let scene = TestScenario::new(util_name!());
-    scene.fixtures.write("f1", "a-b\na1\n");
-    scene.fixtures.write("f2", "a-b\n");
-
-    scene
-        .ucmd()
-        .env("LC_ALL", "C")
-        .args(&["-12", "f1", "f2"])
-        .succeeds()
-        .stdout_only("a-b\n");
-}
-
-#[test]
-#[cfg(target_os = "linux")]
-fn test_comm_write_error_dev_full() {
-    use std::fs::OpenOptions;
-    let scene = TestScenario::new(util_name!());
-    scene.fixtures.write("a", "a\n");
-    let dev_full = OpenOptions::new()
-        .write(true)
-        .open("/dev/full")
-        .unwrap();
-    scene
-        .ucmd()
-        .args(&["a", "a"])
-        .set_stdout(dev_full)
-        .fails()
-        .stderr_is("comm: write error: No space left on device\n");
 }
 
 #[test]

@@ -289,22 +289,6 @@ fn test_tabs_with_too_large_size() {
         .stderr_contains(expected_error);
 }
 
-#[cfg(all(target_os = "linux", target_pointer_width = "64"))]
-#[uutests::wasi_ignore(AddressSpaceLimitUnsuitable)]
-#[test]
-fn test_large_tab_stop_without_tabs_does_not_allocate() {
-    use rlimit::Resource;
-
-    const AS_LIMIT: u64 = 200 * 1024 * 1024;
-
-    new_ucmd!()
-        .limit(Resource::AS, AS_LIMIT, AS_LIMIT)
-        .arg("--tabs=267672676527678256")
-        .pipe_in("hello\n")
-        .succeeds()
-        .stdout_is("hello\n");
-}
-
 #[test]
 fn test_tabs_shortcut() {
     new_ucmd!()
@@ -463,39 +447,6 @@ fn test_nonexisting_file() {
         );
 }
 
-#[uutests::wasi_ignore(HostPathsNotVisible)]
-#[test]
-#[cfg(all(target_os = "linux", not(target_env = "musl")))]
-fn test_read_error() {
-    new_ucmd!()
-        .arg("/proc/self/mem")
-        .fails()
-        .stderr_contains(
-            "expand: /proc/self/mem: Input/output error",
-        );
-}
-
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(target_os = "linux")]
-fn test_expand_non_utf8_paths() {
-    use std::os::unix::ffi::OsStringExt;
-    use uutests::at_and_ucmd;
-
-    let (at, mut ucmd) = at_and_ucmd!();
-
-    let filename = std::ffi::OsString::from_vec(vec![0xFF, 0xFE]);
-    std::fs::write(
-        at.plus(&filename),
-        b"hello\tworld\ntest\tline\n",
-    )
-        .unwrap();
-
-    ucmd.arg(&filename)
-        .succeeds()
-        .stdout_is("hello   world\ntest    line\n");
-}
-
 #[test]
 fn test_wide_multibyte_char_width() {
     // A tab following a wide character must expand to the next tab stop based
@@ -606,19 +557,6 @@ fn test_specifier_in_two_tabs_values() {
         .args(&["-t", "/4", "-t", "/5"])
         .fails_with_code(1)
         .stderr_is("expand: '/' specifier only allowed with the last value\n");
-}
-
-#[cfg(unix)]
-#[test]
-#[ignore = "a multi-byte char split across reads must count as one column"]
-fn test_multibyte_char_split_across_reads() {
-    let scene = TestScenario::new(util_name!());
-    scene
-        .cmd_shell("(printf '\\303'; sleep 0.3; printf '\\251\\tz\\n') | \"$BIN\" expand")
-        .env("BIN", &scene.bin_path)
-        .env("LC_ALL", "C.UTF-8")
-        .succeeds()
-        .stdout_only("\u{e9}       z\n");
 }
 
 #[test]

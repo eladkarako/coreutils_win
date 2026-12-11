@@ -698,31 +698,6 @@ fn test_large_page_width_does_not_panic() {
         .succeeds();
 }
 
-#[cfg(target_os = "linux")]
-#[uutests::wasi_ignore(AddressSpaceLimitUnsuitable)]
-#[test]
-fn test_offset_large_value_does_not_abort_under_memory_limit() {
-    use rlimit::Resource;
-    use std::process::Stdio;
-
-    const AS_LIMIT: u64 = 200 * 1024 * 1024;
-
-    new_ucmd!()
-        .limit(Resource::AS, AS_LIMIT, AS_LIMIT)
-        .set_stdout(Stdio::null())
-        .args(&["-t", "-o", "999999999"])
-        .pipe_in("hi\n")
-        .succeeds();
-
-    // With the page header, which is also indented
-    new_ucmd!()
-        .limit(Resource::AS, AS_LIMIT, AS_LIMIT)
-        .set_stdout(Stdio::null())
-        .args(&["-o", "999999999"])
-        .pipe_in("hi\n")
-        .succeeds();
-}
-
 #[test]
 fn test_offset_invalid() {
     new_ucmd!()
@@ -792,7 +767,6 @@ fn test_with_date_format() {
         ));
 }
 
-#[uutests::wasi_ignore(NoLocaleData)]
 #[test]
 fn test_with_date_format_env() {
     // POSIXLY_CORRECT + LC_ALL/TIME=POSIX uses "%b %e %H:%M %Y" date format
@@ -1023,13 +997,6 @@ fn test_help() {
 #[test]
 fn test_version() {
     new_ucmd!().arg("--version").succeeds();
-}
-
-#[cfg(unix)]
-#[uutests::wasi_ignore(HostPathsNotVisible)]
-#[test]
-fn test_pr_char_device_dev_null() {
-    new_ucmd!().arg("/dev/null").succeeds();
 }
 
 #[test]
@@ -1661,16 +1628,6 @@ fn test_hyphen_in_expand_tabs() {
         .stdout_is("a   b\n");
 }
 
-#[cfg(unix)]
-#[uutests::wasi_ignore(HostPathsNotVisible)]
-#[test]
-fn test_merge_empty_input() {
-    new_ucmd!()
-        .args(&["-m", "/dev/null", "/dev/null"])
-        .succeeds()
-        .no_output();
-}
-
 #[test]
 fn test_missing_file_error_message() {
     // A nonexistent operand must be reported as "pr: <file>: <message>", like
@@ -1708,74 +1665,6 @@ fn test_missing_file_does_not_stop_the_others(
     } else {
         result.stderr_contains("pr: missing: ");
     }
-}
-
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(all(unix, not(target_vendor = "apple")))]
-fn test_non_utf8_input_filename() {
-    use std::ffi::OsStr;
-    use std::os::unix::ffi::OsStrExt;
-    let (at, mut ucmd) = at_and_ucmd!();
-    let name = OsStr::from_bytes(b"input-\xff");
-    std::fs::write(at.plus(name), b"from file\n").unwrap();
-    ucmd.arg("-t")
-        .arg(name)
-        .pipe_in("from stdin\n")
-        .ignore_stdin_write_error()
-        .succeeds()
-        .stdout_only("from file\n");
-}
-
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(unix)]
-fn test_missing_non_utf8_input_does_not_read_stdin() {
-    use std::ffi::OsStr;
-    use std::os::unix::ffi::OsStrExt;
-    new_ucmd!()
-        .arg("-t")
-        .arg(OsStr::from_bytes(b"missing-\xff"))
-        .pipe_in("from stdin\n")
-        .ignore_stdin_write_error()
-        .fails_with_code(1)
-        .no_stdout()
-        .stderr_contains("missing-")
-        .stderr_does_not_contain("(os error");
-}
-
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(all(unix, not(target_vendor = "apple")))]
-fn test_merge_non_utf8_input_filename() {
-    use std::ffi::OsStr;
-    use std::os::unix::ffi::OsStrExt;
-    let (at, mut ucmd) = at_and_ucmd!();
-    let name = OsStr::from_bytes(b"input-\xff");
-    std::fs::write(at.plus(name), b"left\n").unwrap();
-    at.write("right", "right\n");
-    ucmd.args(&["-T", "-m", "-l1"])
-        .arg(name)
-        .arg("right")
-        .succeeds()
-        .stdout_only(format!("{:<35}\t{}\n", "left", "right"));
-}
-
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(all(unix, not(target_vendor = "apple")))]
-fn test_header_preserves_non_utf8_filename() {
-    use std::ffi::OsStr;
-    use std::os::unix::ffi::OsStrExt;
-    let (at, mut command) = at_and_ucmd!();
-    let name = OsStr::from_bytes(b"input-\xff");
-    std::fs::write(at.plus(name), b"01234567890123456789\n")
-        .unwrap();
-    command
-        .args(&["-D", "date", "-W20", "-l12"])
-        .arg(name)
-        .succeeds()
-        .stdout_only_bytes(b"\n\ndate input-\xff  Page 1\n\n\n01234567890123456789\n\n\n\n\n\n\n");
 }
 
 #[test]

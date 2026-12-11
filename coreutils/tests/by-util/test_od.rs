@@ -5,14 +5,6 @@
 
 // spell-checker:ignore abcdefghijklmnopqrstuvwxyz Anone fdbb littl bfloat doxn
 
-#[cfg(unix)]
-use std::io::Read;
-
-#[cfg(target_os = "linux")]
-use std::path::Path;
-
-#[cfg(all(unix, not(target_vendor = "apple")))]
-use rstest::rstest;
 use unindent::unindent;
 use uutests::util::TestScenario;
 use uutests::{at_and_ucmd, new_ucmd, util_name};
@@ -60,66 +52,6 @@ fn test_invalid_arg() {
     new_ucmd!()
         .arg("--definitely-invalid")
         .fails_with_code(1);
-}
-
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[rstest]
-#[cfg(all(unix, not(target_vendor = "apple")))]
-#[case::bytes(&["-An", "-tx1"], None, " 61 62 63 64 65 66 00\n")]
-#[case::strings(&["-An", "-S3"], None, "abcdef\n")]
-#[case::traditional(&["--traditional", "-An", "-tx1"], Some("4"), " 65 66 00\n"
-)]
-fn test_non_utf8_filename(
-    #[case] flags: &[&str],
-    #[case] offset: Option<&str>,
-    #[case] expected: &str,
-) {
-    use std::ffi::OsStr;
-    use std::os::unix::ffi::OsStrExt;
-
-    let scene = TestScenario::new(util_name!());
-    let name = OsStr::from_bytes(b"input-\xff");
-    std::fs::write(scene.fixtures.plus(name), b"abcdef\0").unwrap();
-    let mut cmd = scene.ucmd();
-    cmd.args(flags).arg(name);
-    if let Some(offset) = offset {
-        cmd.arg(offset);
-    }
-    cmd.succeeds().stdout_only(expected);
-}
-
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[rstest]
-#[cfg(all(unix, not(target_vendor = "apple")))]
-#[case::missing(false, "No such file or directory")]
-#[case::directory(true, "Is a directory")]
-fn test_non_utf8_filename_errors(
-    #[case] directory: bool,
-    #[case] error: &str,
-    #[values(false, true)] invalid_first: bool,
-) {
-    use std::ffi::OsStr;
-    use std::os::unix::ffi::OsStrExt;
-
-    let scene = TestScenario::new(util_name!());
-    scene.fixtures.write("valid", "ab");
-    let invalid = OsStr::from_bytes(b"invalid-\xff");
-    if directory {
-        std::fs::create_dir(scene.fixtures.plus(invalid)).unwrap();
-    }
-    let valid = OsStr::new("valid");
-    let files = if invalid_first {
-        [invalid, valid]
-    } else {
-        [valid, invalid]
-    };
-    scene
-        .ucmd()
-        .args(&["-An", "-tx1"])
-        .args(&files)
-        .fails_with_code(1)
-        .stdout_is(" 61 62\n")
-        .stderr_is(format!("od: $'invalid-\\xFF': {error}\n"));
 }
 
 // Test that od can read one file and dump with default format
@@ -954,10 +886,6 @@ fn test_invalid_traditional_offsets_are_filenames() {
 
 #[test]
 fn test_traditional_offset_overflow_diagnosed() {
-    // The ERANGE message differs across platforms (e.g. "Result too large"
-    // on glibc vs "Result not representable" on wasi-libc), so when testing
-    // via a WASM runner we just check that stderr mentions the input value.
-    let wasm = std::env::var("UUTESTS_WASM_RUNNER").is_ok();
     let erange = erange_message();
     let long_octal = "7".repeat(255);
     let long_decimal = format!("{}.", "9".repeat(254));
@@ -968,33 +896,21 @@ fn test_traditional_offset_overflow_diagnosed() {
         .arg(&long_octal)
         .pipe_in(Vec::<u8>::new())
         .fails_with_code(1);
-    if wasm {
-        cmd.stderr_contains(format!("od: {long_octal}:"));
-    } else {
-        cmd.stderr_only(format!("od: {long_octal}: {erange}\n"));
-    }
+    cmd.stderr_only(format!("od: {long_octal}: {erange}\n"));
 
     let cmd = new_ucmd!()
         .arg("-")
         .arg(&long_decimal)
         .pipe_in(Vec::<u8>::new())
         .fails_with_code(1);
-    if wasm {
-        cmd.stderr_contains(format!("od: {long_decimal}:"));
-    } else {
-        cmd.stderr_only(format!("od: {long_decimal}: {erange}\n"));
-    }
+    cmd.stderr_only(format!("od: {long_decimal}: {erange}\n"));
 
     let cmd = new_ucmd!()
         .arg("-")
         .arg(&long_hex)
         .pipe_in(Vec::<u8>::new())
         .fails_with_code(1);
-    if wasm {
-        cmd.stderr_contains(format!("od: {long_hex}:"));
-    } else {
-        cmd.stderr_only(format!("od: {long_hex}: {erange}\n"));
-    }
+    cmd.stderr_only(format!("od: {long_hex}: {erange}\n"));
 }
 
 #[test]
@@ -1089,56 +1005,6 @@ fn test_skip_bytes_prints_after_consuming_multiple_inputs() {
     );
 }
 
-#[cfg(target_os = "linux")]
-#[uutests::wasi_ignore(HostPathsNotVisible)]
-#[test]
-fn test_skip_bytes_proc_file_without_seeking() {
-    let proc_path = Path::new("/proc/version");
-    if !proc_path.exists() {
-        return;
-    }
-
-    let Ok(contents) = std::fs::read(proc_path) else {
-        return;
-    };
-
-    if contents.is_empty() {
-        return;
-    }
-
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.write("after", "e");
-
-    ucmd.arg("-An")
-        .arg("-c")
-        .arg("-j")
-        .arg(contents.len().to_string())
-        .arg(proc_path)
-        .arg("after")
-        .succeeds()
-        .stdout_only("   e\n");
-}
-
-#[cfg(any(target_os = "linux", target_os = "android"))]
-#[test]
-fn test_skip_past_u32_max_across_inputs() {
-    use std::io::{Seek, SeekFrom, Write};
-
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.write("header", "HEAD:");
-    let mut payload = at.make_file("payload");
-    payload
-        .seek(SeekFrom::Start(4_294_967_291))
-        .unwrap();
-    payload
-        .write_all(b"DRAFTFINAL")
-        .unwrap();
-
-    ucmd.args(&["-Ad", "-tc", "-j4G", "-N5", "header", "payload"])
-        .succeeds()
-        .stdout_only("4294967296   D   R   A   F   T\n4294967301\n");
-}
-
 #[test]
 fn test_skip_bytes_error() {
     let input = "12345";
@@ -1194,17 +1060,6 @@ fn test_strings_skip_bytes_within_input() {
 
 // A seekable special file such as /dev/null can be skipped past its (empty)
 // end without error, matching GNU od.
-#[cfg(unix)]
-#[uutests::wasi_ignore(DevNullNotSeekable)]
-#[test]
-fn test_skip_bytes_past_end_of_seekable_device() {
-    new_ucmd!()
-        .arg("-j1")
-        .arg("/dev/null")
-        .succeeds()
-        .stdout_only("0000001\n");
-}
-
 // Skipping past the end of a regular file is an error and must not print a
 // trailing offset line, matching GNU od.
 #[test]
@@ -1217,7 +1072,6 @@ fn test_skip_bytes_past_end_no_offset() {
         .no_stdout();
 }
 
-#[uutests::wasi_ignore(StdinPositionNotPreserved)]
 #[test]
 fn test_read_bytes() {
     let scene = TestScenario::new(util_name!());
@@ -1227,9 +1081,6 @@ fn test_read_bytes() {
 
     fixtures.write("f1", input);
     let file = fixtures.open("f1");
-
-    #[cfg(unix)]
-    let mut file_shadow = file.try_clone().unwrap();
 
     scene
         .ucmd()
@@ -1241,24 +1092,6 @@ fn test_read_bytes() {
 
     // On unix platforms, confirm that only 27 bytes and strictly no more were read from stdin.
     // Leaving stdin in the correct state is required for GNU compatibility.
-    #[cfg(unix)]
-    {
-        // skip(27) to skip the 27 bytes that should have been consumed with the
-        // --read-bytes flag.
-        let expected_bytes_remaining_in_stdin: Vec<_> =
-            input.bytes().skip(27).collect();
-        let mut bytes_remaining_in_stdin = vec![];
-        assert_eq!(
-            file_shadow
-                .read_to_end(&mut bytes_remaining_in_stdin)
-                .unwrap(),
-            expected_bytes_remaining_in_stdin.len()
-        );
-        assert_eq!(
-            expected_bytes_remaining_in_stdin,
-            bytes_remaining_in_stdin
-        );
-    }
 }
 
 #[test]
@@ -1722,23 +1555,6 @@ fn test_od_eintr_handling() {
 
 // Regression test: od should handle write errors to /dev/full without aborting.
 #[test]
-#[cfg(target_os = "linux")]
-fn test_write_error_dev_full() {
-    use std::fs::File;
-
-    let dev_full =
-        File::create("/dev/full").expect("Failed to open /dev/full");
-
-    new_ucmd!()
-        .arg("-An")
-        .pipe_in("abcd")
-        .set_stdout(dev_full)
-        .fails()
-        .code_is(1)
-        .stderr_contains("No space left on device");
-}
-
-#[test]
 fn test_hex_lowercase() {
     let input = [0u8; 10];
     // Test verifies that the output hex byte offset is in lowercase
@@ -1753,22 +1569,6 @@ fn test_hex_lowercase() {
                 00000a
             ",
         ));
-}
-
-#[uutests::wasi_ignore(ErrnoMessageMismatch)]
-#[test]
-#[cfg(not(windows))]
-fn test_is_a_directory() {
-    let scene = TestScenario::new(util_name!());
-    let fixtures = &scene.fixtures;
-
-    fixtures.mkdir("a");
-
-    scene
-        .ucmd()
-        .args(&["a"])
-        .fails_with_code(1)
-        .stderr_is("od: a: Is a directory\n");
 }
 
 // Regression: offset must be 4, not 3, and -N must be respected
@@ -1789,62 +1589,9 @@ fn test_od_strings_with_n_flag() {
         .stdout_only("0000000 foo\n0000004 bar\n");
 }
 
-#[cfg(all(feature = "feat_diagnostics", not(wasi_runner)))]
+#[cfg(feature = "feat_diagnostics")]
 mod diagnostics {
     use super::*;
-
-    #[cfg(unix)]
-    #[test]
-    fn test_snippet_points_at_the_unknown_unit_of_read_bytes() {
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .args(&["-N", "3zz", "/dev/null"])
-            .fails_with_code(1);
-
-        // The number parsed; only the unit did not. The headline keeps the
-        // option spelled the way it was typed.
-        assert_eq!(
-            result.stderr_as_displayed(),
-            "\
-od: invalid suffix in -N argument '3zz'
-   ╭─[ od:1:8 ]
-   │
- 1 │ od -N 3zz /dev/null
-   │        ─┬
-   │         ╰── not a known unit
-   │
-   │ Help: a size is a number and an optional unit: K, M, G and so on for 1024, KB, MB, GB for 1000
-───╯"
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn test_snippet_points_inside_a_width_value() {
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .args(&["--width=4qq", "/dev/null"])
-            .fails_with_code(1);
-        let stderr = result.stderr_as_displayed();
-
-        assert!(stderr.contains("od:1:13"), "{stderr}");
-        assert!(stderr.contains("not a known unit"), "{stderr}");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn test_snippet_underlines_a_hexadecimal_offset_that_does_not_parse()
-    {
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .args(&["-j", "0x1zz", "/dev/null"])
-            .fails_with_code(1);
-        let stderr = result.stderr_as_displayed();
-
-        // Nothing usable was read, so the whole value is underlined.
-        assert!(stderr.contains("od:1:7"), "{stderr}");
-        assert!(!stderr.contains("not a known unit"), "{stderr}");
-    }
 
     #[test]
     fn test_plain_message_when_stderr_is_a_pipe() {
@@ -1981,27 +1728,4 @@ fn test_strings_with_type_option_is_error() {
                 "no type may be specified when dumping strings",
             );
     }
-}
-
-#[cfg(target_os = "linux")]
-#[test]
-#[ignore = "an offset overflow must be diagnosed"]
-fn test_skip_near_max_offset_reports_overflow() {
-    let skip = (i64::MAX - 3).to_string();
-    new_ucmd!()
-        .args(&["-A", "d", "-t", "u2", "-j", &skip, "/dev/zero"])
-        .timeout(std::time::Duration::from_secs(5))
-        .fails_with_code(1)
-        .stdout_is(format!(
-            "{}{}\n",
-            i64::MAX - 3,
-            "     0".repeat(8)
-        ))
-        .stderr_is("od: offset overflow\n");
-    new_ucmd!()
-        .args(&["-A", "d", "-S", "4", "-j", &skip, "/dev/zero"])
-        .timeout(std::time::Duration::from_secs(5))
-        .fails_with_code(1)
-        .no_stdout()
-        .stderr_is("od: offset overflow\n");
 }

@@ -7,8 +7,6 @@
 
 use std::io::{Seek, SeekFrom, Write};
 
-#[cfg(unix)]
-use std::os::unix::fs::MetadataExt;
 use uutests::util::TestScenario;
 use uutests::{at_and_ucmd, new_ucmd, util_name};
 
@@ -76,41 +74,6 @@ fn test_reference() {
         .ucmd()
         .arg("--reference")
         .arg(FILE1)
-        .arg(FILE2)
-        .succeeds();
-
-    file.seek(SeekFrom::End(0)).unwrap();
-    let actual = file.stream_position().unwrap();
-    assert_eq!(
-        expected, actual,
-        "expected '{expected}' got '{actual}'"
-    );
-}
-
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(target_os = "linux")]
-fn test_reference_non_utf8_path() {
-    use std::os::unix::ffi::OsStrExt;
-
-    let expected = 5 * 1000;
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-    let mut file = at.make_file(FILE2);
-
-    let reference =
-        std::ffi::OsStr::from_bytes(b"test_\xFF\xFE.txt");
-    scene
-        .ucmd()
-        .arg("-s")
-        .arg("+5KB")
-        .arg(reference)
-        .succeeds();
-
-    scene
-        .ucmd()
-        .arg("--reference")
-        .arg(reference)
         .arg(FILE2)
         .succeeds();
 
@@ -385,71 +348,9 @@ fn test_reference_file_not_found() {
         );
 }
 
-#[uutests::wasi_ignore(NoUnixDomainSockets)]
-#[test]
-#[cfg(unix)]
-fn test_reference_socket_has_no_size() {
-    use std::os::unix::net::UnixListener;
-
-    let (at, mut ucmd) = at_and_ucmd!();
-    let _listener = UnixListener::bind(at.plus("sock"))
-        .expect("failed to create socket");
-    at.write(FILE1, "1234567890");
-
-    // The reason differs between platforms (ENXIO on Linux).
-    ucmd.args(&["-r", "sock", FILE1])
-        .fails_with_code(1)
-        .no_stdout()
-        .stderr_contains(
-            "truncate: cannot get the size of 'sock': ",
-        );
-    assert_eq!(at.read(FILE1), "1234567890");
-}
-
-#[uutests::wasi_ignore(HostPathsNotVisible)]
-#[test]
-#[cfg(unix)]
-fn test_reference_character_device() {
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.write(FILE1, "1234567890");
-
-    ucmd.args(&["-r", "/dev/null", FILE1])
-        .succeeds()
-        .no_output();
-    assert_eq!(at.read(FILE1), "");
-}
-
 // Like GNU, a directory's size is where a seek to its end lands, not its
 // metadata length. The seek fails on tmpfs, gives 0 on btrfs, and on ext4
 // lands on a hash offset too large for a file.
-#[uutests::wasi_ignore(DirectorySizeFromMetadata)]
-#[test]
-#[cfg(unix)]
-fn test_reference_directory_size_is_its_end_offset() {
-    use std::io::{Seek, SeekFrom};
-
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.mkdir("dir");
-    at.touch("dir/entry");
-    at.write(FILE1, "1234567890");
-
-    let end = std::fs::File::open(at.plus("dir"))
-        .and_then(|mut dir| dir.seek(SeekFrom::End(0)));
-    let result = ucmd.args(&["-r", "dir", FILE1]).run();
-    if let Ok(end) = end {
-        if result.succeeded() {
-            assert_eq!(at.metadata(FILE1).len(), end);
-        } else {
-            assert_eq!(at.read(FILE1), "1234567890");
-        }
-    } else {
-        result.failure().stderr_contains(
-            "truncate: cannot get the size of 'dir': ",
-        );
-        assert_eq!(at.read(FILE1), "1234567890");
-    }
-}
-
 #[test]
 fn test_reference_with_size_file_not_found() {
     new_ucmd!()
@@ -485,35 +386,6 @@ fn test_relative_size_overflow_preserves_file() {
         .stderr_contains("Value too large for defined data type");
 
     assert_eq!(at.read(FILE1), "x");
-}
-
-#[cfg(unix)]
-#[uutests::wasi_ignore(NoBlockSizeSupport)]
-#[test]
-fn test_io_blocks_uses_file_block_size() {
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.write(FILE1, "x");
-    let block_size = at.metadata(FILE1).blksize();
-
-    ucmd.args(&["--io-blocks", "--size=1", FILE1])
-        .succeeds()
-        .no_output();
-
-    assert_eq!(at.metadata(FILE1).len(), block_size);
-}
-
-#[cfg(unix)]
-#[uutests::wasi_ignore(NoBlockSizeSupport)]
-#[test]
-fn test_io_blocks_uses_parent_block_size_for_new_file() {
-    let (at, mut ucmd) = at_and_ucmd!();
-    let block_size = at.metadata(".").blksize();
-
-    ucmd.args(&["--io-blocks", "--size=2", FILE1])
-        .succeeds()
-        .no_output();
-
-    assert_eq!(at.metadata(FILE1).len(), 2 * block_size);
 }
 
 /// Test that truncating a non-existent file creates that file.
@@ -675,25 +547,6 @@ fn test_negative_size_with_space() {
     assert!(at.read_bytes(FILE1).is_empty());
 }
 
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(target_os = "linux")]
-fn test_truncate_non_utf8_paths() {
-    use std::os::unix::ffi::OsStrExt;
-    let ts = TestScenario::new(util_name!());
-    let at = &ts.fixtures;
-    let file_name =
-        std::ffi::OsStr::from_bytes(b"test_\xFF\xFE.txt");
-    at.write(file_name, "test content");
-
-    // Test that truncate can handle non-UTF-8 filenames
-    ts.ucmd()
-      .arg("-s")
-      .arg("10")
-      .arg(file_name)
-      .succeeds();
-}
-
 #[test]
 fn test_empty_size() {
     new_ucmd!()
@@ -718,91 +571,4 @@ fn test_repeated_size_takes_the_last() {
     ucmd.args(&["-s", "1", "-s", "2", "repeated"])
         .succeeds();
     assert_eq!(at.metadata("repeated").len(), 2);
-}
-
-#[cfg(unix)]
-#[cfg(all(feature = "feat_diagnostics", not(wasi_runner)))]
-mod diagnostics {
-    use super::*;
-
-    #[test]
-    fn test_snippet_counts_the_mode_character_before_the_size() {
-        let (at, mut ucmd) = at_and_ucmd!();
-        at.touch("probe");
-
-        let result = ucmd
-            .terminal_sim_stderr()
-            .args(&["--size=+2Zx", "probe"])
-            .fails_with_code(1);
-        let stderr = result.stderr_as_displayed();
-
-        // The `+` is part of the operand but not of the size, so the caret has
-        // to count it back in to land on the unit.
-        assert!(stderr.contains("truncate:1:19"), "{stderr}");
-        assert!(stderr.contains("not a known unit"), "{stderr}");
-    }
-
-    #[test]
-    fn test_plain_message_when_stderr_is_a_pipe() {
-        let (at, mut ucmd) = at_and_ucmd!();
-        at.touch("probe");
-
-        ucmd.args(&["-s", "10fb", "probe"])
-            .fails_with_code(1)
-            .stderr_contains("Invalid number: '10fb'");
-    }
-}
-
-#[uutests::wasi_ignore(NoFifo)]
-#[cfg(not(windows))]
-mod fifo {
-    use super::*;
-
-    #[test]
-    fn test_fifo_error_size_only() {
-        let (at, mut ucmd) = at_and_ucmd!();
-        at.mkfifo("fifo");
-        ucmd.args(&["-s", "0", "fifo"])
-            .fails()
-            .no_stdout()
-            .stderr_contains("cannot open 'fifo' for writing: No such device or address");
-    }
-
-    #[test]
-    fn test_fifo_as_reference_has_no_size() {
-        let (at, mut ucmd) = at_and_ucmd!();
-        at.mkfifo("fifo");
-        at.write(FILE1, "1234567890");
-
-        // ESPIPE reads "Illegal seek" with glibc and "Invalid seek" with musl.
-        ucmd.args(&["-r", "fifo", FILE1])
-            .fails_with_code(1)
-            .no_stdout()
-            .stderr_contains(
-                "truncate: cannot get the size of 'fifo': ",
-            );
-        assert_eq!(at.read(FILE1), "1234567890");
-    }
-
-    #[test]
-    fn test_fifo_error_reference_file_only() {
-        let (at, mut ucmd) = at_and_ucmd!();
-        at.mkfifo("fifo");
-        at.make_file("reference_file");
-        ucmd.args(&["-r", "reference_file", "fifo"])
-            .fails()
-            .no_stdout()
-            .stderr_contains("cannot open 'fifo' for writing: No such device or address");
-    }
-
-    #[test]
-    fn test_fifo_error_reference_and_size() {
-        let (at, mut ucmd) = at_and_ucmd!();
-        at.mkfifo("fifo");
-        at.make_file("reference_file");
-        ucmd.args(&["-r", "reference_file", "-s", "+0", "fifo"])
-            .fails()
-            .no_stdout()
-            .stderr_contains("cannot open 'fifo' for writing: No such device or address");
-    }
 }

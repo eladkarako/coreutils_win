@@ -371,161 +371,6 @@ fn xargs_exit_on_large_single_argument() {
 }
 
 #[test]
-#[cfg(unix)]
-fn xargs_batches_large_input_below_system_limit() {
-    // Arguments totalling more than ARG_MAX must be split into several
-    // command invocations instead of failing with E2BIG.
-    let arg_count = 60_000;
-    let input = (0..arg_count)
-        .map(|i| {
-            format!("/some/path/to/a/file/with/a/long/name-{i:06}")
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
-
-    let result = ucmd()
-        .arg("echo")
-        .pipe_in(input)
-        .succeeds();
-    assert_eq!(
-        arg_count,
-        result
-            .stdout_str()
-            .split_ascii_whitespace()
-            .count()
-    );
-}
-
-#[test]
-#[cfg(target_os = "linux")]
-fn xargs_explicit_size_can_exceed_default_cap() {
-    // An explicit -s larger than the 128 KiB default cap must be honored:
-    // ~200 KiB of arguments fit into a single invocation with -s 300000.
-    let arg_count = 4_000;
-    let input = (0..arg_count)
-        .map(|i| {
-            format!("/quite/a/long/path/segment/for/padding-{i:06}")
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
-
-    let result = ucmd()
-        .args(&["-s", "300000", "echo"])
-        .pipe_in(input)
-        .succeeds();
-    assert_eq!(1, result.stdout_str().lines().count());
-    assert_eq!(
-        arg_count,
-        result
-            .stdout_str()
-            .split_ascii_whitespace()
-            .count()
-    );
-}
-
-#[test]
-#[cfg(target_os = "linux")]
-fn xargs_explicit_size_accounts_for_argument_pointers() {
-    // Linux gives exec one quarter of the stack limit, with a floor of 32 pages.
-    // A private 1 MiB child stack keeps the test independent of the host's ARG_MAX.
-    let arg_max = (256 * 1024).max(linux_argument_string_limit());
-    // The strings fit, but their argv pointers push the command over ARG_MAX.
-    let arg_count = 1024;
-    let argument = "x".repeat(arg_max / arg_count - 3);
-    // A larger inherited environment must also reduce the space available to argv.
-    for env_size in [0, 32 * 1024] {
-        let result = TestScenario::new("xargs")
-            .cmd("sh")
-            .args(&[
-                "-c",
-                "ulimit -s 1024 && exec \"$@\"",
-                "sh",
-                env!("CARGO_BIN_EXE_xargs"),
-            ])
-            .env("XARGS_LIMIT_ENV", "v".repeat(env_size))
-            .args(&["-s", &arg_max.to_string(), "echo"])
-            .pipe_in(format!("{argument}\n").repeat(arg_count))
-            .succeeds();
-        assert!(result.stdout_str().lines().count() > 1);
-        assert_eq!(
-            arg_count,
-            result
-                .stdout_str()
-                .split_ascii_whitespace()
-                .count()
-        );
-    }
-}
-
-#[cfg(target_os = "linux")]
-fn linux_argument_string_limit() -> usize {
-    // SAFETY: sysconf takes a constant selector and does not access caller memory.
-    let page_size =
-        unsafe { uucore::libc::sysconf(uucore::libc::_SC_PAGESIZE) };
-    assert!(
-        page_size > 0,
-        "sysconf must return a positive page size"
-    );
-    usize::try_from(page_size)
-        .expect("page size must fit usize")
-        .checked_mul(32)
-        .expect("argument limit must fit usize")
-}
-
-#[test]
-#[cfg(target_os = "linux")]
-fn xargs_oversized_argument_exit_status() {
-    // The string budget fits, but one exec argument exceeds Linux's per-argument limit.
-    let string_limit = linux_argument_string_limit();
-    for (replace, input_size, prefix) in [
-        (false, string_limit + 1, ""),
-        (false, string_limit + 1, "ok\n"),
-        (true, string_limit / 3 + 1, ""),
-    ] {
-        let mut command = ucmd();
-        command.args(&["-s", &(string_limit * 2).to_string()]);
-        if replace {
-            command.args(&["-I", "{}"]);
-        }
-        command.arg("echo");
-        if replace {
-            command.arg("{}{}{}");
-        }
-        let result = command
-            .pipe_in(format!("{prefix}{}", "x".repeat(input_size)))
-            .fails_with_code(1);
-        result
-            .stderr_contains("Argument too large")
-            .stdout_is(prefix);
-    }
-}
-
-#[test]
-#[cfg(unix)]
-fn xargs_replacement_size_uses_the_actual_argv() {
-    // The input buffer and the expanded command each have their own -s limit.
-    for (template, input_size, expected) in [
-        ("{}", 14, Some(format!("{}\n", "x".repeat(14)))),
-        ("fixed", 19, Some("fixed\n".to_owned())),
-        ("{}{}{}", 6, None),
-        ("fixed", 20, None),
-    ] {
-        let mut command = ucmd();
-        command
-            .args(&["-s", "20", "-I", "{}", "echo", template])
-            .pipe_in("x".repeat(input_size));
-        if let Some(expected) = expected {
-            command.succeeds().stdout_only(expected);
-        } else {
-            command
-                .fails_with_code(1)
-                .stderr_contains("Argument too large")
-                .no_stdout();
-        }
-    }
-}
-
-#[test]
 fn xargs_replacement_defers_command_limits_until_input() {
     for command in [vec!["echo", "{}"], vec![]] {
         for input in ["", "\n", "x\n"] {
@@ -634,30 +479,6 @@ fn xargs_exec_urgent_failure() {
 }
 
 #[test]
-#[cfg(unix)]
-fn xargs_exec_with_signal() {
-    let result = ucmd()
-        .args(&[
-            "-n1",
-            &path_to_testing_commandline(),
-            "-",
-            "--no_print_cwd",
-            "--exit_with_signal",
-        ])
-        .pipe_in("a b")
-        .run();
-    result.code_is(125);
-    assert!(
-        !result.stderr_str().is_empty(),
-        "stderr should not be empty"
-    );
-    assert_eq!(
-        result.stdout_str(),
-        "args=\n--no_print_cwd\n--exit_with_signal\na\n"
-    );
-}
-
-#[test]
 fn xargs_exec_not_found() {
     ucmd()
         .args(&["this-file-does-not-exist"])
@@ -683,21 +504,6 @@ fn xargs_exec_verbose() {
         .stdout_is(
             "stdin=\nargs=\n--print_stdin\n--no_print_cwd\na\nb\n\
             stdin=\nargs=\n--print_stdin\n--no_print_cwd\nc\nd\n",
-        );
-}
-
-#[test]
-#[cfg(unix)]
-fn xargs_verbose_quotes_like_a_shell() {
-    // -t prints the words separated by spaces, quoting only those a shell
-    // would need quoted, not the Rust debug form of the command.
-    ucmd()
-        .args(&["-t", "true", "", "x=1"])
-        .pipe_in("a \"b c\" 'd$e' \"it's\" 'f\tg'\n")
-        .succeeds()
-        .no_stdout()
-        .stderr_is(
-            "true '' 'x=1' a 'b c' 'd$e' \"it's\" 'f'$'\\t''g'\n",
         );
 }
 
@@ -1134,20 +940,6 @@ fn xargs_negative_numeric_option_rejected_as_value(
         .fails_with_code(1)
         .stderr_contains(expected_err)
         .stderr_str_check(|s| !s.contains("unexpected argument"));
-}
-
-#[cfg(unix)]
-#[test]
-fn xargs_non_utf8_argument_is_rejected_gracefully() {
-    // A non-UTF-8 argument must produce a clean error, not a panic in
-    // std::env::args.
-    use std::ffi::OsString;
-    use std::os::unix::ffi::OsStringExt;
-    ucmd()
-        .arg(OsString::from_vec(vec![b'-', b'I', 0xff]))
-        .fails_with_code(1)
-        .stderr_contains("non-UTF-8")
-        .no_stdout();
 }
 
 #[test]

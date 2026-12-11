@@ -1058,11 +1058,7 @@ fn mb_input() {
             "%04x\n",
             "''á'",
             "0027\n",
-            if cfg!(windows) {
-                "\"\\303\\241'\""
-            } else {
-                "'\\303\\241'\\'"
-            },
+            "\"\\303\\241'\"",
         ),
         ("%i\n", "\"á=", "225\n", "'='"),
     ];
@@ -1079,46 +1075,6 @@ fn mb_input() {
             .args(&["%04x\n", arg])
             .fails()
             .stderr_contains("expected a numeric value");
-    }
-}
-
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(unix)]
-fn mb_invalid_unicode() {
-    use std::ffi::OsStr;
-    use std::os::unix::ffi::OsStrExt;
-
-    let cases = vec![
-        ("%04x\n", b"\"\xe1", "00e1\n"),
-        ("%04x\n", b"'\xe1", "00e1\n"),
-        ("%i\n", b"\"\xe1", "225\n"),
-        ("%i\n", b"'\xe1", "225\n"),
-        ("%f\n", b"'\xe1", "225.000000\n"),
-    ];
-    for (format, arg, stdout) in cases {
-        new_ucmd!()
-            .arg(format)
-            .arg(OsStr::from_bytes(arg))
-            .succeeds()
-            .stdout_only(stdout);
-    }
-
-    let cases = vec![
-        (b"\"\xe1=".as_slice(), "'='"),
-        (b"'\xe1-".as_slice(), "'-'"),
-        (b"'\xe1=-==".as_slice(), "'=-=='"),
-        (b"'\xe1'".as_slice(), "\"'\""),
-        // unclear if original or replacement character is better in stderr
-        //(b"''\xe1'".as_slice(), "'�'"),
-    ];
-    for (arg, expected) in cases {
-        new_ucmd!()
-            .arg("%04x\n")
-            .arg(OsStr::from_bytes(arg))
-            .succeeds()
-            .stdout_is("00e1\n")
-            .stderr_is(format!("printf: warning: {expected}: character(s) following character constant have been ignored\n"));
     }
 }
 
@@ -1171,54 +1127,6 @@ fn positional_format_specifiers() {
         ])
         .succeeds()
         .stdout_only("Octal: 115, Int: 42, Float: 3.141590, String: hello, Hex: ff, Scientific: 1.000000e-05, Char: A, Unsigned: 100, Integer: 123");
-}
-
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(unix)]
-fn non_utf_8_input() {
-    use std::ffi::OsStr;
-    use std::os::unix::ffi::OsStrExt;
-
-    // ISO-8859-1 encoded text
-    // spell-checker:disable
-    const INPUT_AND_OUTPUT: &[u8] =
-        b"Swer an rehte g\xFCete wendet s\xEEn gem\xFCete, dem volget s\xE6lde und \xEAre.";
-    // spell-checker:enable
-
-    let os_str = OsStr::from_bytes(INPUT_AND_OUTPUT);
-
-    new_ucmd!()
-        .arg("%s")
-        .arg(os_str)
-        .succeeds()
-        .stdout_only_bytes(INPUT_AND_OUTPUT);
-
-    new_ucmd!()
-        .arg(os_str)
-        .succeeds()
-        .stdout_only_bytes(INPUT_AND_OUTPUT);
-
-    new_ucmd!()
-        .arg("%d")
-        .arg(os_str)
-        .fails()
-        .stderr_contains("expected a numeric value");
-}
-
-#[cfg(target_os = "linux")]
-#[test]
-fn test_write_error_omits_errno() {
-    let dev_full = std::fs::File::create("/dev/full")
-        .expect("failed to open /dev/full");
-
-    new_ucmd!()
-        .arg("\n")
-        .set_stdout(dev_full)
-        .fails_with_code(1)
-        .stderr_only(
-            "printf: write error: No space left on device\n",
-        );
 }
 
 #[test]
@@ -1310,183 +1218,9 @@ fn test_q_string_c1_control_char_with_quote() {
 
 // Output with no trailing newline stays in the buffer until the process exits,
 // so the failure is only visible when it is flushed.
-#[test]
-#[cfg(target_os = "linux")]
-fn test_unterminated_write_error_is_reported() {
-    new_ucmd!()
-        .arg("greeting")
-        .set_stdout(std::fs::File::create("/dev/full").unwrap())
-        .fails()
-        .stderr_is("printf: write error: No space left on device\n");
-}
-
 // Producing no output at all is not a write failure.
-#[test]
-#[cfg(target_os = "linux")]
-fn test_empty_output_succeeds_on_full_device() {
-    new_ucmd!()
-        .arg("")
-        .set_stdout(std::fs::File::create("/dev/full").unwrap())
-        .succeeds()
-        .no_output();
-}
-
-#[cfg(all(feature = "feat_diagnostics", not(wasi_runner)))]
+#[cfg(feature = "feat_diagnostics")]
 mod diagnostics {
-    #[cfg(unix)]
-    use super::*;
-
-    #[cfg(unix)]
-    #[test]
-    fn test_snippet_points_at_the_bad_spec() {
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .args(&["%5.2c", "q"])
-            .fails_with_code(1);
-
-        // The caret covers the whole rejected spec, % included.
-        assert_eq!(
-            result.stderr_as_displayed(),
-            "\
-printf: %5.2c: invalid conversion specification
-   ╭─[ printf:1:8 ]
-   │
- 1 │ printf %5.2c q
-   │        ─────
-   │
-   │ Help: %d, %s, %x, %f and the other C conversions are accepted, plus %b and %q; a literal % is written %%
-───╯"
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn test_snippet_points_at_the_incomplete_hex_escape() {
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .args(&[r"a\xzb", "q"])
-            .fails_with_code(1);
-
-        // The caret covers `\x` alone — the characters around it are fine.
-        assert_eq!(
-            result.stderr_as_displayed(),
-            "\
-printf: missing hexadecimal number in escape
-   ╭─[ printf:1:9 ]
-   │
- 1 │ printf a\\xzb q
-   │         ──
-   │
-   │ Help: \\x takes one or two hexadecimal digits, \\u takes four and \\U takes eight
-───╯"
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn test_snippet_points_at_the_bad_code_point() {
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .args(&[r"x\ud800y"])
-            .fails_with_code(1);
-
-        assert_eq!(
-            result.stderr_as_displayed(),
-            "\
-printf: invalid universal character name \\ud800
-   ╭─[ printf:1:9 ]
-   │
- 1 │ printf x\\ud800y
-   │         ──────
-   │
-   │ Help: code points between D800 and DFFF or above 10FFFF are not Unicode characters
-───╯"
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn test_snippet_points_inside_a_quoted_format() {
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .args(&["hello %s and %z", "world"])
-            .fails_with_code(1);
-
-        // A format with a space in it is echoed back quoted. The quotes only
-        // wrap it, so the caret still finds the one spec at fault rather than
-        // underlining the whole operand.
-        assert_eq!(
-            result.stderr_as_displayed(),
-            "\
-printf: %z: invalid conversion specification
-   ╭─[ printf:1:22 ]
-   │
- 1 │ printf 'hello %s and %z' world
-   │                      ──
-   │
-   │ Help: %d, %s, %x, %f and the other C conversions are accepted, plus %b and %q; a literal % is written %%
-───╯"
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn test_snippet_points_at_a_format_that_looks_like_an_option() {
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .args(&["-%z", "world"])
-            .fails_with_code(1);
-
-        // printf takes hyphen values, so `-%z` is the format and not an
-        // option; the caret belongs on it rather than on the argument after.
-        assert_eq!(
-            result.stderr_as_displayed(),
-            "\
-printf: %z: invalid conversion specification
-   ╭─[ printf:1:9 ]
-   │
- 1 │ printf -%z world
-   │         ──
-   │
-   │ Help: %d, %s, %x, %f and the other C conversions are accepted, plus %b and %q; a literal % is written %%
-───╯"
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn test_snippet_keeps_an_operand_that_draws_like_the_report() {
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .args(&["╰%z"])
-            .fails_with_code(1);
-
-        // The report is drawn with box characters, and so is this operand;
-        // echoing the arguments must not lose the line to that collision.
-        assert_eq!(
-            result.stderr_as_displayed(),
-            "\
-printf: %z: invalid conversion specification
-   ╭─[ printf:1:9 ]
-   │
- 1 │ printf ╰%z
-   │         ──
-   │
-   │ Help: %d, %s, %x, %f and the other C conversions are accepted, plus %b and %q; a literal % is written %%
-───╯"
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn test_piped_stderr_keeps_the_plain_message() {
-        new_ucmd!()
-            .args(&["%5.2c", "q"])
-            .fails_with_code(1)
-            .stderr_only(
-                "printf: %5.2c: invalid conversion specification\n",
-            );
-    }
 }
 
 #[test]

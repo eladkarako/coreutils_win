@@ -85,17 +85,11 @@ pub fn path_to_testing_commandline() -> String {
     env!("CARGO_BIN_EXE_testing-commandline").to_string()
 }
 
-#[cfg(windows)]
 /// A copy of find::tests::fix_up_slashes.
 /// TODO: find out how to share #[cfg(test)] functions/structs between unit
 /// and integration tests.
 pub fn fix_up_slashes(path: &str) -> String {
     path.replace('/', "\\")
-}
-
-#[cfg(not(windows))]
-pub fn fix_up_slashes(path: &str) -> String {
-    path.to_string()
 }
 
 /// A copy of `find::matchers::tests::get_dir_entry_for`.

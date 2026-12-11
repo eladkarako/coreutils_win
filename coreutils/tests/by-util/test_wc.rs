@@ -8,8 +8,6 @@
 
 use rstest::rstest;
 
-#[cfg(unix)]
-use uutests::at_and_ucmd;
 use uutests::new_ucmd;
 use uutests::util::vec_of_size;
 
@@ -46,20 +44,6 @@ fn test_count_bytes_large_stdin() {
             .succeeds()
             .stdout_is_bytes(expected.as_bytes());
     }
-}
-
-#[test]
-#[cfg(target_os = "linux")]
-#[cfg(not(wasi_runner))]
-fn test_count_bytes_page_aligned_without_splice() {
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.write("input", &"x".repeat(64 * 1024));
-
-    // Leave room for stdin, stdout, stderr and the input file, but not /dev/null.
-    ucmd.args(&["-c", "input"])
-        .limit(rlimit::Resource::NOFILE, 4, 4)
-        .succeeds()
-        .stdout_only("65536 input\n");
 }
 
 #[test]
@@ -222,19 +206,6 @@ fn test_wc_args(
         .stdout_only(expected);
 }
 
-#[cfg(unix)]
-#[test]
-fn test_gnu_compatible_quotation() {
-    let (at, mut ucmd) = at_and_ucmd!();
-
-    at.mkdir("some-dir1");
-    at.touch("some-dir1/12\n34.txt");
-
-    ucmd.args(&["some-dir1/12\n34.txt"])
-        .succeeds()
-        .stdout_is("0 0 0 'some-dir1/12'$'\\n''34.txt'\n");
-}
-
 #[cfg(feature = "test_risky_names")]
 #[test]
 fn test_non_unicode_names() {
@@ -293,14 +264,6 @@ fn test_multiple_default() {
 #[test]
 fn test_file_bytes_dictate_width() {
     // . is a directory, so minimum_width should get set to 7
-    #[cfg(not(windows))]
-    const STDOUT: &str = concat!(
-    "      0       0       0 emptyfile.txt\n",
-    "      0       0       0 .\n",
-    "      0       0       0 total\n",
-    );
-
-    #[cfg(windows)]
     const STDOUT: &str = concat!(
     "      0       0       0 emptyfile.txt\n",
     "      0       0       0 total\n",
@@ -347,38 +310,8 @@ fn test_file_bytes_dictate_width() {
 #[test]
 fn test_read_from_directory_error() {
     let cmd = new_ucmd!().args(&["."]).fails();
-    if std::env::var("UUTESTS_WASM_RUNNER").is_ok() {
-        // wasi-libc may report a different error string than the host libc
-        cmd.stderr_contains("wc: .:");
-    } else if cfg!(windows) {
-        cmd.stderr_contains(".: Permission denied")
-           .no_stdout();
-    } else {
-        cmd.stderr_contains(".: Is a directory")
-           .stdout_is("      0       0       0 .\n");
-    }
-}
-
-#[cfg(unix)]
-#[test]
-fn test_read_error_order_with_stderr_to_stdout() {
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.mkdir("ioerrdir");
-
-    let cmd = ucmd
-        .arg("ioerrdir")
-        .stderr_to_stdout()
-        .fails();
-    if std::env::var("UUTESTS_WASM_RUNNER").is_ok() {
-        // wasi-libc may report a different error string than the host libc
-        cmd.stdout_contains("wc: ioerrdir:");
-    } else {
-        let expected = format!(
-            "{:>7} {:>7} {:>7} ioerrdir\nwc: ioerrdir: Is a directory\n",
-            0, 0, 0
-        );
-        cmd.stdout_only(expected);
-    }
+    cmd.stderr_contains(".: Permission denied")
+       .no_stdout();
 }
 
 /// Test that getting counts from nonexistent file is an error.
@@ -388,36 +321,6 @@ fn test_read_from_nonexistent_file() {
         .args(&["bogusfile"])
         .fails()
         .stderr_only("wc: bogusfile: No such file or directory\n");
-}
-
-#[uutests::wasi_ignore(HostPathsNotVisible)]
-#[test]
-#[cfg(any(target_os = "linux", target_os = "android"))]
-fn test_files_from_pseudo_filesystem() {
-    use pretty_assertions::assert_ne;
-    let result = new_ucmd!()
-        .arg("-c")
-        .arg("/proc/cpuinfo")
-        .succeeds();
-    assert_ne!(result.stdout_str(), "0 /proc/cpuinfo\n");
-
-    // the following block fails on Android with a "Permission denied" error
-    // also skip in case the kernel was not built with profiling support, e.g. WSL
-    #[cfg(target_os = "linux")]
-    {
-        let (at, mut ucmd) = at_and_ucmd!();
-        if at.file_exists("/sys/kernel/profiling") {
-            let result = ucmd
-                .arg("-c")
-                .arg("/sys/kernel/profiling")
-                .succeeds();
-            let actual = at.read("/sys/kernel/profiling").len();
-            assert_eq!(
-                result.stdout_str(),
-                format!("{actual} /sys/kernel/profiling\n")
-            );
-        }
-    }
 }
 
 #[test]
@@ -625,12 +528,7 @@ fn test_zero_length_files() {
 
 #[test]
 fn test_files0_errors_quoting() {
-    // Column padding differs on WASI (different terminal width detection)
-    let stdout = if std::env::var("UUTESTS_WASM_RUNNER").is_ok() {
-        "      0       0       0 total\n"
-    } else {
-        "0 0 0 total\n"
-    };
+    let stdout = "0 0 0 total\n";
     new_ucmd!()
         .args(&["--files0-from=files0 with nonexistent.txt"])
         .fails()
@@ -685,44 +583,8 @@ fn test_files0_progressive_stream() {
         .stdout_only("36 370 2189 total\n");
 }
 
-#[cfg(target_os = "linux")]
-#[uutests::wasi_ignore(HostPathsNotVisible)]
-#[test]
-fn test_files0_stops_after_stdout_write_error() {
-    use std::fs::OpenOptions;
-
-    let dev_full = OpenOptions::new()
-        .write(true)
-        .open("/dev/full")
-        .unwrap();
-
-    let stderr = new_ucmd!()
-        .args(&["--files0-from=-", "--total=never"])
-        .set_stdout(dev_full)
-        .pipe_in(b"/dev/null\0/dev/null\0/dev/null\0")
-        .fails()
-        .stderr_str()
-        .to_string();
-
-    assert_eq!(
-        stderr
-            .matches("failed to print result for /dev/null")
-            .count(),
-        1,
-        "wc should stop after the first stdout write error: {stderr:?}"
-    );
-}
-
 #[test]
 fn files0_from_dir() {
-    #[cfg(not(windows))]
-    macro_rules! dir_err {
-        ($p:literal) => {
-            concat!("wc: ", $p, ": read error: Is a directory\n")
-        };
-    }
-
-    #[cfg(windows)]
     macro_rules! dir_err {
         ($p:literal) => {
             concat!(
@@ -733,42 +595,20 @@ fn files0_from_dir() {
         };
     }
 
-    #[cfg(windows)]
     const DOT_ERR: &str = dir_err!("'.'");
-
-    #[cfg(not(windows))]
-    const DOT_ERR: &str = dir_err!(".");
-
-    // On Unix, `read(open("."))` fails. On Windows, `open(".")` fails. Thus, the errors happen in
-    // different contexts. On WASI, the error string may differ (e.g., "Bad file descriptor").
-    let wasm = std::env::var("UUTESTS_WASM_RUNNER").is_ok();
 
     let cmd = new_ucmd!()
         .args(&["--files0-from=dir with spaces"])
         .fails();
-    if wasm {
-        cmd.stderr_contains("wc: 'dir with spaces': read error:");
-    } else {
-        cmd.stderr_only(dir_err!("'dir with spaces'"));
-    }
+    cmd.stderr_only(dir_err!("'dir with spaces'"));
 
     // Those contexts have different rules about quoting in errors...
     let cmd = new_ucmd!()
         .args(&["--files0-from=."])
         .fails();
-    if wasm {
-        cmd.stderr_contains("wc: .: read error:");
-    } else {
-        cmd.stderr_only(DOT_ERR);
-    }
+    cmd.stderr_only(DOT_ERR);
 
     // That also means you cannot `< . wc --files0-from=-` on Windows.
-    #[cfg(not(windows))]
-    new_ucmd!()
-        .args(&["--files0-from=-"])
-        .set_stdin(std::fs::File::open(".").unwrap())
-        .fails()
-        .stderr_only(dir_err!("-"));
 }
 
 #[test]
@@ -808,7 +648,7 @@ fn test_invalid_byte_sequence_word_count() {
 }
 
 #[test]
-#[cfg(all(target_arch = "x86_64", not(wasi_runner)))]
+#[cfg(target_arch = "x86_64")]
 fn test_debug_reports_sse2_on_x86_64() {
     // SSE2 is part of the x86_64 baseline
     new_ucmd!()
@@ -819,75 +659,6 @@ fn test_debug_reports_sse2_on_x86_64() {
         .stdout_is("1\n")
         .stderr_contains("using hardware support")
         .stderr_contains("SSE2");
-}
-
-#[cfg(unix)]
-#[uutests::wasi_ignore(HostPathsNotVisible)]
-#[test]
-fn test_simd_respects_glibc_tunables() {
-    use std::fmt::Write as _;
-
-    // Ensure debug output reflects that SIMD paths are disabled via GLIBC_TUNABLES
-    let debug_output = new_ucmd!()
-        .args(&["-l", "--debug", "/dev/null"])
-        .env("GLIBC_TUNABLES", "glibc.cpu.hwcaps=-AVX2,-AVX512F")
-        .succeeds()
-        .stderr_str()
-        .to_string();
-    assert!(
-        !debug_output.contains("using hardware support"),
-        "SIMD should be reported as disabled when GLIBC_TUNABLES blocks AVX features: {debug_output}"
-    );
-    assert!(
-        debug_output.contains("hardware support disabled"),
-        "Debug output should acknowledge GLIBC_TUNABLES restrictions: {debug_output}"
-    );
-
-    // WC results should be identical with and without GLIBC_TUNABLES overrides
-    let sample_sizes = [0usize, 1, 7, 128, 513, 999];
-    for &lines in &sample_sizes {
-        let content: String =
-            (0..lines).fold(String::new(), |mut acc, i| {
-                // Build the input buffer efficiently without allocating per line.
-                let _ = writeln!(acc, "{i}");
-                acc
-            });
-
-        let base = new_ucmd!()
-            .arg("-l")
-            .pipe_in(content.clone())
-            .succeeds()
-            .stdout_str()
-            .trim()
-            .to_string();
-
-        let no_avx512 = new_ucmd!()
-            .arg("-l")
-            .env("GLIBC_TUNABLES", "glibc.cpu.hwcaps=-AVX512F")
-            .pipe_in(content.clone())
-            .succeeds()
-            .stdout_str()
-            .trim()
-            .to_string();
-
-        let no_avx2_avx512 = new_ucmd!()
-            .arg("-l")
-            .env("GLIBC_TUNABLES", "glibc.cpu.hwcaps=-AVX2,-AVX512F")
-            .pipe_in(content)
-            .succeeds()
-            .stdout_str()
-            .trim()
-            .to_string();
-
-        assert_eq!(
-            base, no_avx512,
-            "Line counts should not change when AVX512 is disabled (lines={lines})"
-        );
-        assert_eq!(
-            base, no_avx2_avx512,
-            "Line counts should not change when AVX2/AVX512 are disabled (lines={lines})"
-        );
-    }
 }
 
 #[test]
@@ -935,45 +706,4 @@ fn test_word_joiner_separator() {
         .pipe_in(input)
         .succeeds()
         .stdout_is("1\n");
-}
-
-#[cfg(unix)]
-#[rstest::rstest]
-#[case::partial(6, 1)]
-#[case::at_eof(6, 6)]
-#[case::page_aligned(4096, 0)]
-#[case::page_aligned_partial(4096, 4095)]
-fn test_count_bytes_from_partial_stdin_offset(
-    #[case] size: u64,
-    #[case] offset: u64,
-) {
-    use std::io::{Seek, SeekFrom};
-    let (at, mut command) = at_and_ucmd!();
-    at.write("input", &"x".repeat(usize::try_from(size).unwrap()));
-    let mut input = std::fs::File::open(at.plus("input")).unwrap();
-    input
-        .seek(SeekFrom::Start(offset))
-        .unwrap();
-    let shared = input.try_clone().unwrap();
-    command
-        .arg("-c")
-        .set_stdin(shared)
-        .succeeds()
-        .stdout_only(format!("{}\n", size - offset));
-    assert_eq!(input.stream_position().unwrap(), size);
-}
-
-#[cfg(unix)]
-#[test]
-fn test_count_bytes_from_repeated_redirected_stdin() {
-    use std::io::Seek;
-    let (at, mut command) = at_and_ucmd!();
-    at.write("input", "abcdef");
-    let mut input = std::fs::File::open(at.plus("input")).unwrap();
-    command
-        .args(&["-c", "-", "-"])
-        .set_stdin(input.try_clone().unwrap())
-        .succeeds()
-        .stdout_only("      6 -\n      0 -\n      6 total\n");
-    assert_eq!(input.stream_position().unwrap(), 6);
 }

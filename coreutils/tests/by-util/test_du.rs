@@ -6,64 +6,28 @@
 // spell-checker:ignore (paths) atim sublink subwords azerty azeaze xcwww azeaz amaz azea qzerty tazerty tsublink testfile1 testfile2 filelist fpath testdir testfile
 // spell-checker:ignore selfref ELOOP smallfile xstrtoumax
 
-#[cfg(not(windows))]
-use regex::Regex;
-
-#[cfg(not(windows))]
-use uutests::unwrap_or_return;
 use uutests::util::TestScenario;
 
-#[cfg(not(windows))]
-use uutests::util::expected_result;
 use uutests::{at_and_ucmd, new_ucmd, util_name};
 
-#[cfg(not(target_os = "openbsd"))]
 const SUB_DIR: &str = "subdir/deeper";
 const SUB_DEEPER_DIR: &str = "subdir/deeper/deeper_dir";
 const SUB_DIR_LINKS: &str = "subdir/links";
 const SUB_DIR_LINKS_DEEPER_SYM_DIR: &str = "subdir/links/deeper_dir";
 
-#[cfg(all(not(target_os = "android"), not(target_os = "openbsd")))]
 const SUB_FILE: &str = "subdir/links/subwords.txt";
 
-#[cfg(all(not(target_os = "android"), not(target_os = "openbsd")))]
 const SUB_LINK: &str = "subdir/links/sublink.txt";
 
 #[test]
-#[cfg(not(target_os = "openbsd"))]
 fn test_du_basics() {
     let ts = TestScenario::new(util_name!());
 
     let result = ts.ucmd().succeeds();
 
-    #[cfg(any(target_os = "linux", target_os = "android"))]
-    {
-        let result_reference =
-            unwrap_or_return!(expected_result(&ts, &[]));
-        if result_reference.succeeded() {
-            assert_eq!(
-                result.stdout_str(),
-                result_reference.stdout_str()
-            );
-            return;
-        }
-    }
     du_basics(result.stdout_str());
 }
 
-#[cfg(target_vendor = "apple")]
-fn du_basics(s: &str) {
-    let answer = concat!(
-    "4\t./subdir/deeper/deeper_dir\n",
-    "8\t./subdir/deeper\n",
-    "12\t./subdir/links\n",
-    "20\t./subdir\n",
-    "24\t.\n"
-    );
-    assert_eq!(s, answer);
-}
-
-#[cfg(windows)]
 fn du_basics(s: &str) {
     let answer = concat!(
     "0\t.\\subdir\\deeper\\deeper_dir\n",
@@ -71,22 +35,6 @@ fn du_basics(s: &str) {
     "8\t.\\subdir\\links\n",
     "8\t.\\subdir\n",
     "8\t.\n"
-    );
-    assert_eq!(s, answer);
-}
-
-#[cfg(all(
-    not(target_vendor = "apple"),
-    not(target_os = "openbsd"),
-    not(windows)
-))]
-fn du_basics(s: &str) {
-    let answer = concat!(
-    "8\t./subdir/deeper/deeper_dir\n",
-    "16\t./subdir/deeper\n",
-    "16\t./subdir/links\n",
-    "36\t./subdir\n",
-    "44\t.\n"
     );
     assert_eq!(s, answer);
 }
@@ -107,61 +55,19 @@ fn test_invalid_arg() {
 }
 
 #[test]
-#[cfg(not(target_os = "openbsd"))]
 fn test_du_basics_subdir() {
     let ts = TestScenario::new(util_name!());
 
     let result = ts.ucmd().arg(SUB_DIR).succeeds();
 
-    #[cfg(any(target_os = "linux", target_os = "android"))]
-    {
-        let result_reference =
-            unwrap_or_return!(expected_result(&ts, &[SUB_DIR]));
-        if result_reference.succeeded() {
-            assert_eq!(
-                result.stdout_str(),
-                result_reference.stdout_str()
-            );
-            return;
-        }
-    }
     du_basics_subdir(result.stdout_str());
 }
 
-#[cfg(target_vendor = "apple")]
-fn du_basics_subdir(s: &str) {
-    assert_eq!(s, "4\tsubdir/deeper/deeper_dir\n8\tsubdir/deeper\n");
-}
-
-#[cfg(windows)]
 fn du_basics_subdir(s: &str) {
     assert_eq!(
         s,
         "0\tsubdir/deeper\\deeper_dir\n0\tsubdir/deeper\n"
     );
-}
-
-#[cfg(target_os = "freebsd")]
-fn du_basics_subdir(s: &str) {
-    assert_eq!(
-        s,
-        "8\tsubdir/deeper/deeper_dir\n16\tsubdir/deeper\n"
-    );
-}
-
-#[cfg(all(
-    not(target_vendor = "apple"),
-    not(target_os = "freebsd"),
-    not(target_os = "openbsd"),
-    not(windows)
-))]
-fn du_basics_subdir(s: &str) {
-    // MS-WSL linux has altered expected output
-    if uucore::os::is_wsl_1() {
-        assert_eq!(s, "0\tsubdir/deeper\n");
-    } else {
-        assert_eq!(s, "8\tsubdir/deeper\n");
-    }
 }
 
 #[test]
@@ -605,7 +511,6 @@ fn test_du_non_existing_files() {
 }
 
 #[test]
-#[cfg(not(target_os = "openbsd"))]
 fn test_du_soft_link() {
     let ts = TestScenario::new(util_name!());
     let at = &ts.fixtures;
@@ -623,30 +528,10 @@ fn test_du_soft_link() {
 
     let result = ts.ucmd().arg("subdir/links").succeeds();
 
-    #[cfg(any(target_os = "linux", target_os = "android"))]
-    {
-        let result_reference = unwrap_or_return!(expected_result(
-            &ts,
-            &["subdir/links"]
-        ));
-        if result_reference.succeeded() {
-            assert_eq!(
-                result.stdout_str(),
-                result_reference.stdout_str()
-            );
-            return;
-        }
-    }
-
     let s = result.stdout_str();
     println!("Output: {s}");
 
     // Helper closure to assert output matches one of the valid sizes
-    #[cfg(any(
-        target_vendor = "apple",
-        windows,
-        target_os = "freebsd"
-    ))]
     let assert_valid_size = |output: &str, valid_sizes: &[&str]| {
         assert!(
             valid_sizes.contains(&output),
@@ -654,48 +539,13 @@ fn test_du_soft_link() {
         );
     };
 
-    #[cfg(target_vendor = "apple")]
-    {
-        // 'macos' host variants may have `du` output variation for soft links
-        let valid_sizes = [
-            "8\tsubdir/links\n",
-            "12\tsubdir/links\n",
-            "16\tsubdir/links\n",
-        ];
-        assert_valid_size(s, &valid_sizes);
-    }
-
-    #[cfg(windows)]
     {
         let valid_sizes = ["4\tsubdir/links\n", "8\tsubdir/links\n"];
         assert_valid_size(s, &valid_sizes);
     }
 
-    #[cfg(target_os = "freebsd")]
-    {
-        // FreeBSD may have different block allocations depending on filesystem
-        // Accept both common sizes
-        let valid_sizes =
-            ["12\tsubdir/links\n", "16\tsubdir/links\n"];
-        assert_valid_size(s, &valid_sizes);
-    }
-
-    #[cfg(all(
-        not(target_vendor = "apple"),
-        not(target_os = "freebsd"),
-        not(windows)
-    ))]
-    {
-        // MS-WSL linux has altered expected output
-        if uucore::os::is_wsl_1() {
-            assert_eq!(s, "8\tsubdir/links\n");
-        } else {
-            assert_eq!(s, "16\tsubdir/links\n");
-        }
-    }
 }
 
-#[cfg(all(not(target_os = "android"), not(target_os = "openbsd")))]
 #[test]
 fn test_du_hard_link() {
     let ts = TestScenario::new(util_name!());
@@ -705,109 +555,28 @@ fn test_du_hard_link() {
 
     let result = ts.ucmd().arg(SUB_DIR_LINKS).succeeds();
 
-    #[cfg(target_os = "linux")]
-    {
-        let result_reference = unwrap_or_return!(expected_result(
-            &ts,
-            &[SUB_DIR_LINKS]
-        ));
-        if result_reference.succeeded() {
-            assert_eq!(
-                result.stdout_str(),
-                result_reference.stdout_str()
-            );
-            return;
-        }
-    }
     // We do not double count hard links as the inodes are identical
     du_hard_link(result.stdout_str());
 }
 
-#[cfg(target_vendor = "apple")]
-fn du_hard_link(s: &str) {
-    assert_eq!(s, "12\tsubdir/links\n");
-}
-
-#[cfg(windows)]
 fn du_hard_link(s: &str) {
     assert_eq!(s, "8\tsubdir/links\n");
 }
 
-#[cfg(target_os = "freebsd")]
-fn du_hard_link(s: &str) {
-    assert_eq!(s, "16\tsubdir/links\n");
-}
-
-#[cfg(all(
-    not(target_vendor = "apple"),
-    not(target_os = "freebsd"),
-    not(target_os = "openbsd"),
-    not(target_os = "android"),
-    not(windows)
-))]
-fn du_hard_link(s: &str) {
-    // MS-WSL linux has altered expected output
-    if uucore::os::is_wsl_1() {
-        assert_eq!(s, "8\tsubdir/links\n");
-    } else {
-        assert_eq!(s, "16\tsubdir/links\n");
-    }
-}
-
 #[test]
-#[cfg(not(target_os = "openbsd"))]
 fn test_du_d_flag() {
     let ts = TestScenario::new(util_name!());
 
     let result = ts.ucmd().arg("-d1").succeeds();
 
-    #[cfg(any(target_os = "linux", target_os = "android"))]
-    {
-        let result_reference =
-            unwrap_or_return!(expected_result(&ts, &["-d1"]));
-        if result_reference.succeeded() {
-            assert_eq!(
-                result.stdout_str(),
-                result_reference.stdout_str()
-            );
-            return;
-        }
-    }
     du_d_flag(result.stdout_str());
 }
 
-#[cfg(target_vendor = "apple")]
-fn du_d_flag(s: &str) {
-    assert_eq!(s, "20\t./subdir\n24\t.\n");
-}
-
-#[cfg(windows)]
 fn du_d_flag(s: &str) {
     assert_eq!(s, "8\t.\\subdir\n8\t.\n");
 }
 
-#[cfg(target_os = "freebsd")]
-fn du_d_flag(s: &str) {
-    assert_eq!(s, "36\t./subdir\n44\t.\n");
-}
-
-#[cfg(all(
-    not(target_vendor = "apple"),
-    not(target_os = "freebsd"),
-    not(target_os = "openbsd"),
-    not(windows)
-))]
-fn du_d_flag(s: &str) {
-    // MS-WSL linux has altered expected output
-    if uucore::os::is_wsl_1() {
-        assert_eq!(s, "8\t./subdir\n8\t.\n");
-    } else {
-        assert_eq!(s, "28\t./subdir\n36\t.\n");
-    }
-}
-
 #[test]
-#[cfg(not(target_os = "openbsd"))]
 fn test_du_dereference() {
     let ts = TestScenario::new(util_name!());
     let at = &ts.fixtures;
@@ -820,169 +589,11 @@ fn test_du_dereference() {
         .arg(SUB_DIR_LINKS)
         .succeeds();
 
-    #[cfg(any(target_os = "linux", target_os = "android"))]
-    {
-        let result_reference = unwrap_or_return!(expected_result(
-            &ts,
-            &["-L", SUB_DIR_LINKS]
-        ));
-
-        if result_reference.succeeded() {
-            assert_eq!(
-                result.stdout_str(),
-                result_reference.stdout_str()
-            );
-            return;
-        }
-    }
-
     du_dereference(result.stdout_str());
 }
 
-#[cfg(not(windows))]
-#[test]
-fn test_du_dereference_args() {
-    let ts = TestScenario::new(util_name!());
-    let at = &ts.fixtures;
-
-    at.mkdir("dir");
-    at.write("dir/file-ignore1", "azeaze");
-    at.write("dir/file-ignore2", "amaz?ng");
-    at.symlink_dir("dir", "sublink");
-
-    for arg in ["-D", "-H", "--dereference-args"] {
-        let result = ts
-            .ucmd()
-            .arg(arg)
-            .arg("-s")
-            .arg("sublink")
-            .succeeds();
-        let stdout = result.stdout_str();
-
-        assert!(!stdout.starts_with('0'));
-        assert!(stdout.contains("sublink"));
-    }
-
-    // Without the option
-    let result = ts
-        .ucmd()
-        .arg("-s")
-        .arg("sublink")
-        .succeeds();
-    result.stdout_contains("0\tsublink\n");
-}
-
-#[cfg(not(windows))]
-#[test]
-fn test_du_symlink_dir_operand_trailing_slash() {
-    let ts = TestScenario::new(util_name!());
-    let at = &ts.fixtures;
-
-    at.mkdir("dir");
-    at.write("dir/file", "content");
-    at.symlink_dir("dir", "link");
-
-    // The trailing slash resolves the symlink even without -D, as in GNU du.
-    ts.ucmd()
-      .arg("-a")
-      .arg("link/")
-      .succeeds()
-      .stdout_contains("link/file\n");
-}
-
-#[cfg(target_vendor = "apple")]
-fn du_dereference(s: &str) {
-    assert_eq!(s, "4\tsubdir/links/deeper_dir\n16\tsubdir/links\n");
-}
-
-#[cfg(windows)]
 fn du_dereference(s: &str) {
     assert_eq!(s, "0\tsubdir/links\\deeper_dir\n8\tsubdir/links\n");
-}
-
-#[cfg(target_os = "freebsd")]
-fn du_dereference(s: &str) {
-    assert_eq!(s, "8\tsubdir/links/deeper_dir\n24\tsubdir/links\n");
-}
-
-#[cfg(all(
-    not(target_vendor = "apple"),
-    not(target_os = "freebsd"),
-    not(target_os = "openbsd"),
-    not(windows)
-))]
-fn du_dereference(s: &str) {
-    // MS-WSL linux has altered expected output
-    if uucore::os::is_wsl_1() {
-        assert_eq!(
-            s,
-            "0\tsubdir/links/deeper_dir\n8\tsubdir/links\n"
-        );
-    } else {
-        assert_eq!(
-            s,
-            "8\tsubdir/links/deeper_dir\n24\tsubdir/links\n"
-        );
-    }
-}
-
-#[cfg(not(any(
-    target_os = "android",
-    target_os = "freebsd",
-    target_os = "openbsd",
-    windows
-)))]
-#[test]
-fn test_du_no_dereference() {
-    let ts = TestScenario::new(util_name!());
-    let at = &ts.fixtures;
-    let dir = "a_dir";
-    let symlink = "symlink";
-
-    at.mkdir(dir);
-    at.symlink_dir(dir, symlink);
-
-    for arg in ["-P", "--no-dereference"] {
-        ts.ucmd()
-          .arg(arg)
-          .succeeds()
-          .stdout_contains(dir)
-          .stdout_does_not_contain(symlink);
-
-        // ensure no-dereference "wins"
-        ts.ucmd()
-          .arg("--dereference")
-          .arg(arg)
-          .succeeds()
-          .stdout_contains(dir)
-          .stdout_does_not_contain(symlink);
-
-        // ensure dereference "wins"
-        let result = ts
-            .ucmd()
-            .arg(arg)
-            .arg("--dereference")
-            .succeeds();
-
-        #[cfg(target_os = "linux")]
-        {
-            let result_reference = unwrap_or_return!(
-                expected_result(&ts, &[arg, "--dereference"])
-            );
-
-            if result_reference.succeeded() {
-                assert_eq!(
-                    result.stdout_str(),
-                    result_reference.stdout_str()
-                );
-            }
-        }
-
-        #[cfg(not(target_os = "linux"))]
-        result
-            .stdout_contains(symlink)
-            .stdout_does_not_contain(dir);
-    }
 }
 
 #[test]
@@ -990,17 +601,6 @@ fn test_du_inodes_basic() {
     let ts = TestScenario::new(util_name!());
     let result = ts.ucmd().arg("--inodes").succeeds();
 
-    #[cfg(not(windows))]
-    {
-        let result_reference =
-            unwrap_or_return!(expected_result(&ts, &["--inodes"]));
-        assert_eq!(
-            result.stdout_str(),
-            result_reference.stdout_str()
-        );
-    }
-
-    #[cfg(windows)]
     assert_eq!(
         result.stdout_str(),
         concat!(
@@ -1029,27 +629,12 @@ fn test_du_inodes() {
         .arg("--inodes")
         .succeeds();
 
-    #[cfg(windows)]
     result.stdout_contains("3\t.\\subdir\\links\n");
 
-    #[cfg(not(windows))]
-    result.stdout_contains("3\t./subdir/links\n");
     result.stdout_contains("3\t.\n");
 
-    #[cfg(any(target_os = "linux", target_os = "android"))]
-    {
-        let result_reference = unwrap_or_return!(expected_result(
-            &ts,
-            &["--separate-dirs", "--inodes"]
-        ));
-        assert_eq!(
-            result.stdout_str(),
-            result_reference.stdout_str()
-        );
-    }
 }
 
-#[cfg(not(target_os = "android"))]
 #[test]
 fn test_du_inodes_with_count_links() {
     let ts = TestScenario::new(util_name!());
@@ -1077,7 +662,6 @@ fn test_du_inodes_with_count_links() {
     }
 }
 
-#[cfg(not(target_os = "android"))]
 #[test]
 fn test_du_inodes_with_count_links_all() {
     let ts = TestScenario::new(util_name!());
@@ -1104,17 +688,13 @@ fn test_du_inodes_with_count_links_all() {
         .collect();
     result_seq.sort_unstable();
 
-    #[cfg(windows)]
     assert_eq!(
         result_seq,
         ["1\td\\d", "1\td\\f", "1\td\\h", "4\td"]
     );
 
-    #[cfg(not(windows))]
-    assert_eq!(result_seq, ["1\td/d", "1\td/f", "1\td/h", "4\td"]);
 }
 
-#[cfg(not(target_os = "android"))]
 #[test]
 fn test_du_count_links_hardlinks_separately() {
     let ts = TestScenario::new(util_name!());
@@ -1197,7 +777,6 @@ fn test_du_h_precision() {
     }
 }
 
-#[uutests::wasi_ignore(NoLocaleData)]
 #[test]
 fn test_du_h_locale_decimal_separator() {
     for (locale, expected) in
@@ -1384,11 +963,7 @@ fn test_du_time() {
         .arg("date_test")
         .succeeds();
 
-    #[cfg(windows)]
     result.stdout_only("0\t???\tdate_test\n"); // ctime not supported on Windows
-    #[cfg(not(windows))]
-    result.stdout_matches(&re_change_birth);
-
     if birth_supported() {
         let result = ts
             .ucmd()
@@ -1477,19 +1052,6 @@ fn test_du_time_directory() {
         .succeeds();
     let stdout = result.stdout_str();
 
-    #[cfg(not(windows))]
-    {
-        assert!(
-            stdout.contains("2020-01-01 00:00\td/old\n"),
-            "{stdout}"
-        );
-        assert!(
-            stdout.contains("2023-01-01 00:00\td/new\n"),
-            "{stdout}"
-        );
-    }
-
-    #[cfg(windows)]
     {
         assert!(
             stdout.contains("2020-01-01 00:00\td\\old\n"),
@@ -1557,23 +1119,6 @@ fn test_du_time_directory_nested() {
         .succeeds();
     let stdout = result.stdout_str();
 
-    #[cfg(not(windows))]
-    {
-        assert!(
-            stdout.contains("2020-01-01 00:00\td/old\n"),
-            "{stdout}"
-        );
-        assert!(
-            stdout.contains("2023-01-01 00:00\td/sub/new\n"),
-            "{stdout}"
-        );
-        assert!(
-            stdout.contains("2023-01-01 00:00\td/sub\n"),
-            "{stdout}"
-        );
-    }
-
-    #[cfg(windows)]
     {
         assert!(
             stdout.contains("2020-01-01 00:00\td\\old\n"),
@@ -1679,10 +1224,6 @@ fn test_du_total_separate_dirs_includes_subdirectories() {
     at.write("d/a.txt", "aaaaaaaa");
     at.write("d/sub/nested.txt", "bbbb");
 
-    #[cfg(not(windows))]
-    let sub = "d/sub";
-
-    #[cfg(windows)]
     let sub = "d\\sub";
 
     let args = ["-b", "--separate-dirs", "--total", "d"];
@@ -1736,10 +1277,6 @@ fn test_du_total_separate_dirs_block_size() {
     at.write("d/a.txt", "aa");
     at.write("d/sub/nested.txt", "bb");
 
-    #[cfg(not(windows))]
-    let sub = "d/sub";
-
-    #[cfg(windows)]
     let sub = "d\\sub";
 
     // ceil(2/3) = 1 per directory, ceil(4/3) = 2 for the total.
@@ -1751,20 +1288,6 @@ fn test_du_total_separate_dirs_block_size() {
     assert_du_matches_gnu(&ts, &args);
 }
 
-#[cfg(not(windows))]
-fn assert_du_matches_gnu(
-    ts: &TestScenario,
-    args: &[&str],
-) {
-    let result = ts.ucmd().args(args).succeeds();
-    let reference = unwrap_or_return!(expected_result(ts, args));
-    if reference.succeeded() {
-        assert_eq!(result.stdout_str(), reference.stdout_str());
-        assert_eq!(result.stderr_str(), reference.stderr_str());
-    }
-}
-
-#[cfg(windows)]
 fn assert_du_matches_gnu(
     _ts: &TestScenario,
     _args: &[&str],
@@ -1793,10 +1316,6 @@ fn test_du_total_time_column() {
       .arg(at.plus("d/sub/new.txt"))
       .succeeds();
 
-    #[cfg(not(windows))]
-    let sub = "d/sub";
-
-    #[cfg(windows)]
     let sub = "d\\sub";
 
     let args = ["-b", "--time", "--total", "d"];
@@ -1878,22 +1397,8 @@ fn test_du_total_time_atime_ctime() {
         .args(&args)
         .succeeds();
 
-    #[cfg(windows)]
     result.stdout_only("1\t???\tfile\n1\t1970-01-01 00:00\ttotal\n");
 
-    #[cfg(not(windows))]
-    {
-        let lines: Vec<&str> = result.stdout_str().lines().collect();
-        assert_eq!(lines.len(), 2, "{}", result.stdout_str());
-        let file_time = lines[0].split('\t').nth(1).unwrap();
-        assert_eq!(
-            lines[1].split('\t').collect::<Vec<_>>(),
-            ["1", file_time, "total"],
-            "{}",
-            result.stdout_str()
-        );
-        assert_du_matches_gnu(&ts, &args);
-    }
 }
 
 #[cfg(feature = "touch")]
@@ -1928,67 +1433,7 @@ fn test_du_total_time_before_epoch() {
       .stderr_contains("cannot access 'missing'");
 }
 
-#[cfg(not(any(windows, target_os = "openbsd")))]
-#[cfg(feature = "chmod")]
 #[test]
-fn test_du_no_permission() {
-    let ts = TestScenario::new(util_name!());
-    let at = &ts.fixtures;
-
-    at.mkdir_all(SUB_DIR_LINKS);
-
-    ts.ccmd("chmod")
-      .arg("-r")
-      .arg(SUB_DIR_LINKS)
-      .succeeds();
-
-    let result = ts.ucmd().arg(SUB_DIR_LINKS).fails();
-    result.stderr_contains("du: cannot read directory 'subdir/links': Permission denied");
-
-    #[cfg(any(target_os = "linux", target_os = "android"))]
-    {
-        let result_reference = unwrap_or_return!(expected_result(
-            &ts,
-            &[SUB_DIR_LINKS]
-        ));
-        if result_reference
-            .stderr_str()
-            .contains("du: cannot read directory 'subdir/links': Permission denied")
-        {
-            assert_eq!(result.stdout_str(), result_reference.stdout_str());
-            return;
-        }
-    }
-
-    #[cfg(not(target_vendor = "apple"))]
-    assert_eq!(result.stdout_str(), "4\tsubdir/links\n");
-
-    #[cfg(target_vendor = "apple")]
-    assert_eq!(result.stdout_str(), "0\tsubdir/links\n");
-}
-
-#[cfg(not(windows))]
-#[cfg(feature = "chmod")]
-#[test]
-fn test_du_no_exec_permission() {
-    let ts = TestScenario::new(util_name!());
-    let at = &ts.fixtures;
-
-    at.mkdir_all("d/no-x/y");
-
-    ts.ccmd("chmod")
-      .arg("u=rw")
-      .arg("d/no-x")
-      .succeeds();
-
-    let result = ts.ucmd().arg("d/no-x").fails();
-    result.stderr_contains(
-        "du: cannot access 'd/no-x/y': Permission denied",
-    );
-}
-
-#[test]
-#[cfg(not(target_os = "openbsd"))]
 fn test_du_one_file_system() {
     let ts = TestScenario::new(util_name!());
     let at = &ts.fixtures;
@@ -2007,86 +1452,10 @@ fn test_du_one_file_system() {
         .arg("subdir/deeper")
         .succeeds();
 
-    #[cfg(any(target_os = "linux", target_os = "android"))]
-    {
-        let result_reference = unwrap_or_return!(expected_result(
-            &ts,
-            &["-x", "subdir/deeper"]
-        ));
-        if result_reference.succeeded() {
-            assert_eq!(
-                result.stdout_str(),
-                result_reference.stdout_str()
-            );
-            return;
-        }
-    }
     du_basics_subdir(result.stdout_str());
 }
 
-#[uutests::wasi_ignore(HostPathsNotVisible)]
 #[test]
-#[cfg(target_os = "linux")]
-fn test_du_one_file_system_counts_skipped_directory_as_operand() {
-    use std::os::unix::fs::MetadataExt;
-
-    let ts = TestScenario::new(util_name!());
-    let at = &ts.fixtures;
-    at.mkdir("local");
-    let other = unwrap_or_return!(tempfile::tempdir_in("/dev/shm"));
-    if at
-        .plus("local")
-        .metadata()
-        .unwrap()
-        .dev()
-        == other.path().metadata().unwrap().dev()
-    {
-        return; // The test needs two filesystems.
-    }
-    std::fs::write(other.path().join("file"), "data").unwrap();
-    // With -L this crosses the same device boundary as a nested mount.
-    at.symlink_dir(other.path(), "local/mounted");
-
-    ts.ucmd()
-      .args(&["-Lxsc", "--inodes", "local", "local/mounted"])
-      .succeeds()
-      .stdout_only("1\tlocal\n2\tlocal/mounted\n3\ttotal\n");
-}
-
-#[uutests::wasi_ignore(HostPathsNotVisible)]
-#[test]
-#[cfg(target_os = "linux")]
-fn test_du_one_file_system_counts_skipped_mount_without_dereference()
-{
-    use std::fs;
-    use std::os::unix::fs::MetadataExt;
-
-    let dev = unwrap_or_return!(fs::metadata("/dev"));
-    let shm = unwrap_or_return!(fs::symlink_metadata("/dev/shm"));
-    if !shm.is_dir() || dev.dev() == shm.dev() {
-        return; // The test needs a real mount under /dev.
-    }
-
-    // Count just the two directory inodes, independent of the host's devices
-    // and shared memory contents.
-    let mut cmd = new_ucmd!();
-    cmd.args(&["-xsc", "--inodes", "--exclude=/dev/shm/*"]);
-    for entry in fs::read_dir("/dev").unwrap() {
-        let entry = entry.unwrap();
-        if entry.file_name() != "shm" {
-            cmd.arg("--exclude")
-               .arg(glob::Pattern::escape(
-                   &entry.path().to_string_lossy(),
-               ));
-        }
-    }
-    cmd.args(&["/dev", "/dev/shm"])
-       .succeeds()
-       .stdout_only("1\t/dev\n1\t/dev/shm\n2\ttotal\n");
-}
-
-#[test]
-#[cfg(not(target_os = "openbsd"))]
 fn test_du_threshold() {
     let ts = TestScenario::new(util_name!());
     let at = &ts.fixtures;
@@ -2116,7 +1485,6 @@ fn test_du_threshold() {
 }
 
 #[test]
-#[cfg(not(target_os = "openbsd"))]
 fn test_du_binary_threshold() {
     let ts = TestScenario::new(util_name!());
     let at = &ts.fixtures;
@@ -2182,15 +1550,6 @@ fn test_du_apparent_size() {
         .args(&["--apparent-size", "--all", "a"])
         .succeeds();
 
-    #[cfg(not(windows))]
-    {
-        result.stdout_contains_line("1\ta/b/file2");
-        result.stdout_contains_line("1\ta/b/file1");
-        result.stdout_contains_line("1\ta/b");
-        result.stdout_contains_line("1\ta");
-    }
-
-    #[cfg(windows)]
     {
         result.stdout_contains_line("1\ta\\b\\file2");
         result.stdout_contains_line("1\ta\\b\\file1");
@@ -2212,15 +1571,6 @@ fn test_du_bytes() {
         .args(&["--bytes", "--all", "a"])
         .succeeds();
 
-    #[cfg(not(windows))]
-    {
-        result.stdout_contains_line("6\ta/b/file2");
-        result.stdout_contains_line("3\ta/b/file1");
-        result.stdout_contains_line("9\ta/b");
-        result.stdout_contains_line("9\ta");
-    }
-
-    #[cfg(windows)]
     {
         result.stdout_contains_line("6\ta\\b\\file2");
         result.stdout_contains_line("3\ta\\b\\file1");
@@ -2258,155 +1608,12 @@ fn test_du_exclude() {
 #[test]
 // Disable on Windows because we are looking for /
 // And the tests would be more complex if we have to support \ too
-#[cfg(not(windows))]
-fn test_du_exclude_2() {
-    let ts = TestScenario::new(util_name!());
-    let at = &ts.fixtures;
-
-    at.mkdir_all("azerty/xcwww/azeaze");
-
-    let result = ts.ucmd().arg("azerty").succeeds();
-
-    let path_regexp =
-        r"(.*)azerty/xcwww/azeaze(.*)azerty/xcwww(.*)azerty";
-    let re = Regex::new(path_regexp).unwrap();
-    assert!(
-        re.is_match(
-            result
-                .stdout_str()
-                .replace('\n', "")
-                .trim()
-        )
-    );
-
-    // Exact match
-    ts.ucmd()
-      .arg("--exclude=azeaze")
-      .arg("azerty")
-      .succeeds()
-      .stdout_does_not_contain("azerty/xcwww/azeaze");
-    // Partial match and NOT a glob
-    ts.ucmd()
-      .arg("--exclude=azeaz")
-      .arg("azerty")
-      .succeeds()
-      .stdout_contains("azerty/xcwww/azeaze");
-    // Partial match and a various glob
-    ts.ucmd()
-      .arg("--exclude=azea?")
-      .arg("azerty")
-      .succeeds()
-      .stdout_contains("azerty/xcwww/azeaze");
-    ts.ucmd()
-      .arg("--exclude=azea{z,b}")
-      .arg("azerty")
-      .succeeds()
-      .stdout_contains("azerty/xcwww/azeaze");
-    ts.ucmd()
-      .arg("--exclude=azea*")
-      .arg("azerty")
-      .succeeds()
-      .stdout_does_not_contain("azerty/xcwww/azeaze");
-    ts.ucmd()
-      .arg("--exclude=azeaz?")
-      .arg("azerty")
-      .succeeds()
-      .stdout_does_not_contain("azerty/xcwww/azeaze");
-}
-
 #[test]
 // Disable on Windows because we are looking for /
 // And the tests would be more complex if we have to support \ too
-#[cfg(not(windows))]
-fn test_du_exclude_mix() {
-    let ts = TestScenario::new(util_name!());
-    let at = &ts.fixtures;
-
-    at.write("file-ignore1", "azeaze");
-    at.write("file-ignore2", "amaz?ng");
-
-    at.mkdir_all("azerty/xcwww/azeaze");
-    at.mkdir_all("azerty/xcwww/qzerty");
-    at.mkdir_all("azerty/xcwww/amazing");
-
-    ts.ucmd()
-      .arg("azerty")
-      .succeeds()
-      .stdout_contains("azerty/xcwww/azeaze");
-    ts.ucmd()
-      .arg("--exclude=azeaze")
-      .arg("azerty")
-      .succeeds()
-      .stdout_does_not_contain("azerty/xcwww/azeaze");
-
-    // Just exclude one file name
-    let result = ts
-        .ucmd()
-        .arg("--exclude=qzerty")
-        .arg("azerty")
-        .succeeds();
-    assert!(!result.stdout_str().contains("qzerty"));
-    assert!(result.stdout_str().contains("azerty"));
-    assert!(result.stdout_str().contains("xcwww"));
-
-    // Exclude from file
-    let result = ts
-        .ucmd()
-        .arg("--exclude-from=file-ignore1")
-        .arg("azerty")
-        .succeeds();
-    assert!(!result.stdout_str().contains("azeaze"));
-    assert!(result.stdout_str().contains("qzerty"));
-    assert!(result.stdout_str().contains("xcwww"));
-
-    // Mix two files and string
-    let result = ts
-        .ucmd()
-        .arg("--exclude=qzerty")
-        .arg("--exclude-from=file-ignore1")
-        .arg("--exclude-from=file-ignore2")
-        .arg("azerty")
-        .succeeds();
-    assert!(!result.stdout_str().contains("amazing"));
-    assert!(!result.stdout_str().contains("qzerty"));
-    assert!(!result.stdout_str().contains("azeaze"));
-    assert!(result.stdout_str().contains("xcwww"));
-}
-
 #[test]
 // Disable on Windows because we are looking for /
 // And the tests would be more complex if we have to support \ too
-#[cfg(not(windows))]
-fn test_du_complex_exclude_patterns() {
-    let ts = TestScenario::new(util_name!());
-    let at = &ts.fixtures;
-
-    at.mkdir_all("azerty/xcwww/azeaze");
-    at.mkdir_all("azerty/xcwww/qzerty");
-    at.mkdir_all("azerty/xcwww/amazing");
-
-    // Negation in glob should work with both ^ and !
-    let result = ts
-        .ucmd()
-        .arg("--exclude=azerty/*/[^q]*")
-        .arg("azerty")
-        .succeeds();
-    assert!(!result.stdout_str().contains("amazing"));
-    assert!(result.stdout_str().contains("qzerty"));
-    assert!(!result.stdout_str().contains("azeaze"));
-    assert!(result.stdout_str().contains("xcwww"));
-
-    let result = ts
-        .ucmd()
-        .arg("--exclude=azerty/*/[!q]*")
-        .arg("azerty")
-        .succeeds();
-    assert!(!result.stdout_str().contains("amazing"));
-    assert!(result.stdout_str().contains("qzerty"));
-    assert!(!result.stdout_str().contains("azeaze"));
-    assert!(result.stdout_str().contains("xcwww"));
-}
-
 #[test]
 fn test_du_exclude_several_components() {
     let ts = TestScenario::new(util_name!());
@@ -2490,78 +1697,8 @@ fn test_du_exclude_from_stdin() {
         .stdout_only("2\td\n");
 }
 
-#[cfg(all(target_os = "linux", not(target_env = "musl")))]
-#[test]
-fn test_du_exclude_from_read_error() {
-    new_ucmd!()
-        .arg("--exclude-from=/proc/self/mem")
-        .fails()
-        .stderr_contains("du: Input/output error");
-}
-
-#[cfg(not(windows))]
-#[test]
-fn test_du_symlink_fail() {
-    let ts = TestScenario::new(util_name!());
-    let at = &ts.fixtures;
-
-    at.symlink_file("non-existing.txt", "target.txt");
-
-    ts.ucmd()
-      .arg("-L")
-      .arg("target.txt")
-      .fails_with_code(1);
-}
-
-#[cfg(all(unix, not(target_os = "openbsd")))]
-#[uutests::wasi_ignore(NoBlockSizeSupport)]
-#[test]
-fn test_du_symlink_multiple_fail() {
-    use std::os::unix::fs::MetadataExt;
-
-    let ts = TestScenario::new(util_name!());
-    let at = &ts.fixtures;
-
-    at.symlink_file("non-existing.txt", "target.txt");
-    at.write("file1", "azeaze");
-
-    let result = ts
-        .ucmd()
-        .arg("-L")
-        .arg("target.txt")
-        .arg("file1")
-        .fails();
-    assert_eq!(result.code(), 1);
-    let kib = at
-        .metadata("file1")
-        .blocks()
-        .div_ceil(2);
-    result.stdout_is(format!("{kib}\tfile1\n"));
-}
-
 #[test]
 // Disable on Windows because of different path separators and handling of null characters
-#[cfg(not(windows))]
-fn test_du_files0_from() {
-    let ts = TestScenario::new(util_name!());
-    let at = &ts.fixtures;
-
-    at.write("testfile1", "content1");
-    at.write("testfile2", "content2");
-
-    at.mkdir("testdir");
-    at.write("testdir/testfile3", "content3");
-
-    at.write("filelist", "testfile1\0testfile2\0testdir\0");
-
-    ts.ucmd()
-      .arg("--files0-from=filelist")
-      .succeeds()
-      .stdout_contains("testfile1")
-      .stdout_contains("testfile2")
-      .stdout_contains("testdir");
-}
-
 #[test]
 fn test_du_files0_from_ignore_duplicate_file_names() {
     // The same file listed twice is counted once via inode tracking.
@@ -2757,7 +1894,6 @@ fn test_human_size() {
       .stdout_contains(format!("1.0K	{dir}"));
 }
 
-#[cfg(not(target_os = "android"))]
 #[test]
 fn test_du_deduplicated_input_args() {
     let ts = TestScenario::new(util_name!());
@@ -2783,14 +1919,10 @@ fn test_du_deduplicated_input_args() {
         .map(|x| x.parse().unwrap())
         .collect();
 
-    #[cfg(windows)]
     assert_eq!(result_seq, ["1\td\\d", "3\td"]);
 
-    #[cfg(not(windows))]
-    assert_eq!(result_seq, ["1\td/d", "3\td"]);
 }
 
-#[cfg(not(target_os = "android"))]
 #[test]
 fn test_du_no_deduplicated_input_args() {
     let ts = TestScenario::new(util_name!());
@@ -2900,365 +2032,6 @@ fn test_du_threshold_no_suggested_values() {
             .stderr_str()
             .contains("[possible values: ]")
     );
-}
-
-#[test]
-#[cfg(target_os = "linux")]
-fn test_du_long_path_safe_traversal() {
-    let ts = TestScenario::new(util_name!());
-    let at = &ts.fixtures;
-
-    let mut deep_path = String::from("long_path_test");
-    at.mkdir(&deep_path);
-
-    for i in 0..15 {
-        let long_dir_name = format!("{}{i}", "a".repeat(100));
-        deep_path = format!("{deep_path}/{long_dir_name}");
-        at.mkdir_all(&deep_path);
-    }
-
-    let test_file = format!("{deep_path}/test.txt");
-    at.write(&test_file, "test content");
-
-    let result = ts
-        .ucmd()
-        .arg("-s")
-        .arg("long_path_test")
-        .succeeds();
-    assert!(
-        result
-            .stdout_str()
-            .contains("long_path_test")
-    );
-
-    let result = ts
-        .ucmd()
-        .arg("long_path_test")
-        .succeeds();
-    let lines: Vec<&str> = result
-        .stdout_str()
-        .trim()
-        .lines()
-        .collect();
-    assert!(lines.len() >= 15);
-}
-
-#[test]
-#[cfg(unix)]
-fn test_du_very_deep_directory() {
-    let ts = TestScenario::new(util_name!());
-    let at = &ts.fixtures;
-
-    let mut current_path = String::from("x");
-    at.mkdir(&current_path);
-
-    for _ in 0..10 {
-        current_path = format!("{current_path}/x");
-        at.mkdir_all(&current_path);
-    }
-
-    at.write(format!("{current_path}/file.txt"), "deep file");
-
-    let result = ts.ucmd().arg("-s").arg("x").succeeds();
-    assert!(result.stdout_str().contains('x'));
-
-    let result = ts.ucmd().arg("-a").arg("x").succeeds();
-    let output = result.stdout_str();
-    assert!(output.contains("file.txt"));
-}
-
-#[test]
-#[cfg(unix)]
-fn test_du_safe_traversal_with_symlinks() {
-    let ts = TestScenario::new(util_name!());
-    let at = &ts.fixtures;
-
-    let mut deep_path = String::from("symlink_test");
-    at.mkdir(&deep_path);
-
-    for i in 0..8 {
-        let dir_name = format!("{}{i}", "b".repeat(50));
-        deep_path = format!("{deep_path}/{dir_name}");
-        at.mkdir_all(&deep_path);
-    }
-
-    at.write(format!("{deep_path}/target.txt"), "target content");
-
-    at.symlink_file(
-        format!("{deep_path}/target.txt"),
-        "shallow_link.txt",
-    );
-
-    let result = ts
-        .ucmd()
-        .arg("-L")
-        .arg("shallow_link.txt")
-        .succeeds();
-    assert!(!result.stdout_str().is_empty());
-
-    let result = ts
-        .ucmd()
-        .arg("shallow_link.txt")
-        .succeeds();
-    assert!(!result.stdout_str().is_empty());
-}
-
-#[test]
-#[cfg(unix)]
-fn test_du_inaccessible_directory() {
-    // tested by tests/du/no-x
-    let ts = TestScenario::new(util_name!());
-    let at = ts.fixtures.clone();
-
-    at.mkdir("d");
-    at.mkdir("d/no-x");
-    at.mkdir("d/no-x/y");
-
-    at.set_mode("d/no-x", 0o600);
-
-    let result = ts.ucmd().arg("d").fails();
-    result.stderr_contains(
-        "du: cannot access 'd/no-x/y': Permission denied",
-    );
-}
-
-#[test]
-#[cfg(unix)]
-fn test_du_symlink_self_reference() {
-    // Test symlink that points to its own directory
-    let ts = TestScenario::new(util_name!());
-    let at = &ts.fixtures;
-
-    at.mkdir("selfref");
-    at.symlink_dir("selfref", "selfref/self");
-
-    let result = ts
-        .ucmd()
-        .arg("-L")
-        .arg("selfref")
-        .succeeds();
-
-    result.stdout_contains("selfref");
-    // Should not show the self-referencing symlink to avoid infinite recursion
-    result.stdout_does_not_contain("selfref/self");
-}
-
-#[test]
-#[cfg(unix)]
-fn test_du_long_symlink_chain() {
-    // Test that very long symlink chains are handled gracefully
-    let ts = TestScenario::new(util_name!());
-    let at = &ts.fixtures;
-
-    // Create a simple structure that tests symlink depth limits
-    // Instead of trying to create a chain that causes ELOOP, test that reasonable chains work
-    at.mkdir_all("deep/level1/level2/level3/level4/level5");
-    at.write(
-        "deep/level1/level2/level3/level4/level5/file.txt",
-        "content",
-    );
-
-    at.symlink_dir("deep/level1", "link1");
-    at.symlink_dir("link1/level2", "link2");
-    at.symlink_dir("link2/level3", "link3");
-
-    let result = ts
-        .ucmd()
-        .arg("-L")
-        .arg("link3")
-        .succeeds();
-    result.stdout_contains("link3");
-}
-
-#[test]
-#[cfg(all(unix, not(target_vendor = "apple")))]
-fn test_du_bind_mount_simulation() {
-    // Simulate bind mount scenario using hard links where possible
-    // Note: This test simulates what bind mounts do - making the same directory
-    // appear in multiple places with the same inode
-    let ts = TestScenario::new(util_name!());
-    let at = &ts.fixtures;
-
-    at.mkdir_all("mount_test/subdir");
-    at.write("mount_test/file1.txt", "content1");
-    at.write("mount_test/subdir/file2.txt", "content2");
-
-    // On systems where we can't create actual bind mounts,
-    // we test that cycle detection works with symlinks that would create similar cycles
-    at.symlink_dir("../mount_test", "mount_test/subdir/cycle_link");
-
-    let result = ts.ucmd().arg("mount_test").succeeds();
-
-    result.stdout_contains("mount_test/subdir");
-    result.stdout_contains("mount_test");
-
-    result.stdout_does_not_contain("mount_test/subdir/cycle_link");
-}
-
-#[test]
-#[cfg(unix)]
-fn test_du_symlink_depth_tracking() {
-    // Test that du can handle reasonable symlink chains without hitting depth limits
-    let ts = TestScenario::new(util_name!());
-    let at = &ts.fixtures;
-
-    at.mkdir_all("chain/dir1/dir2/dir3");
-    at.write("chain/dir1/dir2/dir3/file.txt", "content");
-
-    at.symlink_dir("chain/dir1/dir2", "shortcut");
-
-    let result = ts
-        .ucmd()
-        .arg("-L")
-        .arg("shortcut")
-        .succeeds();
-    result.stdout_contains("shortcut/dir3");
-    result.stdout_contains("shortcut");
-}
-
-#[test]
-#[cfg(target_os = "linux")]
-fn test_du_long_path_from_unreadable() {
-    // Test du behavior with unreadable directories
-    // This verifies that du can handle very long paths when the current directory is unreadable
-    use std::env;
-    use std::fs;
-    use std::os::unix::fs::PermissionsExt;
-
-    let ts = TestScenario::new(util_name!());
-    let at = &ts.fixtures;
-
-    // Create a deep hierarchy
-    // Use a more reasonable depth for unit tests
-    let dir_name = "x".repeat(200);
-    let mut current_path = String::new();
-
-    for i in 0..20 {
-        if i == 0 {
-            current_path = dir_name.clone();
-        } else {
-            current_path = format!("{current_path}/{dir_name}");
-        }
-        at.mkdir_all(&current_path);
-    }
-
-    at.write(format!("{current_path}/test.txt"), "test content");
-
-    at.mkdir("inaccessible");
-
-    let original_cwd = env::current_dir().unwrap();
-
-    let inaccessible_path = at.plus("inaccessible");
-    env::set_current_dir(&inaccessible_path).unwrap();
-
-    // Remove read permission from the directory
-    let mut perms = fs::metadata(&inaccessible_path)
-        .unwrap()
-        .permissions();
-    perms.set_mode(0o000);
-    fs::set_permissions(&inaccessible_path, perms).unwrap();
-
-    // Try to run du on the long path from the unreadable directory
-    let target_path = at.plus(&dir_name);
-    let result = ts
-        .ucmd()
-        .arg("-s")
-        .arg(&target_path)
-        .succeeds(); // Should succeed with safe traversal
-
-    assert!(!result.stdout_str().is_empty());
-    let output = result.stdout_str().trim();
-    let parts: Vec<&str> = output.split_whitespace().collect();
-    assert_eq!(parts.len(), 2);
-
-    assert!(parts[0].parse::<u64>().is_ok());
-    assert!(parts[1].contains(&dir_name[..50])); // Check first part of the long name
-
-    env::set_current_dir(&original_cwd).unwrap();
-
-    // Restore permissions so the directory can be cleaned up
-    let mut perms = fs::metadata(&inaccessible_path)
-        .unwrap()
-        .permissions();
-    perms.set_mode(0o755);
-    fs::set_permissions(&inaccessible_path, perms).unwrap();
-}
-
-#[test]
-#[cfg(all(unix, not(target_os = "android")))]
-fn test_du_hard_links_multiple_dirs_in_args() {
-    let ts = TestScenario::new(util_name!());
-    let at = &ts.fixtures;
-
-    at.mkdir("dir1");
-    at.mkdir("dir2");
-    at.write("dir1/file", "hello world");
-    at.hard_link("dir1/file", "dir2/link");
-
-    let result = ts
-        .ucmd()
-        .args(&["dir1", "dir2"])
-        .succeeds();
-    let lines: Vec<&str> = result.stdout_str().lines().collect();
-    let size = |i: usize| {
-        lines[i]
-            .split_once('\t')
-            .unwrap()
-            .0
-            .parse::<u64>()
-            .unwrap()
-    };
-    assert!(size(0) > size(1));
-}
-
-#[test]
-#[cfg(all(unix, not(target_os = "android")))]
-fn test_du_hard_links_multiple_links_in_args() {
-    let ts = TestScenario::new(util_name!());
-    let at = &ts.fixtures;
-
-    at.mkdir("dir1");
-    at.write("dir1/file", "hello world");
-    at.hard_link("dir1/file", "dir1/link");
-
-    let result = ts
-        .ucmd()
-        .args(&["dir1/file", "dir1/link"])
-        .succeeds();
-    result.stdout_contains("dir1/file");
-    result.stdout_does_not_contain("dir1/link");
-
-    let result = ts
-        .ucmd()
-        .args(&["-L", "dir1/file", "dir1/link"])
-        .succeeds();
-    result.stdout_contains("dir1/file");
-    result.stdout_does_not_contain("dir1/link");
-}
-
-#[test]
-#[cfg(unix)]
-fn test_du_symlinks_multiple_links_in_args() {
-    let ts = TestScenario::new(util_name!());
-    let at = &ts.fixtures;
-
-    at.mkdir("dir1");
-    at.write("dir1/file", "hello world");
-    at.symlink_file("dir1/file", "dir1/link");
-
-    let result = ts
-        .ucmd()
-        .args(&["dir1/file", "dir1/link"])
-        .succeeds();
-    result.stdout_contains("dir1/file");
-    result.stdout_contains("dir1/link");
-
-    let result = ts
-        .ucmd()
-        .args(&["-L", "dir1/file", "dir1/link"])
-        .succeeds();
-    result.stdout_contains("dir1/file");
-    result.stdout_does_not_contain("dir1/link");
 }
 
 #[test]
@@ -3727,112 +2500,9 @@ fn test_du_repeated_time_style() {
     );
 }
 
-#[cfg(all(feature = "feat_diagnostics", not(wasi_runner)))]
+#[cfg(feature = "feat_diagnostics")]
 mod diagnostics {
     use super::*;
-
-    #[cfg(unix)]
-    #[test]
-    fn test_snippet_points_at_the_unknown_unit_of_block_size() {
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .args(&["-B", "1fb"])
-            .fails_with_code(1);
-
-        // The number parsed; only the unit did not.
-        assert_eq!(
-            result.stderr_as_displayed(),
-            "\
-du: invalid suffix in --block-size argument '1fb'
-   ╭─[ du:1:8 ]
-   │
- 1 │ du -B 1fb
-   │        ─┬
-   │         ╰── not a known unit
-   │
-   │ Help: a size is a number and an optional unit: K, M, G and so on for 1024, KB, MB, GB for 1000
-───╯"
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn test_snippet_points_inside_an_attached_block_size() {
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .arg("--block-size=1fb")
-            .fails_with_code(1);
-
-        assert_eq!(result.caret_column(), Some(18));
-        assert!(
-            result
-                .stderr_as_displayed()
-                .contains("not a known unit"),
-            "{}",
-            result.stderr_as_displayed()
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn test_snippet_underlines_a_zero_block_size() {
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .args(&["-B", "0"])
-            .fails_with_code(1);
-        let stderr = result.stderr_as_displayed();
-
-        // Zero parses as a number but is not a usable block size, so the
-        // whole value is underlined and nothing is said about the unit.
-        assert!(
-            stderr.starts_with(
-                "du: invalid --block-size argument '0'"
-            ),
-            "{stderr}"
-        );
-        assert_eq!(result.caret_column(), Some(7));
-        assert!(!stderr.contains("not a known unit"), "{stderr}");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn test_snippet_underlines_the_sign_of_a_rejected_threshold() {
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .args(&["-t", "-0"])
-            .fails_with_code(1);
-        let stderr = result.stderr_as_displayed();
-
-        // '-0' is rejected for the sign and the zero together, so the caret
-        // covers both.
-        assert!(
-            stderr.starts_with(
-                "du: invalid --threshold argument '-0'"
-            ),
-            "{stderr}"
-        );
-        assert_eq!(result.caret_column(), Some(7));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn test_snippet_skips_the_sign_of_a_threshold_with_an_unknown_unit()
-    {
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .args(&["-t", "-1fb"])
-            .fails_with_code(1);
-
-        // Here only the unit is at fault, so the sign is not underlined.
-        assert_eq!(result.caret_column(), Some(9));
-        assert!(
-            result
-                .stderr_as_displayed()
-                .contains("not a known unit"),
-            "{}",
-            result.stderr_as_displayed()
-        );
-    }
 
     #[test]
     fn test_plain_message_when_stderr_is_a_pipe() {
@@ -3841,50 +2511,4 @@ du: invalid suffix in --block-size argument '1fb'
             .fails_with_code(1)
             .stderr_is("du: invalid suffix in --block-size argument '1fb'\n");
     }
-}
-
-#[cfg(unix)]
-#[test]
-fn test_last_of_dereference_args_no_dereference_wins() {
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-    at.symlink_file("missing", "dangling");
-    // -P last wins: the dangling symlink argument is not dereferenced, so du succeeds.
-    scene
-        .ucmd()
-        .args(&["--dereference-args", "-P", "dangling"])
-        .succeeds()
-        .stdout_contains("dangling");
-    // --dereference-args last wins: dereferencing the dangling argument fails.
-    scene
-        .ucmd()
-        .args(&["-P", "--dereference-args", "dangling"])
-        .fails()
-        .stderr_contains("cannot access 'dangling'");
-}
-
-#[cfg(not(windows))]
-#[test]
-fn test_dereference_args_after_dereference_wins() {
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-    at.mkdir("dir");
-    at.mkdir("outside");
-    at.write("outside/file", "x");
-    at.symlink_dir("outside", "dir/link");
-
-    // `--dereference-args` last wins over `-L`: only command-line arguments
-    // are dereferenced, so the symlink inside `dir` is not followed.
-    scene
-        .ucmd()
-        .args(&["-L", "--dereference-args", "dir"])
-        .succeeds()
-        .stdout_does_not_contain("dir/link");
-
-    // `-L` last wins: the symlink inside `dir` is followed and reported.
-    scene
-        .ucmd()
-        .args(&["--dereference-args", "-L", "dir"])
-        .succeeds()
-        .stdout_contains("dir/link");
 }

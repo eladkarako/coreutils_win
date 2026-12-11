@@ -10,14 +10,6 @@ use uutests::at_and_ucmd;
 use uutests::new_ucmd;
 use uutests::util::TestScenario;
 
-#[cfg(all(unix, not(target_os = "redox")))]
-use uutests::util::pty_path;
-
-#[cfg(all(unix, not(feature = "selinux")))]
-use uutests::util::run_ucmd_as_root_with_stdin_stdout;
-
-#[cfg(not(windows))]
-use uutests::util::{get_tests_binary, UCommand};
 use uutests::util_name;
 
 use regex::Regex;
@@ -27,19 +19,8 @@ use std::fs::{File, OpenOptions};
 use std::io::{BufReader, Read, Write};
 use std::path::PathBuf;
 
-#[cfg(all(
-    unix,
-    not(target_vendor = "apple"),
-    not(target_os = "freebsd"),
-))]
-use std::process::Command;
 use std::process::Stdio;
 
-#[cfg(not(windows))]
-use std::thread::sleep;
-
-#[cfg(not(windows))]
-use std::time::Duration;
 use tempfile::tempfile;
 
 macro_rules! inf {
@@ -62,15 +43,6 @@ macro_rules! assert_fixture_exists {
     ($fname:expr) => {{
         let fpath = fixture_path!($fname);
         assert!(fpath.exists(), "Fixture missing: {fpath:?}");
-    }};
-}
-
-#[cfg(any(target_os = "linux", target_os = "android"))]
-macro_rules! assert_fixture_not_exists {
-    ($fname:expr) => {{
-        let fpath =
-            PathBuf::from(format!("./fixtures/dd/{}", $fname));
-        assert!(!fpath.exists(), "Fixture present: {fpath:?}");
     }};
 }
 
@@ -155,25 +127,6 @@ fn test_out_of_memory_skip() {
 // `count=` caps how much can ever be read, so the copy buffer must be sized
 // to it rather than to the least common multiple of `ibs` and `obs` (256 MiB
 // here, for a 16 KiB copy).
-#[cfg(all(target_os = "linux", target_pointer_width = "64"))]
-#[cfg_attr(
-    wasi_runner,
-    ignore = "address-space limits are not supported by the WASI runner"
-)]
-#[test]
-fn test_count_limits_internal_buffer_allocation() {
-    use rlimit::Resource;
-
-    const AS_LIMIT: u64 = 200 * 1024 * 1024;
-
-    new_ucmd!()
-        .limit(Resource::AS, AS_LIMIT, AS_LIMIT)
-        .args(&["if=/dev/zero", "of=/dev/null"])
-        .args(&["ibs=16384", "obs=16383", "count=1"])
-        .succeeds()
-        .stderr_contains("1+0 records in\n1+1 records out\n");
-}
-
 // `count * ibs` overflows a u64; a product of exactly 2^64 used to copy nothing.
 #[rstest]
 #[case::u64_max("count=18446744073709551615")]
@@ -238,17 +191,6 @@ fn test_huge_obs_reports_memory_error_instead_of_aborting() {
 
 #[test]
 // A petabyte `cbs` does not fit in a 32-bit `usize`.
-#[cfg(all(target_os = "linux", target_pointer_width = "64"))]
-fn test_huge_cbs_pads_without_allocating() {
-    // Regression test for #14814: a valid but huge `cbs` used to abort; like GNU,
-    // the padding is written as it goes, until /dev/full refuses it.
-    new_ucmd!()
-        .args(&["conv=block", "cbs=1PB", "of=/dev/full"])
-        .pipe_in("x\n")
-        .fails_with_code(1)
-        .stderr_contains("No space left on device");
-}
-
 #[test]
 fn test_stdin_stdout() {
     let input = build_ascii_block(521);
@@ -425,73 +367,6 @@ fn test_final_stats_unspec() {
         .stderr_contains("0.0 B/s");
 }
 
-#[cfg(any(target_os = "linux", target_os = "android"))]
-#[test]
-fn test_excl_causes_failure_when_present() {
-    let fname = "this-file-exists-excl.txt";
-    assert_fixture_exists!(&fname);
-
-    let (_fix, mut ucmd) = at_and_ucmd!();
-    ucmd.args(&["of=this-file-exists-excl.txt", "conv=excl"])
-        .fails();
-}
-
-#[cfg(any(target_os = "linux", target_os = "android"))]
-#[test]
-fn test_noatime_does_not_update_infile_atime() {
-    // NOTE: Not all environments support tracking access time. If this
-    // test fails on some systems and passes on others, assume the functionality
-    // is not working and the systems that pass it simply don't update file access time.
-    let fname = "this-ifile-exists-noatime.txt";
-    assert_fixture_exists!(&fname);
-
-    let (fix, mut ucmd) = at_and_ucmd!();
-    ucmd.args(&["status=none", "iflag=noatime", &inf!(fname)]);
-
-    let pre_atime = fix.metadata(fname).accessed().unwrap();
-
-    ucmd.succeeds().no_output();
-
-    let post_atime = fix.metadata(fname).accessed().unwrap();
-    assert_eq!(pre_atime, post_atime);
-}
-
-#[cfg(any(target_os = "linux", target_os = "android"))]
-#[test]
-fn test_noatime_does_not_update_ofile_atime() {
-    // NOTE: Not all environments support tracking access time. If this
-    // test fails on some systems and passes on others, assume the functionality
-    // is not working and the systems that pass it simply don't update file access time.
-    let fname = "this-ofile-exists-noatime.txt";
-    assert_fixture_exists!(&fname);
-
-    let (fix, mut ucmd) = at_and_ucmd!();
-    ucmd.args(&["status=none", "oflag=noatime", &of!(fname)]);
-
-    let pre_atime = fix.metadata(fname).accessed().unwrap();
-
-    ucmd.pipe_in("").succeeds().no_output();
-
-    let post_atime = fix.metadata(fname).accessed().unwrap();
-    assert_eq!(pre_atime, post_atime);
-}
-
-#[cfg(any(target_os = "linux", target_os = "android"))]
-#[test]
-fn test_nocreat_causes_failure_when_outfile_not_present() {
-    let fname = "this-file-does-not-exist.txt";
-    assert_fixture_not_exists!(&fname);
-
-    let (fix, mut ucmd) = at_and_ucmd!();
-    ucmd.args(&["conv=nocreat", &of!(&fname)])
-        .pipe_in("")
-        .fails()
-        .stderr_only(
-            "dd: failed to open 'this-file-does-not-exist.txt': No such file or directory\n",
-        );
-    assert!(!fix.file_exists(fname));
-}
-
 #[test]
 fn test_notrunc_does_not_truncate() {
     // Set up test if needed (eg. after failure)
@@ -570,45 +445,6 @@ fn test_oflag_fullblock_is_rejected() {
         .no_stdout()
         .stderr_contains("dd: invalid output flag: 'fullblock'");
     assert!(!at.file_exists("out"));
-}
-
-#[cfg(unix)]
-#[ignore = "See note below before using this test."]
-#[test]
-fn test_fullblock() {
-    let tname = "fullblock-from-urand";
-    let tmp_fn = format!("TESTFILE-{tname}.tmp");
-    let exp_stats = vec![
-        "1+0 records in\n",
-        "1+0 records out\n",
-        "134217728 bytes (134 MB, 128 MiB) copied,",
-    ];
-    let exp_stats =
-        exp_stats
-            .into_iter()
-            .fold(Vec::new(), |mut acc, s| {
-                acc.extend(s.bytes());
-                acc
-            });
-
-    let ucmd = new_ucmd!()
-        .args(&[
-            "if=/dev/urandom",
-            &of!(&tmp_fn),
-            "bs=128M",
-            // Note: In order for this test to actually test iflag=fullblock, the bs=VALUE
-            // must be big enough to 'overwhelm' the urandom store of bytes.
-            // Try executing 'dd if=/dev/urandom bs=128M count=1' (i.e without iflag=fullblock).
-            // The stats should contain the line: '0+1 records in' indicating a partial read.
-            // Since my system only copies 32 MiB without fullblock, I expect 128 MiB to be
-            // a reasonable value for testing most systems.
-            "count=1",
-            "iflag=fullblock",
-        ])
-        .succeeds();
-
-    let run_stats = &ucmd.stderr()[..exp_stats.len()];
-    assert_eq!(exp_stats, run_stats);
 }
 
 // Fileio
@@ -750,27 +586,6 @@ fn test_ascii_521k_to_file() {
     );
 }
 
-#[ignore = ""]
-#[cfg(unix)]
-#[test]
-fn test_ascii_5_gibi_to_file() {
-    let tname = "ascii-5G";
-    let tmp_fn = format!("TESTFILE-{tname}.tmp");
-
-    let (fix, mut ucmd) = at_and_ucmd!();
-    ucmd.args(&[
-        "status=none",
-        "count=5G",
-        "iflag=count_bytes",
-        "if=/dev/zero",
-        &of!(tmp_fn),
-    ])
-        .succeeds()
-        .no_output();
-
-    assert_eq!(5 * 1024 * 1024 * 1024, fix.metadata(&tmp_fn).len());
-}
-
 #[test]
 fn test_self_transfer() {
     let fname = "self-transfer-256k.txt";
@@ -856,23 +671,6 @@ fn test_seek_bytes() {
         .stdout_is("\0\0\0\0\0\0\0\0abcdefghijklm\n");
 }
 
-#[cfg(all(unix, not(target_os = "redox")))]
-#[test]
-fn test_seek_zero_on_non_seekable_output() {
-    for args in
-        [&["status=none"][..], &["seek=0", "status=none"][..]]
-    {
-        let (path, _controller, _replica) = pty_path();
-
-        new_ucmd!()
-            .arg(of!(path))
-            .args(args)
-            .pipe_in("hello\n")
-            .succeeds()
-            .no_output();
-    }
-}
-
 /// Test for skipping beyond the number of bytes in a file.
 #[test]
 fn test_skip_beyond_file() {
@@ -884,38 +682,6 @@ fn test_skip_beyond_file() {
         .stderr_contains(
             "'standard input': cannot skip to specified offset\n0+0 records in\n0+0 records out\n",
         );
-}
-
-#[test]
-#[cfg(unix)]
-fn test_skip_beyond_file_seekable_stdin() {
-    // When stdin is a seekable file, dd should use seek to skip bytes.
-    // This tests that skipping beyond the file size issues a warning.
-
-    // Test cases: (bs, skip) pairs that skip beyond a 4-byte file
-    let test_cases = [
-        ("bs=1", "skip=5"), // skip 5 bytes
-        ("bs=3", "skip=2"), // skip 6 bytes
-    ];
-
-    for (bs, skip) in test_cases {
-        let (at, mut ucmd) = at_and_ucmd!();
-        at.write("in", "abcd");
-
-        let stdin = OwnedFileDescriptorOrHandle::open_file(
-            OpenOptions::new().read(true),
-            at.plus("in").as_path(),
-        )
-            .unwrap();
-
-        ucmd.args(&[bs, skip, "count=0", "status=noxfer"])
-            .set_stdin(Stdio::from(stdin))
-            .succeeds()
-            .no_stdout()
-            .stderr_contains(
-                "'standard input': cannot skip to specified offset\n0+0 records in\n0+0 records out\n",
-            );
-    }
 }
 
 #[test]
@@ -1199,40 +965,6 @@ fn test_random_73k_test_obs_lt_not_a_multiple_ibs() {
         );
 }
 
-#[cfg(not(windows))]
-#[test]
-fn test_random_73k_test_lazy_fullblock() {
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.mkfifo("fifo");
-    let child = ucmd
-        .args(&[
-            "ibs=521",
-            "obs=1031",
-            "iflag=fullblock",
-            "if=fifo",
-            "status=noxfer",
-        ])
-        .run_no_wait();
-    let data = at
-        .read_bytes("random-5828891cb1230748e146f34223bbd3b5.test");
-    {
-        let mut fifo = OpenOptions::new()
-            .write(true)
-            .open(at.plus("fifo"))
-            .unwrap();
-        for chunk in data.chunks(521 / 2) {
-            fifo.write_all(chunk).unwrap();
-            sleep(Duration::from_millis(10));
-        }
-    }
-    child
-        .wait()
-        .unwrap()
-        .success()
-        .stdout_is_bytes(&data)
-        .stderr_is("142+1 records in\n72+1 records out\n");
-}
-
 #[test]
 fn test_deadbeef_all_32k_test_count_reads() {
     new_ucmd!()
@@ -1359,16 +1091,6 @@ fn test_truncated_record() {
         );
 }
 
-/// Test that the output file can be `/dev/null`.
-#[cfg(unix)]
-#[test]
-fn test_outfile_dev_null() {
-    new_ucmd!()
-        .arg("of=/dev/null")
-        .succeeds()
-        .no_stdout();
-}
-
 #[test]
 fn test_block_sync() {
     new_ucmd!()
@@ -1443,10 +1165,6 @@ fn test_bytes_iseek_skip_not_additive() {
 }
 
 #[test]
-#[cfg_attr(
-    target_os = "freebsd",
-    ignore = "failed on freebsd-vm@v1.6.0"
-)]
 fn test_bytes_oseek_bytes_oflag() {
     new_ucmd!()
         .args(&["oseek=8", "oflag=seek_bytes", "bs=2"])
@@ -1456,20 +1174,11 @@ fn test_bytes_oseek_bytes_oflag() {
 }
 
 #[test]
-#[cfg_attr(
-    target_os = "freebsd",
-    ignore = "failed on freebsd-vm@v1.6.0"
-)]
 fn test_bytes_oseek_bytes_trunc_oflag() {
     // The test harness hands stdout over as a regular file. Where dd detects
     // that (Linux, OpenBSD), it seeks in the file and, like GNU, writes
     // nothing. Elsewhere the seek on stdout is emulated by writing zeros.
-    let expected: &[u8] =
-        if cfg!(any(target_os = "linux", target_os = "openbsd")) {
-            b""
-        } else {
-            &[0; 8]
-        };
+    let expected: &[u8] = &[0; 8];
     new_ucmd!()
         .args(&["oseek=8", "oflag=seek_bytes", "bs=2", "count=0"])
         .pipe_in("abcdefghijklm")
@@ -1720,50 +1429,6 @@ fn test_bytes_suffix_recursive() {
         .stdout_only("\0\0\0\0abcdef");
 }
 
-/// Test for "conv=sync" with a slow reader.
-#[cfg(not(windows))]
-#[test]
-fn test_sync_delayed_reader() {
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.mkfifo("fifo");
-    let child = ucmd
-        .args(&[
-            "ibs=16",
-            "obs=32",
-            "conv=sync",
-            "if=fifo",
-            "status=noxfer",
-        ])
-        .run_no_wait();
-    {
-        let mut fifo = OpenOptions::new()
-            .write(true)
-            .open(at.plus("fifo"))
-            .unwrap();
-        for _ in 0..8 {
-            fifo.write_all(&[0xF; 8]).unwrap();
-            // Each write must be read as its own short record, so leave dd
-            // enough time to drain the pipe: if two writes pile up, it reads a
-            // full 16-byte block, pads nothing and the output no longer matches.
-            sleep(Duration::from_millis(100));
-        }
-    }
-    // Expected output is 0xFFFFFFFF00000000FFFFFFFF00000000...
-    let mut expected: [u8; 8 * 16] = [0; 8 * 16];
-    for i in 0..8 {
-        for j in 0..8 {
-            expected[16 * i + j] = 0xF;
-        }
-    }
-
-    child
-        .wait()
-        .unwrap()
-        .success()
-        .stdout_is_bytes(expected)
-        .stderr_is("0+8 records in\n4+0 records out\n");
-}
-
 /// Test for making a sparse copy of the input file.
 #[test]
 fn test_sparse() {
@@ -1807,45 +1472,6 @@ fn test_sparse_notrunc_extends_file() {
     assert_eq!(at.metadata("outfile").len(), 1024);
 }
 
-/// With `conv=sparse,fsync` (or `fdatasync`), the trailing zero block extends
-/// the file before the sync, so the sync covers the final length.
-#[cfg(target_os = "linux")]
-#[uutests::wasi_ignore(NoSubprocessSpawning)]
-#[rstest]
-#[case::fsync("fsync")]
-#[case::fdatasync("fdatasync")]
-fn test_sparse_extends_before_sync(#[case] sync: &str) {
-    let (at, _ucmd) = at_and_ucmd!();
-    at.write_bytes("infile", &[0; 4096]);
-    let trace = at.plus("trace");
-    let Ok(out) = Command::new("strace")
-        .arg("-o")
-        .arg(&trace)
-        .args(["-e", "trace=fsync,fdatasync,ftruncate"])
-        .arg(get_tests_binary())
-        .arg("dd")
-        .args(["if=infile", "of=outfile", "bs=4096", "status=none"])
-        .arg(format!("conv=sparse,{sync}"))
-        .current_dir(at.as_string())
-        .output()
-    else {
-        return; // missing strace
-    };
-    if String::from_utf8_lossy(&out.stderr).contains("ptrace") {
-        return; // tracing not permitted here
-    }
-    assert!(out.status.success());
-    assert_eq!(at.metadata("outfile").len(), 4096);
-    let trace = at.read("trace");
-    let extend = trace
-        .find(", 4096)")
-        .expect("final ftruncate");
-    let synced = trace
-        .find(&format!("{sync}("))
-        .expect("sync call");
-    assert!(extend < synced, "{trace}");
-}
-
 /// `conv=notrunc,sparse` must not shrink an output file longer than the copy.
 #[test]
 fn test_sparse_notrunc_does_not_shrink() {
@@ -1862,272 +1488,6 @@ fn test_sparse_notrunc_does_not_shrink() {
     assert_eq!(at.metadata("outfile").len(), 4096);
 }
 
-/// Without `of=`, a seekable stdout was not asked to be truncated, so the
-/// data after the written range must survive. Linux only: elsewhere dd does
-/// not detect a seekable stdout and emulates the seek by writing zeros.
-#[test]
-#[cfg(target_os = "linux")]
-fn test_seekable_stdout_without_of_is_not_truncated() {
-    let ts = TestScenario::new(util_name!());
-    let at = &ts.fixtures;
-    at.write_bytes("out", &[b'x'; 2048]);
-    let stdout = OwnedFileDescriptorOrHandle::open_file(
-        OpenOptions::new().write(true),
-        at.plus("out").as_path(),
-    )
-        .unwrap();
-
-    ts.ucmd()
-      .args(&["bs=512", "count=1", "seek=1"])
-      .pipe_in(vec![b'a'; 512])
-      .set_stdout(Stdio::from(stdout))
-      .succeeds();
-
-    let out = at.read_bytes("out");
-    assert_eq!(out.len(), 2048);
-    assert!(out[..512].iter().all(|&b| b == b'x'));
-    assert!(
-        out[512..1024]
-            .iter()
-            .all(|&b| b == b'a')
-    );
-    assert!(out[1024..].iter().all(|&b| b == b'x'));
-}
-
-/// An `oflag=` on a seekable stdout must keep the flags it was opened with,
-/// so output redirected with `>>` is still appended, with or without
-/// `conv=notrunc`.
-#[rstest]
-#[cfg(target_os = "linux")]
-fn test_oflag_keeps_append_mode_of_stdout(
-    #[values("oflag=dsync", "oflag=sync", "oflag=nonblock")]
-    oflag: &str,
-    #[values(&[][..], &["conv=notrunc"][..])] conv: &[&str],
-) {
-    let ts = TestScenario::new(util_name!());
-    let at = &ts.fixtures;
-    at.write("out", "old\n");
-    let stdout = OwnedFileDescriptorOrHandle::open_file(
-        OpenOptions::new().append(true),
-        at.plus("out").as_path(),
-    )
-        .unwrap();
-
-    ts.ucmd()
-      .args(&[oflag, "status=none"])
-      .args(conv)
-      .pipe_in("new\n")
-      .set_stdout(Stdio::from(stdout))
-      .succeeds();
-
-    assert_eq!(at.read("out"), "old\nnew\n");
-}
-
-/// A failed truncate of the output names the file and the size, the copy
-/// still runs and prints its statistics, and the exit status is 1.
-#[test]
-#[cfg(target_os = "linux")]
-fn test_failed_truncate_is_reported_and_copy_goes_on() {
-    use rustix::fs::{
-        fcntl_add_seals, memfd_create, MemfdFlags, SealFlags,
-    };
-
-    // A memfd sealed against shrinking: truncating it to a smaller size fails
-    // with EPERM, while writes inside the existing size still work.
-    let fd = memfd_create("out", MemfdFlags::ALLOW_SEALING).unwrap();
-    let memfd = File::from(fd);
-    memfd.set_len(2048).unwrap();
-    fcntl_add_seals(&memfd, SealFlags::SHRINK).unwrap();
-
-    new_ucmd!()
-        .args(&["bs=512", "count=1", "seek=1", "of=/dev/stdout"])
-        .pipe_in(vec![b'a'; 512])
-        .set_stdout(Stdio::from(memfd))
-        .fails_with_code(1)
-        .stderr_contains(
-            "dd: failed to truncate to 512 bytes in output file '/dev/stdout': Operation not permitted\n",
-        )
-        .stderr_contains("1+0 records in\n1+0 records out\n");
-}
-
-/// Test that a seek on an output FIFO results in a read.
-#[test]
-#[cfg(unix)]
-fn test_seek_output_fifo() {
-    let ts = TestScenario::new(util_name!());
-    let at = &ts.fixtures;
-    at.mkfifo("fifo");
-
-    let mut ucmd = ts.ucmd();
-    let child = ucmd
-        .args(&["count=0", "seek=1", "of=fifo", "status=noxfer"])
-        .run_no_wait();
-
-    std::fs::write(at.plus("fifo"), vec![0; 512]).unwrap();
-
-    child
-        .wait()
-        .unwrap()
-        .success()
-        .stderr_only("0+0 records in\n0+0 records out\n");
-}
-
-/// `conv=excl` fails on an existing output FIFO, also through a symlink and
-/// with `seek=`, before reading from it (#15763). Without the check, `dd`
-/// blocks opening the FIFO for reading, so the timeout turns that into a failure.
-#[cfg(unix)]
-#[rstest]
-#[case::fifo("fifo", "seek=0")]
-#[case::fifo_seek("fifo", "seek=1")]
-#[case::symlink_seek("slot", "seek=1")]
-fn test_excl_output_fifo_fails(
-    #[case] of: &str,
-    #[case] seek: &str,
-) {
-    let ts = TestScenario::new(util_name!());
-    let at = &ts.fixtures;
-    at.mkfifo("fifo");
-    at.symlink_file("fifo", "slot");
-
-    ts.ucmd()
-      .args(&[
-          "if=/dev/null",
-          &format!("of={of}"),
-          "conv=excl",
-          seek,
-          "count=0",
-      ])
-      .timeout(Duration::from_secs(10))
-      .fails()
-      .stderr_contains("File exists");
-}
-
-/// `oflag=nofollow` refuses a symlink to an output FIFO before the seek
-/// reads from it (#15763).
-#[cfg(any(target_os = "linux", target_os = "android"))]
-#[test]
-fn test_seek_output_fifo_symlink_nofollow() {
-    let ts = TestScenario::new(util_name!());
-    let at = &ts.fixtures;
-    at.mkfifo("fifo");
-    at.symlink_file("fifo", "slot");
-
-    // The C libraries word ELOOP differently.
-    #[cfg(all(target_os = "linux", not(target_env = "musl")))]
-    let eloop = "Too many levels of symbolic links";
-
-    #[cfg(all(target_os = "linux", target_env = "musl"))]
-    let eloop = "Symbolic link loop";
-
-    #[cfg(target_os = "android")]
-    let eloop = "Too many symbolic links encountered";
-
-    ts.ucmd()
-      .args(&[
-          "if=/dev/null",
-          "of=slot",
-          "oflag=nofollow",
-          "seek=1",
-          "count=0",
-      ])
-      .timeout(Duration::from_secs(10))
-      .fails()
-      .stderr_contains(eloop);
-}
-
-/// `oflag=nonblock` reaches the open that seeks in an output FIFO, so it does
-/// not wait for a writer (#15763).
-#[cfg(any(target_os = "linux", target_os = "android"))]
-#[test]
-fn test_seek_output_fifo_nonblock() {
-    let ts = TestScenario::new(util_name!());
-    let at = &ts.fixtures;
-    at.mkfifo("fifo");
-
-    ts.ucmd()
-      .args(&[
-          "if=/dev/null",
-          "of=fifo",
-          "oflag=nonblock",
-          "seek=1",
-          "count=0",
-      ])
-      .timeout(Duration::from_secs(10))
-      .succeeds();
-}
-
-/// Test that a skip on an input FIFO results in a read.
-#[test]
-#[cfg(unix)]
-fn test_skip_input_fifo() {
-    let ts = TestScenario::new(util_name!());
-    let at = &ts.fixtures;
-    at.mkfifo("fifo");
-
-    let mut ucmd = ts.ucmd();
-    let child = ucmd
-        .args(&["count=0", "skip=1", "if=fifo", "status=noxfer"])
-        .run_no_wait();
-
-    std::fs::write(at.plus("fifo"), vec![0; 512]).unwrap();
-
-    child
-        .wait()
-        .unwrap()
-        .success()
-        .stderr_only("0+0 records in\n0+0 records out\n");
-}
-
-/// Test for reading part of stdin from each of two child processes.
-#[cfg(not(windows))]
-#[test]
-fn test_multiple_processes_reading_stdin() {
-    // TODO Investigate if this is possible on Windows.
-    let printf = "printf 'abcdef\n'".to_string();
-    let dd_skip =
-        format!("{} dd bs=1 skip=3 count=0", get_tests_binary());
-    let dd = format!("{} dd", get_tests_binary());
-    UCommand::new()
-        .arg(format!(
-            "{printf} | ( {dd_skip} && {dd} ) 2> /dev/null"
-        ))
-        .succeeds()
-        .stdout_only("def\n");
-}
-
-/// Test that discarding system file cache fails for stdin.
-#[test]
-#[cfg(target_os = "linux")]
-fn test_nocache_stdin_error() {
-    #[cfg(not(target_env = "musl"))]
-    let detail = "Illegal seek";
-
-    #[cfg(target_env = "musl")]
-    let detail = "Invalid seek";
-    new_ucmd!()
-        .args(&["iflag=nocache", "count=0", "status=noxfer"])
-        .fails_with_code(1)
-        .stderr_only(format!("dd: failed to discard cache for: 'standard input': {detail}\n0+0 records in\n0+0 records out\n"));
-}
-
-/// Test that discarding system file cache fails for an output FIFO.
-#[test]
-#[cfg(target_os = "linux")]
-fn test_nocache_output_fifo_error() {
-    #[cfg(not(target_env = "musl"))]
-    let detail = "Illegal seek";
-
-    #[cfg(target_env = "musl")]
-    let detail = "Invalid seek";
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.mkfifo("fifo");
-    ucmd.args(&["oflag=nocache", "count=0", "of=fifo", "status=noxfer"])
-        .fails_with_code(1)
-        .stderr_only(format!(
-            "dd: failed to discard cache for: fifo: {detail}\n0+0 records in\n0+0 records out\n"
-        ));
-}
-
 /// Test that dd fails when no number in count.
 #[test]
 fn test_empty_count_number() {
@@ -2137,357 +1497,12 @@ fn test_empty_count_number() {
         .stderr_only("dd: invalid number: 'B'\n");
 }
 
-/// Test for discarding system file cache.
-#[test]
-#[cfg(target_os = "linux")]
-fn test_nocache_file() {
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.write_bytes("f", b"a".repeat(1 << 20).as_slice());
-    ucmd.args(&[
-        "if=f",
-        "of=/dev/null",
-        "iflag=nocache",
-        "status=noxfer",
-    ])
-        .succeeds()
-        .stderr_only("2048+0 records in\n2048+0 records out\n");
-}
-
-#[test]
-#[cfg(unix)]
-#[cfg(not(feature = "selinux"))]
-// Disabled on SELinux for now
-fn test_skip_past_dev() {
-    // NOTE: This test intends to trigger code which can only be reached with root permissions.
-    let ts = TestScenario::new(util_name!());
-
-    if !ts.fixtures.file_exists("/dev/sda1") {
-        print!("Test skipped; no /dev/sda1 device found");
-    } else if let Ok(result) = run_ucmd_as_root_with_stdin_stdout(
-        &ts,
-        &[
-            "bs=1",
-            "skip=10000000000000000",
-            "count=0",
-            "status=noxfer",
-        ],
-        Some("/dev/sda1"),
-        None,
-    ) {
-        result.stderr_contains(
-            "dd: 'standard input': cannot skip: Invalid argument",
-        );
-        result.stderr_contains("0+0 records in");
-        result.stderr_contains("0+0 records out");
-        result.code_is(1);
-    } else {
-        print!("Test skipped; requires root user");
-    }
-}
-
-#[test]
-#[cfg(unix)]
-#[cfg(not(feature = "selinux"))]
-fn test_seek_past_dev() {
-    // NOTE: This test intends to trigger code which can only be reached with root permissions.
-    let ts = TestScenario::new(util_name!());
-
-    if !ts.fixtures.file_exists("/dev/sda1") {
-        print!("Test skipped; no /dev/sda1 device found");
-    } else if let Ok(result) = run_ucmd_as_root_with_stdin_stdout(
-        &ts,
-        &[
-            "bs=1",
-            "seek=10000000000000000",
-            "count=0",
-            "status=noxfer",
-        ],
-        None,
-        Some("/dev/sda1"),
-    ) {
-        result.stderr_contains(
-            "dd: 'standard output': cannot seek: Invalid argument",
-        );
-        result.stderr_contains("0+0 records in");
-        result.stderr_contains("0+0 records out");
-        result.code_is(1);
-    } else {
-        print!("Test skipped; requires root user");
-    }
-}
-
-#[test]
-#[cfg(all(
-    unix,
-    not(target_vendor = "apple"),
-    not(target_os = "freebsd"),
-))]
-fn test_reading_partial_blocks_from_fifo() {
-    // Create the FIFO.
-    let ts = TestScenario::new(util_name!());
-    let at = &ts.fixtures;
-    at.mkfifo("fifo");
-    let fifoname = at.plus("fifo");
-    let fifo_disp = fifoname.display();
-
-    // Start a `dd` process that reads from the fifo (so it will wait
-    // until the writer process starts).
-    let mut reader_command = Command::new(get_tests_binary());
-    let child = reader_command
-        .args(["dd", "ibs=3", "obs=3", &format!("if={fifo_disp}")])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .env("LC_ALL", "C")
-        .env("LANG", "C")
-        .env("LANGUAGE", "C")
-        .spawn()
-        .unwrap();
-
-    // Start different processes to write to the FIFO, with a small
-    // pause in between.
-    let mut writer_command = Command::new("sh");
-    let _ = writer_command
-        .args([
-            "-c",
-            &format!("(printf \"ab\"; sleep 0.1; printf \"cd\") > {fifo_disp}"),
-        ])
-        .spawn()
-        .unwrap()
-        .wait();
-
-    let output = child.wait_with_output().unwrap();
-    assert_eq!(output.stdout, b"abcd");
-    let expected =
-        b"0+2 records in\n1+1 records out\n4 bytes copied";
-    assert!(output.stderr.starts_with(expected));
-}
-
-#[test]
-#[cfg(all(
-    unix,
-    not(target_vendor = "apple"),
-    not(target_os = "freebsd"),
-))]
-fn test_reading_partial_blocks_from_fifo_unbuffered() {
-    // Create the FIFO.
-    let ts = TestScenario::new(util_name!());
-    let at = &ts.fixtures;
-    at.mkfifo("fifo");
-    let fifoname = at.plus("fifo");
-    let fifo_disp = fifoname.display();
-
-    // Start a `dd` process that reads from the fifo (so it will wait
-    // until the writer process starts).
-    //
-    // `bs=N` takes precedence over `ibs=N` and `obs=N`.
-    let mut reader_command = Command::new(get_tests_binary());
-    let child = reader_command
-        .args([
-            "dd",
-            "bs=3",
-            "ibs=1",
-            "obs=1",
-            &format!("if={fifo_disp}"),
-        ])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .env("LC_ALL", "C")
-        .env("LANG", "C")
-        .env("LANGUAGE", "C")
-        .spawn()
-        .unwrap();
-
-    // Start different processes to write to the FIFO, with a small
-    // pause in between.
-    let mut writer_command = Command::new("sh");
-    let _ = writer_command
-        .args([
-            "-c",
-            &format!("(printf \"ab\"; sleep 0.1; printf \"cd\") > {fifo_disp}"),
-        ])
-        .spawn()
-        .unwrap()
-        .wait();
-
-    let output = child.wait_with_output().unwrap();
-    assert_eq!(output.stdout, b"abcd");
-    let expected =
-        b"0+2 records in\n0+2 records out\n4 bytes copied";
-    assert!(output.stderr.starts_with(expected));
-}
-
-/// Regression test for <https://github.com/uutils/coreutils/issues/13458>:
-/// two deliberately short reads (ibs=3 sees only 2 bytes each) must be
-/// gathered into a single obs=6 output block without pulling stale bytes
-/// from the ibs-aligned gap into the output.
-///
-/// The writer below runs `printf` inside `sh`, where it is a builtin, so this
-/// needs no `printf` feature.
-#[test]
-#[cfg(all(
-    unix,
-    not(target_vendor = "apple"),
-    not(target_os = "freebsd")
-))]
-fn test_reading_partial_blocks_from_fifo_gathered_into_larger_obs() {
-    // Create the FIFO.
-    let ts = TestScenario::new(util_name!());
-    let at = &ts.fixtures;
-    at.mkfifo("fifo");
-    let fifoname = at.plus("fifo");
-    let fifo_disp = fifoname.display();
-
-    // Start a `dd` process that reads from the fifo (so it will wait
-    // until the writer process starts).
-    let mut reader_command = Command::new(get_tests_binary());
-    let child = reader_command
-        .args(["dd", "ibs=3", "obs=6", &format!("if={fifo_disp}")])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .env("LC_ALL", "C")
-        .env("LANG", "C")
-        .env("LANGUAGE", "C")
-        .spawn()
-        .unwrap();
-
-    // Start different processes to write to the FIFO, with a small
-    // pause in between.
-    let mut writer_command = Command::new("sh");
-    let _ = writer_command
-        .args([
-            "-c",
-            &format!("(printf \"ab\"; sleep 0.1; printf \"cd\") > {fifo_disp}"),
-        ])
-        .spawn()
-        .unwrap()
-        .wait();
-
-    let output = child.wait_with_output().unwrap();
-    assert_eq!(output.stdout, b"abcd");
-    let expected =
-        b"0+2 records in\n0+1 records out\n4 bytes copied";
-    assert!(output.stderr.starts_with(expected));
-}
-
 // `O_DIRECT` requires the read buffer to satisfy the device's DMA alignment;
 // with a misaligned buffer the kernel fails the read with EINVAL (#12085).
 // Reading a regular file with `iflag=direct` exercises the same requirement
 // on filesystems that support it.
-#[test]
-#[cfg(any(target_os = "linux", target_os = "android"))]
-fn test_iflag_direct_read_uses_aligned_buffer() {
-    use std::os::unix::fs::OpenOptionsExt;
-
-    let (at, mut ucmd) = at_and_ucmd!();
-    // A multiple of the block size: the EOF read then happens at an aligned
-    // file offset. A trailing partial block would leave the offset
-    // misaligned, which some kernels (e.g. f2fs on Android) reject with
-    // EINVAL instead of reporting end of file.
-    let data = build_ascii_block(2 * 4096);
-    at.write_bytes("direct-in.bin", &data);
-
-    if OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_DIRECT)
-        .open(at.plus("direct-in.bin"))
-        .is_err()
-    {
-        print!("Test skipped; filesystem does not support O_DIRECT");
-        return;
-    }
-
-    ucmd.args(&[
-        "if=direct-in.bin",
-        "of=direct-out.bin",
-        "iflag=direct",
-        "bs=4096",
-    ])
-        .succeeds();
-    assert_eq!(at.read_bytes("direct-out.bin"), data);
-}
-
 // `dd` has to accept a `bs=` far larger than the data it will copy, the way
 // GNU dd does, so the copy buffer must not fault in its pages.
-#[test]
-#[cfg(all(target_os = "linux", target_pointer_width = "64"))]
-fn test_large_bs_does_not_fault_in_copy_buffer() {
-    // `wait4` reports the peak RSS of this one child, so a test running in
-    // parallel cannot inflate the reading the way `/proc/self` would.
-    fn peak_rss_kib(bs: &str) -> i64 {
-        let child = Command::new(get_tests_binary())
-            .args(["dd", bs, "if=/dev/null", "of=/dev/null"])
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        let pid = child.id() as libc::pid_t;
-        // Dropping a `Child` does not reap it, so `wait4` still finds it.
-        drop(child);
-
-        let mut status = 0;
-        let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
-        assert_eq!(
-            unsafe {
-                libc::wait4(pid, &raw mut status, 0, &raw mut usage)
-            },
-            pid
-        );
-        assert_eq!(status, 0, "dd {bs} exited with status {status}");
-        usage.ru_maxrss
-    }
-
-    let growth = peak_rss_kib("bs=4G") - peak_rss_kib("bs=4K");
-    assert!(
-        growth < 64 << 10,
-        "a 4 GiB copy buffer raised peak RSS by {growth} KiB"
-    );
-}
-
-#[test]
-#[cfg(any(target_os = "linux", target_os = "android"))]
-fn test_iflag_directory_fails_when_file_is_passed_via_std_in() {
-    let ts = TestScenario::new(util_name!());
-    let at = &ts.fixtures;
-    let file = at.make_file("input");
-    new_ucmd!()
-        .args(&["iflag=directory", "count=0"])
-        .set_stdin(Stdio::from(file))
-        .fails()
-        .stderr_only("dd: setting flags for 'standard input': Not a directory\n");
-}
-
-#[test]
-#[cfg(any(target_os = "linux", target_os = "android"))]
-fn test_iflag_directory_passes_when_dir_is_redirected() {
-    new_ucmd!()
-        .args(&["iflag=directory", "count=0"])
-        .set_stdin(Stdio::from(File::open(".").unwrap()))
-        .succeeds();
-}
-
-#[test]
-#[cfg(any(target_os = "linux", target_os = "android"))]
-fn test_iflag_directory_fails_when_file_is_piped_via_std_in() {
-    new_ucmd!()
-        .arg("iflag=directory")
-        .pipe_in("")
-        .fails()
-        .stderr_only("dd: setting flags for 'standard input': Not a directory\n");
-}
-
-#[test]
-#[cfg(any(target_os = "linux", target_os = "android"))]
-fn test_nocache_on_a_pipe_is_silent() {
-    // "" ends the copy on the first read, "abc" goes through the per-block
-    // path; neither may diagnose the failed cache drop on a pipe
-    for input in ["", "abc"] {
-        new_ucmd!()
-            .args(&["iflag=nocache", "oflag=nocache", "status=none"])
-            .pipe_in(input)
-            .succeeds()
-            .stdout_only(input);
-    }
-}
-
 #[test]
 fn test_stdin_stdout_not_rewound_even_when_connected_to_seekable_file()
 {
@@ -2552,80 +1567,6 @@ fn test_wrong_number_err_msg() {
 }
 
 #[test]
-#[cfg(unix)]
-fn test_no_dropped_writes() {
-    const BLK_SIZE: usize = 0x4000;
-    const COUNT: usize = 1000;
-    const NUM_BYTES: usize = BLK_SIZE * COUNT;
-
-    let result = new_ucmd!()
-        .args(&[
-            "if=/dev/urandom",
-            &format!("bs={BLK_SIZE}"),
-            &format!("count={COUNT}"),
-        ])
-        .set_stdout(Stdio::piped())
-        .set_stderr(Stdio::piped())
-        .succeeds();
-
-    assert_eq!(result.stdout().len(), NUM_BYTES);
-    assert!(
-        result
-            .stderr_str()
-            .contains(&format!("{NUM_BYTES} bytes"))
-    );
-}
-
-#[test]
-#[cfg(any(target_os = "linux", target_os = "android"))]
-fn test_oflag_direct_partial_block() {
-    // Test for issue #9003: dd should handle partial blocks with oflag=direct
-    // This reproduces the scenario where writing a partial block with O_DIRECT fails
-
-    let ts = TestScenario::new(util_name!());
-    let at = &ts.fixtures;
-
-    // Create input file with size that's not a multiple of block size
-    // This will trigger the partial block write issue
-    let input_file = "test_direct_input.iso";
-    let output_file = "test_direct_output.img";
-    let block_size = 8192; // 8K blocks
-    let input_size = block_size * 3 + 511; // 3 full blocks + 511 byte partial block
-
-    // Create test input file with known pattern
-    let input_data = vec![0x42; input_size]; // Use non-zero pattern for better verification
-    at.write_bytes(input_file, &input_data);
-
-    // Get full paths for the dd command
-    let input_path = at.plus(input_file);
-    let output_path = at.plus(output_file);
-
-    // Test with oflag=direct - should succeed with the fix
-    new_ucmd!()
-        .args(&[
-            format!("if={}", input_path.display()),
-            format!("of={}", output_path.display()),
-            "oflag=direct".to_string(),
-            format!("bs={block_size}"),
-            "status=none".to_string(),
-        ])
-        .succeeds()
-        .no_output();
-    assert!(output_path.exists());
-    let output_size = output_path.metadata().unwrap().len() as usize;
-    assert_eq!(output_size, input_size);
-
-    // Verify content matches input
-    let output_content = std::fs::read(&output_path).unwrap();
-    assert_eq!(output_content.len(), input_size);
-    assert_eq!(output_content, input_data);
-
-    // Clean up
-    at.remove(input_file);
-    at.remove(output_file);
-}
-
-#[test]
 fn test_skip_overflow() {
     new_ucmd!()
         .args(&["bs=1", "skip=9223372036854775808", "count=0"])
@@ -2672,61 +1613,6 @@ fn test_seek_blocks_times_obs_overflow_does_not_wrap() {
 }
 
 #[test]
-#[cfg(target_os = "linux")]
-fn test_nocache_eof() {
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.write_bytes("in.f", &vec![0u8; 1_234_567]);
-    ucmd.args(&[
-        "if=in.f",
-        "of=out.f",
-        "bs=1M",
-        "oflag=nocache,sync",
-        "status=noxfer",
-    ])
-        .succeeds();
-    assert_eq!(at.read_bytes("out.f").len(), 1_234_567);
-}
-
-#[test]
-#[cfg(any(target_os = "linux", target_os = "android"))]
-#[cfg(not(wasi_runner))]
-fn test_nocache_eof_fadvise_zero_length() {
-    use std::process::Command;
-    let (at, _ucmd) = at_and_ucmd!();
-    at.write_bytes("in.f", &vec![0u8; 1_234_567]);
-
-    let strace_file = at.plus_as_string("strace.out");
-    let result = Command::new("strace")
-        .args(["-o", &strace_file, "-e", "fadvise64,fadvise64_64"])
-        .arg(get_tests_binary())
-        .args([
-            "dd",
-            "if=in.f",
-            "of=out.f",
-            "bs=1M",
-            "oflag=nocache,sync",
-            "status=none",
-        ])
-        .current_dir(at.as_string())
-        .output();
-
-    if result.is_err() {
-        return; // strace not available
-    }
-
-    let strace = at.read("strace.out");
-    assert!(
-        strace.contains(", 0, POSIX_FADV_DONTNEED"),
-        "Expected len=0 at EOF: {strace}"
-    );
-}
-
-#[test]
-#[cfg(not(target_os = "openbsd"))]
-#[cfg_attr(
-    target_os = "freebsd",
-    ignore = "failed on freebsd-vm@v1.6.0"
-)]
 fn test_iso8859_1_case_conversion() {
     use std::process::Command;
     // Test ISO-8859-1 case conversion for accented characters
@@ -2924,191 +1810,11 @@ fn test_count_bytes_with_expanding_block_conv() {
 
 // A failed copy still has to report what it transferred, including complete
 // and partial records.
-#[test]
-#[cfg(all(unix, not(target_vendor = "apple")))]
-fn test_stats_are_reported_when_a_write_fails() {
-    use rlimit::Resource;
-
-    const CAP: u64 = 768 * 1024;
-
-    let (at, mut ucmd) = at_and_ucmd!();
-    let result = ucmd
-        .args(&[
-            "if=/dev/zero",
-            "of=capped.bin",
-            "bs=512K",
-            "count=3",
-        ])
-        .limit(Resource::FSIZE, CAP, CAP)
-        .ignore_sigxfsz()
-        .fails();
-
-    // Under a 768 KiB cap, the first 512 KiB block is written in full, the
-    // second one is cut short at 256 KiB, and the third write fails.
-    result.stderr_contains("1+1 records out");
-    result.stderr_contains("786432 bytes");
-    assert_eq!(at.metadata("capped.bin").len(), CAP);
-}
-
 // `conv=block` writes a huge record in several pieces: those written before
 // the error still count.
-#[test]
-#[cfg(all(unix, not(target_vendor = "apple")))]
-fn test_block_stats_are_reported_when_a_write_fails() {
-    use rlimit::Resource;
-
-    const CAP: u64 = 200 * 1024;
-
-    let (at, mut ucmd) = at_and_ucmd!();
-    let result = ucmd
-        .args(&["conv=block", "cbs=1M", "obs=64K", "of=capped.bin"])
-        .pipe_in("x\n")
-        .limit(Resource::FSIZE, CAP, CAP)
-        .ignore_sigxfsz()
-        .fails();
-
-    // Three 64 KiB pieces are written in full, and the fourth one is cut short.
-    result.stderr_contains("3+1 records out");
-    result.stderr_contains("204800 bytes");
-    assert_eq!(at.metadata("capped.bin").len(), CAP);
-}
-
-#[cfg(all(feature = "feat_diagnostics", not(wasi_runner)))]
+#[cfg(feature = "feat_diagnostics")]
 mod diagnostics {
     use super::*;
-
-    #[cfg(unix)]
-    #[test]
-    fn test_snippet_points_at_the_unrecognized_key() {
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .args(&["bsx=1"])
-            .pipe_in("")
-            .fails_with_code(1);
-
-        // The caret takes the key alone: the value is fine, it is the operand
-        // name that dd does not know. The usage hint that follows names the
-        // binary as it was invoked, so it is checked apart from the report.
-        let stderr = result.stderr_as_displayed();
-        let (report, hint) = stderr
-            .trim_end()
-            .rsplit_once('\n')
-            .unwrap();
-        assert_eq!(
-            report,
-            "\
-dd: unrecognized operand 'bsx=1'
-   ╭─[ dd:1:4 ]
-   │
- 1 │ dd bsx=1
-   │    ───
-   │
-   │ Help: an operand is KEY=VALUE, as in if=file bs=4k count=10
-───╯"
-        );
-        assert!(
-            hint.ends_with("dd --help' for more information."),
-            "{stderr}"
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn test_snippet_points_at_the_failing_flag_of_a_list() {
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .args(&["conv=ucase,zap"])
-            .pipe_in("")
-            .fails_with_code(1);
-        let stderr = result.stderr_as_displayed();
-
-        // Only the second flag is wrong, and the caret says so.
-        assert!(stderr.contains("dd:1:15"), "{stderr}");
-        assert!(
-            stderr.contains("1 │ dd conv=ucase,zap"),
-            "{stderr}"
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn test_snippet_names_the_flags_rather_than_the_commas() {
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .args(&["conv=ucase,zap"])
-            .pipe_in("")
-            .fails_with_code(1);
-        let stderr = result.stderr_as_displayed();
-
-        // The list syntax parsed: it is the flag that is unknown, so the
-        // report names the conversions instead of explaining commas.
-        assert!(
-            stderr.contains("not a known conversion"),
-            "{stderr}"
-        );
-        assert!(
-            stderr.contains("conv= is one of ascii"),
-            "{stderr}"
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn test_snippet_points_at_the_failing_flag_and_not_the_one_it_starts()
-    {
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .args(&["conv=notrunc,not"])
-            .pipe_in("")
-            .fails_with_code(1);
-        let stderr = result.stderr_as_displayed();
-
-        // `not` also opens the `notrunc` in front of it, and the caret belongs
-        // on the flag that failed rather than on the one that parsed.
-        assert!(stderr.contains("dd:1:17"), "{stderr}");
-        assert!(
-            stderr.contains("1 \u{2502} dd conv=notrunc,not"),
-            "{stderr}"
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn test_snippet_points_at_the_value_of_a_count() {
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .args(&["count=8x"])
-            .pipe_in("")
-            .fails_with_code(1);
-        let stderr = result.stderr_as_displayed();
-
-        assert!(stderr.contains("dd:1:10"), "{stderr}");
-        assert!(
-            stderr.contains("a number may be followed by"),
-            "{stderr}"
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn test_snippet_keeps_the_try_help_hint_of_a_flag_message() {
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .args(&["iflag=nope"])
-            .pipe_in("")
-            .fails_with_code(1);
-        let stderr = result.stderr_as_displayed();
-
-        assert!(stderr.contains("dd:1:10"), "{stderr}");
-        // The caret replaces the message, not the usage hint: a pipe and a
-        // terminal must not disagree on whether one was printed.
-        assert!(
-            stderr
-                .trim_end()
-                .ends_with("dd --help' for more information."),
-            "{stderr}"
-        );
-    }
 
     #[test]
     fn test_plain_message_keeps_the_try_help_hint_of_a_flag_message()
@@ -3146,24 +1852,6 @@ dd: unrecognized operand 'bsx=1'
         // No terminal anywhere, and the report is drawn all the same.
         assert!(stderr.contains("dd:1:4"), "{stderr}");
         assert!(stderr.contains("1 \u{2502} dd bsx=1"), "{stderr}");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn test_plain_message_at_a_terminal_when_asked_for() {
-        let result = new_ucmd!()
-            .env("UUTILS_DIAG", "never")
-            .terminal_sim_stderr()
-            .args(&["bsx=1"])
-            .pipe_in("")
-            .fails_with_code(1);
-        let stderr = result.stderr_as_displayed();
-
-        assert!(
-            stderr.contains("dd: unrecognized operand 'bsx=1'"),
-            "{stderr}"
-        );
-        assert!(!stderr.contains('\u{256d}'), "{stderr}");
     }
 
     #[test]

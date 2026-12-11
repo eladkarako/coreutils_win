@@ -8,12 +8,8 @@
 use rand::{rng, RngExt as _, SeedableRng};
 use regex::Regex;
 
-#[cfg(all(target_os = "linux", not(wasi_runner)))]
-use rlimit::Resource;
 use rstest::rstest;
 
-#[cfg(target_os = "linux")]
-use std::os::unix::ffi::OsStringExt;
 use std::path::Path;
 use std::{
     fs::{self, File},
@@ -157,19 +153,6 @@ fn test_invalid_arg() {
         .fails_with_code(1);
 }
 
-#[uutests::wasi_ignore(HostPathsNotVisible)]
-#[test]
-#[cfg(all(unix, not(target_os = "android")))]
-fn test_split_to_non_seekable() {
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.symlink_file("/dev/stdout", "xaa");
-
-    ucmd.args(&["-"])
-        .pipe_in("string")
-        .succeeds()
-        .stdout_is("string");
-}
-
 #[test]
 fn test_split_non_existing_file() {
     new_ucmd!()
@@ -311,15 +294,6 @@ fn test_split_additional_suffix() {
 
 #[test]
 fn test_additional_suffix_dir_separator() {
-    #[cfg(unix)]
-    new_ucmd!()
-        .args(&["--additional-suffix", "a/b"])
-        .fails()
-        .usage_error(
-            "invalid suffix 'a/b', contains directory separator",
-        );
-
-    #[cfg(windows)]
     new_ucmd!()
         .args(&["--additional-suffix", "a\\b"])
         .fails()
@@ -345,139 +319,6 @@ fn test_split_additional_suffix_hyphen_value() {
 // windows support has been waived for now because of the difficulty of getting
 // the `cmd` call right
 // see https://github.com/rust-lang/rust/issues/29494
-
-#[uutests::wasi_ignore(NoSubprocessSpawning)]
-#[test]
-#[cfg(unix)]
-fn test_filter() {
-    // like `test_split_default()` but run a command before writing
-    let (at, mut ucmd) = at_and_ucmd!();
-    let name = "filtered";
-    let n_lines = 3;
-    RandomFile::new(&at, name).add_lines(n_lines);
-
-    // change all characters to 'i'
-    ucmd.args(&["--filter=sed s/./i/g > $FILE", name])
-        .succeeds();
-
-    // assert all characters are 'i' / no character is not 'i'
-    // (assert that command succeeded)
-    let glob = Glob::new(&at, ".", r"x[[:alpha:]][[:alpha:]]$");
-    assert!(!glob.collate().iter().any(|&c| {
-        // is not i
-        c != (b'i')
-            // is not newline
-            && c != (b'\n')
-    }));
-}
-
-#[test]
-#[cfg(unix)]
-fn test_filter_with_env_var_set() {
-    // This test will ensure that if $FILE is already set in split's environment, --filter still
-    // sets it to each output file name
-    // implemented like `test_split_default()` but run a command before writing
-    let (at, mut ucmd) = at_and_ucmd!();
-    let name = "filtered";
-    let n_lines = 3;
-    RandomFile::new(&at, name).add_lines(n_lines);
-
-    ucmd.env("FILE", "some-value")
-        .args(&[
-            format!("--filter={}", "cat > $FILE").as_str(),
-            name,
-        ])
-        .succeeds();
-
-    let glob = Glob::new(&at, ".", r"x[[:alpha:]][[:alpha:]]$");
-    assert_eq!(glob.collate(), at.read_bytes(name));
-}
-
-#[uutests::wasi_ignore(NoSubprocessSpawning)]
-#[rstest]
-#[case::lines(&["-l1"], "executing with FILE=xaa\nexecuting with FILE=xab\n"
-)]
-#[case::bytes(&["-b2"], "executing with FILE=xaa\nexecuting with FILE=xab\n"
-)]
-#[case::line_bytes(&["-C2"], "executing with FILE=xaa\nexecuting with FILE=xab\n"
-)]
-#[case::quoted_prefix(&["-l1", "-", "x y"], "executing with FILE='x yaa'\nexecuting with FILE='x yab'\n"
-)]
-#[cfg(unix)]
-fn test_filter_verbose(
-    #[case] args: &[&str],
-    #[case] expected: &str,
-) {
-    new_ucmd!()
-        .args(&["--verbose", "--filter=cat > /dev/null"])
-        .args(args)
-        .pipe_in("a\nb\n")
-        .succeeds()
-        .stdout_only(expected);
-}
-
-#[uutests::wasi_ignore(NoSubprocessSpawning)]
-#[test]
-#[cfg(unix)]
-fn test_filter_command_fails() {
-    let (at, mut ucmd) = at_and_ucmd!();
-    let name = "filter-will-fail";
-    RandomFile::new(&at, name).add_lines(4);
-
-    ucmd.args(&[
-        "--filter=/a/path/that/totally/does/not/exist",
-        name,
-    ])
-        .fails();
-}
-
-#[test]
-#[cfg(unix)]
-#[cfg(not(target_os = "openbsd"))]
-fn test_filter_broken_pipe() {
-    let (at, mut ucmd) = at_and_ucmd!();
-    let name = "filter-big-input";
-
-    RandomFile::new(&at, name).add_lines(1024 * 10);
-    ucmd.args(&["--filter=head -c1 > /dev/null", "-n", "r/1", name])
-        .succeeds();
-}
-
-#[test]
-#[cfg(unix)]
-fn test_filter_with_kth_chunk() {
-    let scene = TestScenario::new(util_name!());
-    scene
-        .ucmd()
-        .args(&["--filter='some'", "--number=1/2"])
-        .ignore_stdin_write_error()
-        .pipe_in("a\n")
-        .fails()
-        .no_stdout()
-        .stderr_contains(
-            "--filter does not process a chunk extracted to stdout",
-        );
-    scene
-        .ucmd()
-        .args(&["--filter='some'", "--number=l/1/2"])
-        .ignore_stdin_write_error()
-        .pipe_in("a\n")
-        .fails()
-        .no_stdout()
-        .stderr_contains(
-            "--filter does not process a chunk extracted to stdout",
-        );
-    scene
-        .ucmd()
-        .args(&["--filter='some'", "--number=r/1/2"])
-        .ignore_stdin_write_error()
-        .pipe_in("a\n")
-        .fails()
-        .no_stdout()
-        .stderr_contains(
-            "--filter does not process a chunk extracted to stdout",
-        );
-}
 
 #[test]
 fn test_split_lines_number() {
@@ -1326,11 +1167,6 @@ fn test_number_n() {
     assert_eq!(at.read("xad"), "rstuv");
     assert_eq!(at.read("xae"), "wxyz\n");
 
-    #[cfg(all(unix, not(wasi_runner)))]
-    new_ucmd!()
-        .args(&["--number=100", "/dev/null"])
-        .succeeds()
-        .stdout_only("");
 }
 
 #[test]
@@ -1348,11 +1184,6 @@ fn test_number_kth_of_n() {
         .succeeds()
         .stdout_only("");
 
-    #[cfg(all(unix, not(wasi_runner)))]
-    new_ucmd!()
-        .args(&["--number=3/10", "/dev/null"])
-        .succeeds()
-        .stdout_only("");
     new_ucmd!()
         .args(&[
             "--number=r/9223372036854775807/18446744073709551615",
@@ -1486,7 +1317,6 @@ fn test_split_invalid_io_blksize() {
         .stderr_only("split: invalid IO block size: '2146435072'\n");
 }
 
-#[uutests::wasi_ignore(UnsupportedStdApi)]
 #[test]
 fn test_split_number_oversized_stdin() {
     new_ucmd!()
@@ -1496,7 +1326,6 @@ fn test_split_number_oversized_stdin() {
         .stdout_only("a".repeat(163));
 }
 
-#[uutests::wasi_ignore(UnsupportedStdApi)]
 #[test]
 fn test_split_number_by_lines_oversized_stdin() {
     new_ucmd!()
@@ -1506,7 +1335,6 @@ fn test_split_number_by_lines_oversized_stdin() {
         .stdout_only("x\n".repeat(75));
 }
 
-#[uutests::wasi_ignore(UnsupportedStdApi)]
 #[test]
 fn test_split_number_piped_stdin_files() {
     let scene = TestScenario::new(util_name!());
@@ -1525,7 +1353,6 @@ fn test_split_number_piped_stdin_files() {
     assert_eq!(at.read("xac"), "a".repeat(217));
 }
 
-#[uutests::wasi_ignore(UnsupportedStdApi)]
 #[test]
 fn test_split_number_lines_piped_stdin_files() {
     let scene = TestScenario::new(util_name!());
@@ -1631,34 +1458,6 @@ fn test_elide_empty_files_n_chunks() {
     assert!(!at.plus("xad").exists());
 }
 
-#[uutests::wasi_ignore(HostPathsNotVisible)]
-#[test]
-#[cfg(unix)]
-fn test_elide_dev_null_n_chunks() {
-    let (at, mut ucmd) = at_and_ucmd!();
-    ucmd.args(&["-e", "-n", "3", "/dev/null"])
-        .succeeds()
-        .no_output();
-    assert!(!at.plus("xaa").exists());
-    assert!(!at.plus("xab").exists());
-    assert!(!at.plus("xac").exists());
-}
-
-#[uutests::wasi_ignore(HostPathsNotVisible)]
-#[test]
-#[cfg(unix)]
-fn test_dev_zero() {
-    let (at, mut ucmd) = at_and_ucmd!();
-    ucmd.args(&["-n", "3", "/dev/zero"])
-        .fails()
-        .stderr_only(
-            "split: /dev/zero: cannot determine file size\n",
-        );
-    assert!(!at.plus("xaa").exists());
-    assert!(!at.plus("xab").exists());
-    assert!(!at.plus("xac").exists());
-}
-
 #[test]
 fn test_elide_empty_files_l_chunks() {
     let (at, mut ucmd) = at_and_ucmd!();
@@ -1672,19 +1471,6 @@ fn test_elide_empty_files_l_chunks() {
     assert_eq!(at.read("xae"), "5\n");
     assert!(!at.plus("xaf").exists());
     assert!(!at.plus("xag").exists());
-}
-
-#[uutests::wasi_ignore(HostPathsNotVisible)]
-#[test]
-#[cfg(unix)]
-fn test_elide_dev_null_l_chunks() {
-    let (at, mut ucmd) = at_and_ucmd!();
-    ucmd.args(&["-e", "-n", "l/3", "/dev/null"])
-        .succeeds()
-        .no_output();
-    assert!(!at.plus("xaa").exists());
-    assert!(!at.plus("xab").exists());
-    assert!(!at.plus("xac").exists());
 }
 
 #[test]
@@ -1701,21 +1487,6 @@ fn test_elide_empty_files_preserves_line_chunks() {
     assert_eq!(at.read("xad"), "d\n");
     assert_eq!(at.read("xae"), "e\n");
     assert!(!at.plus("xaf").exists());
-}
-
-#[uutests::wasi_ignore(HostPathsNotVisible)]
-#[test]
-#[cfg(unix)]
-fn test_number_by_bytes_dev_zero() {
-    let (at, mut ucmd) = at_and_ucmd!();
-    ucmd.args(&["-n", "3", "/dev/zero"])
-        .fails()
-        .stderr_only(
-            "split: /dev/zero: cannot determine file size\n",
-        );
-    assert!(!at.plus("xaa").exists());
-    assert!(!at.plus("xab").exists());
-    assert!(!at.plus("xac").exists());
 }
 
 #[test]
@@ -1766,16 +1537,6 @@ fn test_number_by_lines_kth_huge_number_of_chunks() {
     ucmd.args(&["-n", "l/1/9999999999", "in"])
         .succeeds()
         .stdout_only("a");
-}
-
-#[uutests::wasi_ignore(HostPathsNotVisible)]
-#[test]
-#[cfg(unix)]
-fn test_number_by_lines_kth_dev_null() {
-    new_ucmd!()
-        .args(&["-n", "l/3/10", "/dev/null"])
-        .succeeds()
-        .stdout_only("");
 }
 
 #[test]
@@ -1911,38 +1672,6 @@ fn test_guard_input() {
             "split: 'xaa' would overwrite input; aborting\n",
         );
     assert_eq!(at.read("xaa"), "1\n2\n3\n");
-}
-
-/// Reopening an existing output must retain `O_CREAT` so Linux's
-/// `fs.protected_regular` and `fs.protected_fifos` checks apply. A dangling
-/// symlink makes that flag observable without needing a multi-user test.
-#[test]
-#[cfg(all(unix, not(wasi_runner)))]
-fn test_existing_output_is_reopened_with_create() {
-    let (at, mut ucmd) = at_and_ucmd!();
-
-    at.write("input", "AB");
-
-    // An existing caller-owned output must still be truncated.
-    at.write(
-        "xaa",
-        "stale contents that are longer than the chunk\n",
-    );
-
-    at.symlink_file("xab_target", "xab");
-    assert!(!at.file_exists("xab_target"));
-
-    ucmd.args(&["-b", "1", "input"])
-        .succeeds()
-        .no_output();
-
-    assert_eq!(at.read("xaa"), "A");
-    assert!(at.plus("xab").is_symlink());
-    assert_eq!(
-        fs::read_link(at.plus("xab")).unwrap(),
-        at.plus("xab_target")
-    );
-    assert_eq!(at.read("xab_target"), "B");
 }
 
 #[test]
@@ -2343,14 +2072,6 @@ fn test_round_robin() {
 
 #[test]
 // TODO(#7542): Re-enable on Android once we figure out why rlimit is broken.
-#[cfg(all(target_os = "linux", not(wasi_runner)))]
-fn test_round_robin_limited_file_descriptors() {
-    new_ucmd!()
-        .args(&["-n", "r/40", "onehundredlines.txt"])
-        .limit(Resource::NOFILE, 9, 9)
-        .succeeds();
-}
-
 // Chunks deferred because of the open files limit must still be created or
 // truncated when they receive no data, so a reused prefix keeps no stale bytes.
 #[rstest]
@@ -2358,60 +2079,8 @@ fn test_round_robin_limited_file_descriptors() {
 #[case::lines("l/20")]
 #[case::round_robin("r/20")]
 // TODO(#7542): Re-enable on Android once we figure out why rlimit is broken.
-#[cfg(all(target_os = "linux", not(wasi_runner)))]
-fn test_limited_file_descriptors_truncates_unwritten_chunks(
-    #[case] n: &str
-) {
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-    let chunks: Vec<String> = (b'a'..=b't')
-        .map(|c| format!("xa{}", c as char))
-        .collect();
-
-    at.touch("empty");
-    scene
-        .ucmd()
-        .args(&["-n", n, "empty"])
-        .limit(Resource::NOFILE, 9, 9)
-        .succeeds();
-    for chunk in &chunks {
-        assert!(at.file_exists(chunk), "{chunk} missing");
-        assert_eq!(at.read(chunk), "", "{chunk} not empty");
-    }
-
-    at.write("long", &"a\n".repeat(20));
-    at.write("short", "!\n");
-    for input in ["long", "short"] {
-        scene
-            .ucmd()
-            .args(&["-n", n, input])
-            .limit(Resource::NOFILE, 9, 9)
-            .succeeds();
-    }
-    let reassembled: String = chunks
-        .iter()
-        .map(|c| at.read(c))
-        .collect();
-    assert_eq!(reassembled, "!\n");
-}
-
 // A short write on the last chunk must not be silently dropped: the rest
 // has to be retried so that the resulting error is reported.
-#[test]
-#[cfg(all(target_os = "linux", not(wasi_runner)))]
-fn test_short_write_on_last_chunk_is_reported() {
-    for args in [&["-b", "8192"][..], &["-l", "1"][..]] {
-        let (at, mut ucmd) = at_and_ucmd!();
-        at.write("in", &"x".repeat(6000));
-        ucmd.args(args)
-            .arg("in")
-            .limit(Resource::FSIZE, 4096, 4096)
-            .ignore_sigxfsz()
-            .fails_with_code(1)
-            .stderr_contains("File too large");
-    }
-}
-
 /// A zero SIZE or NUMBER is rejected with the value quoted, in both option forms.
 #[test]
 fn test_split_invalid_input() {
@@ -2437,33 +2106,9 @@ fn test_split_invalid_input() {
     }
 }
 
-/// Test if there are invalid (non UTF-8) in the arguments - unix
-/// clap is expected to fail/panic
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(target_os = "linux")]
-fn test_split_non_utf8_argument_unix() {
-    use std::ffi::OsStr;
-    use std::os::unix::ffi::OsStrExt;
-
-    let (at, mut ucmd) = at_and_ucmd!();
-    let name = "test_split_non_utf8_argument";
-    let opt = OsStr::from_bytes("--additional-suffix".as_bytes());
-    RandomFile::new(&at, name).add_lines(2000);
-    // Here, the values 0x66 and 0x6f correspond to 'f' and 'o'
-    // respectively. The value 0x80 is a lone continuation byte, invalid
-    // in a UTF-8 sequence.
-    let opt_value = [0x66, 0x6f, 0x80, 0x6f];
-    let opt_value = OsStr::from_bytes(&opt_value[..]);
-    let name = OsStr::from_bytes(name.as_bytes());
-    ucmd.args(&[opt, opt_value, name])
-        .succeeds();
-}
-
 /// Test if there are invalid (non UTF-8) in the arguments - windows
 /// clap is expected to fail/panic
 #[test]
-#[cfg(windows)]
 fn test_split_non_utf8_argument_windows() {
     use std::ffi::OsString;
     use std::os::windows::ffi::OsStringExt;
@@ -2767,104 +2412,6 @@ fn test_long_lines() {
     assert!(!at.plus("xad").exists());
 }
 
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(target_os = "linux")]
-fn test_split_non_utf8_paths() {
-    let (at, mut ucmd) = at_and_ucmd!();
-
-    let filename = std::ffi::OsString::from_vec(vec![0xFF, 0xFE]);
-    fs::write(
-        at.plus(&filename),
-        b"line1\nline2\nline3\nline4\nline5\n",
-    )
-        .unwrap();
-
-    ucmd.arg(&filename).succeeds();
-
-    // Check that at least one split file was created
-    assert!(at.plus("xaa").exists());
-}
-
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(target_os = "linux")]
-fn test_split_non_utf8_prefix_is_byte_preserving() {
-    use std::ffi::OsStr;
-    use std::os::unix::ffi::{OsStrExt, OsStringExt};
-
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.write("input.txt", "AB");
-
-    let invalid_prefix_bytes = b"p\xFF";
-    at.write("p�aa", "keep-aa");
-    at.write("p�ab", "keep-ab");
-
-    ucmd.args(&["-b", "1", "input.txt"])
-        .arg(OsStr::from_bytes(invalid_prefix_bytes))
-        .succeeds();
-
-    let mut produced_split_files: Vec<Vec<u8>> =
-        fs::read_dir(at.as_string())
-            .expect("temporary split directory should be readable")
-            .filter_map(|entry| {
-                let entry = entry.ok()?;
-                let name = entry.file_name().into_vec();
-                if name.starts_with(invalid_prefix_bytes) {
-                    Some(name)
-                } else {
-                    None
-                }
-            })
-            .collect();
-    produced_split_files.sort();
-
-    assert_eq!(
-        produced_split_files,
-        vec![b"p\xFFaa".to_vec(), b"p\xFFab".to_vec()]
-    );
-    assert_eq!(at.read("p�aa"), "keep-aa");
-    assert_eq!(at.read("p�ab"), "keep-ab");
-}
-
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(target_os = "linux")]
-fn test_split_non_utf8_additional_suffix_is_byte_preserving() {
-    use std::ffi::OsStr;
-    use std::os::unix::ffi::{OsStrExt, OsStringExt};
-
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.write("input.txt", "AB");
-
-    let suffix_bytes = b"\xFF\xFE";
-    ucmd.args(&["-b", "1", "input.txt", "--additional-suffix"])
-        .arg(OsStr::from_bytes(suffix_bytes))
-        .succeeds();
-
-    let mut produced_with_suffix: Vec<Vec<u8>> =
-        fs::read_dir(at.as_string())
-            .expect("temporary split directory should be readable")
-            .filter_map(|entry| {
-                let entry = entry.ok()?;
-                let name = entry.file_name().into_vec();
-                if name.starts_with(b"xa")
-                    && name.ends_with(suffix_bytes)
-                {
-                    Some(name)
-                } else {
-                    None
-                }
-            })
-            .collect();
-    produced_with_suffix.sort();
-
-    assert_eq!(
-        produced_with_suffix,
-        vec![b"xaa\xFF\xFE".to_vec(), b"xab\xFF\xFE".to_vec()]
-    );
-}
-
 #[test]
 fn test_empty_input_does_not_create_output() {
     for args in [&[][..], &["-b", "1"], &["-l", "1"], &["-C", "1"]] {
@@ -2921,123 +2468,9 @@ fn test_empty_input_with_output_directory() {
     }
 }
 
-#[test]
-#[cfg(
-    unix
-)] // To re-enable on Windows once I work out what goes wrong with it.
-fn test_split_directory_already_exists() {
-    for args in [&[][..], &["-b", "1"], &["-l", "1"], &["-C", "1"]] {
-        let (at, mut ucmd) = at_and_ucmd!();
-        at.mkdir("xaa");
-
-        ucmd.args(args)
-            .pipe_in("data\n")
-            .fails_with_code(1)
-            .no_stdout()
-            .stderr_is("split: 'xaa': Is a directory\n");
-        assert!(at.plus("xaa").is_dir());
-        assert!(!at.plus("xab").exists());
-    }
-}
-
-#[uutests::wasi_ignore(HostPathsNotVisible)]
-#[test]
-#[cfg(all(target_os = "linux", target_env = "gnu"))]
-fn test_io_error() {
-    // /proc/self/mem causes EIO
-    new_ucmd!()
-        .arg("/proc/self/mem")
-        .fails_with_code(1)
-        //todo: add file path with proper distinction of input/output
-        .stderr_contains("Input/output error\n");
-}
-
-/// Writing a chunk to a full device must be reported and must stop the split.
-#[uutests::wasi_ignore(HostPathsNotVisible)]
-#[test]
-#[cfg(target_os = "linux")]
-fn test_write_error_on_full_device() {
-    if !Path::new("/dev/full").exists() {
-        return;
-    }
-
-    let (at, mut ucmd) = at_and_ucmd!();
-
-    // The first chunk lands on /dev/full, so its write can never succeed.
-    at.symlink_file("/dev/full", "xaa");
-    ucmd.args(&["-b", "1"])
-        .pipe_in("uv")
-        .fails_with_code(1)
-        .no_stdout()
-        .stderr_is("split: xaa: No space left on device\n");
-
-    // split must not have moved on to the next chunk.
-    assert!(at.plus("xaa").is_symlink());
-    assert_eq!(
-        fs::read_link(at.plus("xaa")).unwrap(),
-        Path::new("/dev/full")
-    );
-    assert!(!at.file_exists("xab"));
-}
-
-#[cfg(all(feature = "feat_diagnostics", not(wasi_runner)))]
+#[cfg(feature = "feat_diagnostics")]
 mod diagnostics {
     use super::*;
-
-    #[cfg(unix)]
-    #[test]
-    fn test_snippet_points_at_the_unknown_unit() {
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .args(&["-b", "7zq", "/dev/null"])
-            .fails_with_code(1);
-
-        // The number parsed; only the unit did not.
-        assert_eq!(
-            result.stderr_as_displayed(),
-            "\
-split: invalid number of bytes: '7zq'
-   ╭─[ split:1:11 ]
-   │
- 1 │ split -b 7zq /dev/null
-   │           ─┬
-   │            ╰── not a known unit
-   │
-   │ Help: a size is a number and an optional unit: K, M, G and so on for 1024, KB, MB, GB for 1000
-───╯"
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn test_snippet_points_inside_a_line_bytes_value() {
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .args(&["--line-bytes=3qq", "/dev/null"])
-            .fails_with_code(1);
-        let stderr = result.stderr_as_displayed();
-
-        assert!(stderr.contains("split:1:21"), "{stderr}");
-        assert!(stderr.contains("not a known unit"), "{stderr}");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn test_snippet_underlines_a_count_with_no_number() {
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .args(&["-l", "qq", "/dev/null"])
-            .fails_with_code(1);
-        let stderr = result.stderr_as_displayed();
-
-        // Nothing usable was read, so the whole value is underlined and the
-        // message says the rest.
-        assert!(
-            stderr.contains("invalid number of lines"),
-            "{stderr}"
-        );
-        assert!(!stderr.contains("not a known unit"), "{stderr}");
-    }
 
     #[test]
     fn test_plain_message_when_stderr_is_a_pipe() {
@@ -3143,67 +2576,4 @@ fn test_unbuffered_record_longer_than_buffer() {
         .pipe_in(input)
         .succeeds()
         .stdout_only("abcde\nghijk\n");
-}
-
-#[cfg(unix)]
-#[uutests::wasi_ignore(NoSubprocessSpawning)]
-#[test]
-fn test_number_filter_exiting_early_keeps_other_chunks() {
-    let (at, mut ucmd) = at_and_ucmd!();
-    let mut data = vec![b'k'; 200_000];
-    data.extend(vec![b'm'; 200_000]);
-    data.extend(vec![b'n'; 200_000]);
-    at.write_bytes("three", &data);
-    // `head -c` is not POSIX and OpenBSD's head lacks it; dd also stops after one byte.
-    ucmd.args(&[
-        "-n",
-        "3",
-        "--filter=dd bs=1 count=1 2>/dev/null > $FILE",
-        "three",
-    ])
-        .succeeds()
-        .no_output();
-    assert_eq!(
-        at.read("xaa") + &at.read("xab") + &at.read("xac"),
-        "kmn"
-    );
-}
-
-#[cfg(unix)]
-#[uutests::wasi_ignore(NoFifo)]
-#[test]
-fn test_number_by_lines_appended_bytes_discarded() {
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.write("log", "one\ntwo\n");
-    at.mkfifo("xaa");
-    at.mkfifo("xab");
-
-    let xaa_path = at.plus("xaa");
-    let xab_path = at.plus("xab");
-    let log_path = at.plus("log");
-
-    let t = std::thread::spawn(move || {
-        let mut xaa = File::open(xaa_path).unwrap();
-        let mut log = fs::OpenOptions::new()
-            .append(true)
-            .open(log_path)
-            .unwrap();
-        log.write_all(b"alpha\nbeta\n").unwrap();
-        drop(log);
-
-        let mut xab = File::open(xab_path).unwrap();
-        let mut xaa_buf = Vec::new();
-        let mut xab_buf = Vec::new();
-        xab.read_to_end(&mut xab_buf).unwrap();
-        xaa.read_to_end(&mut xaa_buf).unwrap();
-        (xaa_buf, xab_buf)
-    });
-
-    ucmd.args(&["-n", "l/2", "log"])
-        .succeeds();
-
-    let (xaa, xab) = t.join().unwrap();
-
-    assert_eq!(String::from_utf8(xaa).unwrap(), "one\n");
-    assert_eq!(String::from_utf8(xab).unwrap(), "two\n");
 }

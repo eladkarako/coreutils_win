@@ -5,7 +5,6 @@ members = [
     "coreutils/src/uucore",
     "coreutils/src/uucore_procs",
     "coreutils/tests/uutests",
-    "coreutils/tests/uutests_procs",
     "awk",
     "awk/lexer",
     "awk/parser",
@@ -148,7 +147,6 @@ uu_base32 = { version = "26.12.9", path = "coreutils/src/uu/base32" }
 uu_checksum_common = { version = "26.12.9", path = "coreutils/src/uu/checksum_common" }
 uu_tar = { version = "26.12.9", path = "tar/src/uu/tar" }
 uutests = { version = "26.12.9", path = "coreutils/tests/uutests" }
-uutests_procs = { version = "26.12.9", path = "coreutils/tests/uutests_procs" }
 
 # --- merged from awk ---
 either = "1.19.0"

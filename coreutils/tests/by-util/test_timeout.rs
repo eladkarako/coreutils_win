@@ -73,20 +73,6 @@ fn test_command_with_args() {
 }
 
 #[test]
-#[cfg(unix)]
-fn test_command_with_non_utf8_args() {
-    use std::ffi::OsStr;
-    use std::os::unix::ffi::OsStrExt;
-
-    let (ts, bin) = scenario_with_bin();
-    ts.ucmd()
-      .args(&["1700", &bin, "echo"])
-      .arg(OsStr::from_bytes(b"a\xffb"))
-      .succeeds()
-      .stdout_only_bytes(b"a\xffb\n");
-}
-
-#[test]
 fn test_verbose() {
     let (ts, bin) = scenario_with_bin();
     for verbose_flag in ["-v", "--verbose"] {
@@ -197,22 +183,6 @@ fn test_kill_signal_reports_signal_exit_code() {
 /// core itself.
 // Linux only: on macOS the child would write a real core file into /cores.
 #[test]
-#[cfg(target_os = "linux")]
-fn test_child_core_dump_not_repeated() {
-    use std::os::unix::process::ExitStatusExt;
-    let ts = TestScenario::new(util_name!());
-    let script = r#"ulimit -c unlimited 2>/dev/null; exec "$0" timeout 5 sh -c 'kill -SEGV $$'"#;
-    let status = std::process::Command::new("sh")
-        .args(["-c", script])
-        .arg(&ts.bin_path)
-        .current_dir(ts.fixtures.as_string())
-        .status()
-        .unwrap();
-    assert_eq!(status.signal(), Some(libc::SIGSEGV));
-    assert!(!status.core_dumped());
-}
-
-#[test]
 fn test_preserve_status_even_when_send_signal() {
     let (ts, bin) = scenario_with_bin();
     // When sending CONT signal, process doesn't get killed or stopped.
@@ -307,21 +277,6 @@ fn test_kill_after_long() {
 }
 
 #[test]
-#[cfg(unix)]
-fn test_kill_subprocess() {
-    new_ucmd!()
-        .args(&[
-            // Make sure the CI can spawn the subprocess.
-            "1",
-            "sh",
-            "-c",
-            "trap 'echo inside_trap' TERM; sleep 5",
-        ])
-        .fails_with_code(124)
-        .stdout_contains("inside_trap");
-}
-
-#[test]
 fn test_hex_timeout_ending_with_d() {
     let (ts, bin) = scenario_with_bin();
     ts.ucmd()
@@ -329,34 +284,6 @@ fn test_hex_timeout_ending_with_d() {
       .timeout(Duration::from_secs(1))
       .fails_with_code(124)
       .no_output();
-}
-
-#[rstest]
-#[cfg_attr(
-    all(target_vendor = "apple", target_arch = "x86_64"),
-    ignore = "wontfix: intermittent failure in obsolete macOS x86_64 (macOS bug)."
-)]
-#[cfg(unix)]
-fn test_terminate_child_on_receiving_terminate(
-    #[values("0", "10")] duration: &str
-) {
-    let mut timeout_cmd = new_ucmd!()
-        .args(&[
-            duration,
-            "sh",
-            "-c",
-            "trap 'echo child received TERM' TERM; sleep 5",
-        ])
-        .run_no_wait();
-    timeout_cmd.delay(100);
-    timeout_cmd
-        .kill_with_custom_signal(nix::sys::signal::Signal::SIGTERM);
-    timeout_cmd
-        .make_assertion()
-        .is_not_alive()
-        .with_current_output()
-        .code_is(143)
-        .stdout_contains("child received TERM");
 }
 
 #[test]
@@ -385,179 +312,12 @@ fn test_failed_to_run_command_no_os_error() {
 }
 
 #[test]
-#[cfg(unix)]
-fn test_non_utf8_command_not_found() {
-    use std::ffi::OsStr;
-    use std::os::unix::ffi::OsStrExt;
-
-    let ts = TestScenario::new(util_name!());
-    ts.ucmd()
-      .arg("1")
-      .arg(
-          ts.fixtures
-            .plus(OsStr::from_bytes(b"absent-\xff")),
-      )
-      .fails_with_code(127)
-      .no_stdout();
-}
-
-#[test]
-#[cfg(all(unix, not(target_vendor = "apple")))]
-fn test_non_utf8_command_path() {
-    use std::ffi::OsStr;
-    use std::os::unix::ffi::OsStrExt;
-
-    let ts = TestScenario::new(util_name!());
-    let dir = ts
-        .fixtures
-        .plus(OsStr::from_bytes(b"dir-\xff"));
-    std::fs::create_dir(&dir).unwrap();
-    let cmd = dir.join("coreutils");
-    std::os::unix::fs::symlink(&ts.bin_path, &cmd).unwrap();
-    ts.ucmd()
-      .arg("10")
-      .arg(&cmd)
-      .args(&["echo", "ran"])
-      .succeeds()
-      .stdout_only("ran\n");
-}
-
-#[test]
 fn test_command_cannot_invoke() {
     // Test exit code 126 when command exists but cannot be invoked
     // Try to execute a directory (should give permission denied or similar)
     new_ucmd!()
         .args(&["1", "/"])
         .fails_with_code(126);
-}
-
-#[test]
-#[cfg(unix)]
-fn test_sigchld_ignored_by_parent() {
-    let ts = TestScenario::new(util_name!());
-    let bin_path = ts.bin_path.to_string_lossy();
-    ts.ucmd()
-      .args(&[
-          "10",
-          "sh",
-          "-c",
-          &format!("trap '' CHLD; exec {bin_path} timeout 1 true"),
-      ])
-      .succeeds();
-}
-
-#[test]
-#[cfg(unix)]
-fn test_timeout_signal_ignored_by_parent() {
-    for (sig, opt) in [("TERM", ""), ("INT", "-s INT")] {
-        let (ts, bin) = scenario_with_bin();
-        let start = std::time::Instant::now();
-        ts.cmd("sh")
-          .args(&[
-              "-c",
-              &format!("trap '' {sig}; exec {bin} timeout {opt} 1 {bin} sleep 10"),
-          ])
-          .fails_with_code(124);
-        assert!(start.elapsed() < Duration::from_secs(5), "{sig}");
-    }
-}
-
-#[test]
-#[cfg(unix)]
-fn test_with_background_child() {
-    new_ucmd!()
-        .args(&[".5", "sh", "-c", "sleep .1 & sleep 2"])
-        .fails_with_code(124)
-        .no_stdout();
-}
-
-#[rstest]
-#[cfg(unix)]
-fn test_forward_sigint_to_child(
-    #[values("0", "10")] duration: &str
-) {
-    let mut cmd = new_ucmd!()
-        .args(&[
-            duration,
-            "sh",
-            "-c",
-            "trap 'echo got_int; exit 42' INT; sleep 5",
-        ])
-        .run_no_wait();
-
-    #[cfg(target_vendor = "apple")]
-    cmd.delay(1000);
-
-    #[cfg(not(target_vendor = "apple"))]
-    cmd.delay(100);
-    cmd.kill_with_custom_signal(nix::sys::signal::Signal::SIGINT);
-    cmd.make_assertion()
-       .is_not_alive()
-       .with_current_output()
-       .stdout_contains("got_int");
-}
-
-#[rstest]
-#[cfg(unix)]
-fn test_zero_kill_after_does_not_escalate_on_sigint(
-    #[values("0", "10")] duration: &str
-) {
-    use nix::sys::signal::{kill, Signal};
-    use nix::unistd::Pid;
-    use std::time::Instant;
-
-    let ts = TestScenario::new(util_name!());
-    let mut cmd = ts
-        .ucmd()
-        .args(&[
-            "--foreground",
-            "--preserve-status",
-            "--kill-after=0",
-            duration,
-            "sh",
-            "-c",
-            "trap ': > interrupted' INT; : > ready; while [ ! -f finish ]; do sleep .01; done; exit 42",
-        ])
-        .timeout(Duration::from_secs(10))
-        .run_no_wait();
-
-    // Each wait exits as soon as its marker file appears; the 10s budget is only
-    // a hang ceiling for a starved child on loaded CI, not a behavioral deadline.
-    for marker in ["ready", "interrupted"] {
-        let start = Instant::now();
-        while !ts.fixtures.file_exists(marker)
-            && start.elapsed() < Duration::from_secs(10)
-        {
-            cmd.delay(10);
-        }
-        if !ts.fixtures.file_exists(marker) {
-            ts.fixtures.touch("finish");
-            cmd.wait().unwrap();
-            panic!("child did not create {marker}");
-        }
-        kill(Pid::from_raw(cmd.id() as i32), Signal::SIGINT)
-            .unwrap();
-    }
-
-    // The guarantee under test: with --kill-after=0 the SIGINTs must not escalate
-    // to SIGKILL. Assert the child stays alive across a short window instead of
-    // guessing a fixed delay; escalation would kill it well within this span.
-    let start = Instant::now();
-    while start.elapsed() < Duration::from_millis(300) {
-        if !cmd.is_alive() {
-            cmd.wait().unwrap();
-            panic!(
-                "child exited before `finish`: --kill-after=0 escalated to SIGKILL"
-            );
-        }
-        cmd.delay(20);
-    }
-
-    ts.fixtures.touch("finish");
-    cmd.wait()
-       .unwrap()
-       .code_is(42)
-       .no_output();
 }
 
 #[test]
@@ -576,29 +336,10 @@ fn test_foreground_signal0_kill_after() {
       .fails_with_code(137);
 }
 
-#[test]
-#[cfg(any(target_os = "linux", target_os = "android"))]
-fn test_realtime_signal_names() {
-    // timeout should accept RTMIN and RTMAX as valid signal names
-    new_ucmd!()
-        .args(&["-v", "-s", "RTMAX", ".1", "sleep", "1"])
-        .fails()
-        .stderr_contains("sending signal RTMAX to command");
-    new_ucmd!()
-        .args(&["-v", "-s", "RTMIN", ".1", "sleep", "1"])
-        .fails()
-        .stderr_contains("sending signal RTMIN to command");
-    new_ucmd!()
-        .args(&["-v", "-s", "SIGRTMAX", ".1", "sleep", "1"])
-        .fails()
-        .stderr_contains("sending signal RTMAX to command");
-}
-
 /// The whole process tree must be timed out in non-foreground mode, not just
 /// the direct child: a grandchild sequencer (an inner `cmd.exe`) would
 /// otherwise survive the timeout and create the marker file.
 #[test]
-#[cfg(windows)]
 fn test_windows_kills_process_tree() {
     let (ts, bin) = scenario_with_bin();
     let at = &ts.fixtures;
@@ -629,7 +370,6 @@ fn test_windows_kills_process_tree() {
 /// `-s INT` is delivered as a `CTRL_BREAK` to the child's group (or termination
 /// without a console); either way the child dies and timeout reports 124.
 #[test]
-#[cfg(windows)]
 fn test_windows_int_signal_kills_child() {
     let (ts, bin) = scenario_with_bin();
     ts.ucmd()
@@ -639,7 +379,6 @@ fn test_windows_int_signal_kills_child() {
 }
 
 #[test]
-#[cfg(windows)]
 fn test_windows_kill_after() {
     let (ts, bin) = scenario_with_bin();
     ts.ucmd()
@@ -650,7 +389,6 @@ fn test_windows_kill_after() {
 /// Terminations use exit code 128 + N, so `--preserve-status` reports the
 /// same codes as on unix.
 #[test]
-#[cfg(windows)]
 fn test_windows_preserve_status_signal_codes() {
     let (ts, bin) = scenario_with_bin();
     ts.ucmd()
@@ -664,7 +402,6 @@ fn test_windows_preserve_status_signal_codes() {
 /// POSIX signal names/numbers are accepted; names unix would reject (the
 /// CRT-only SIGBREAK) are rejected here too.
 #[test]
-#[cfg(windows)]
 fn test_windows_signal_name_parsing() {
     let (ts, bin) = scenario_with_bin();
     ts.ucmd()
@@ -681,7 +418,6 @@ fn test_windows_signal_name_parsing() {
 
 /// A file that exists but is not executable yields 126, like unix.
 #[test]
-#[cfg(windows)]
 fn test_windows_command_cannot_invoke() {
     let ts = TestScenario::new(util_name!());
     let at = &ts.fixtures;

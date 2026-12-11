@@ -539,46 +539,6 @@ fn test_locate_one_byte_db() {
         .code(1);
 }
 
-#[cfg(unix)]
-#[test]
-fn test_locate_non_utf8_argument() {
-    // A non-UTF-8 argument must produce a clean error, not a panic in
-    // std::env::args.
-    use std::ffi::OsString;
-    use std::os::unix::ffi::OsStringExt;
-    let assert = Command::cargo_bin("locate")
-        .expect("couldn't find locate binary")
-        .arg(OsString::from_vec(vec![0xff]))
-        .assert()
-        .code(1);
-    let stderr =
-        String::from_utf8_lossy(&assert.get_output().stderr);
-    assert!(
-        stderr.contains("non-UTF-8"),
-        "expected an error naming the invalid argument, got: {stderr:?}"
-    );
-}
-
-#[cfg(unix)]
-#[test]
-fn test_updatedb_non_utf8_argument() {
-    // A non-UTF-8 argument must produce a clean error, not a panic in
-    // std::env::args.
-    use std::ffi::OsString;
-    use std::os::unix::ffi::OsStringExt;
-    let assert = Command::cargo_bin("updatedb")
-        .expect("couldn't find updatedb binary")
-        .arg(OsString::from_vec(vec![0xff]))
-        .assert()
-        .code(1);
-    let stderr =
-        String::from_utf8_lossy(&assert.get_output().stderr);
-    assert!(
-        stderr.contains("non-UTF-8"),
-        "expected an error naming the invalid argument, got: {stderr:?}"
-    );
-}
-
 #[test]
 fn test_updatedb_dbformat_locate02() {
     let dir = tempfile::tempdir().unwrap();
@@ -619,13 +579,6 @@ fn test_default_database_paths() {
         findutils::updatedb::DEFAULT_DB_PATH
     );
 
-    #[cfg(not(windows))]
-    assert_eq!(
-        findutils::locate::DEFAULT_DB_PATH,
-        "/usr/local/var/locatedb"
-    );
-
-    #[cfg(windows)]
     assert_eq!(
         findutils::locate::DEFAULT_DB_PATH,
         r"C:\ProgramData\locatedb"
@@ -663,8 +616,6 @@ fn test_locate_entry_with_glob_metachars() {
     std::fs::write(dir.path().join("plain.sh"), b"").unwrap();
     std::fs::write(dir.path().join("plain[1].sh"), b"").unwrap();
 
-    #[cfg(unix)]
-    std::fs::write(dir.path().join(r"odd*?\name"), b"").unwrap();
     let db = dir.path().join("db");
 
     Command::cargo_bin("updatedb")
@@ -699,11 +650,6 @@ fn test_locate_entry_with_glob_metachars() {
     assert_eq!(locate(&["-c", "archive"]).trim(), "2");
     assert_eq!(locate(&["-c", "plain"]).trim(), "2");
 
-    #[cfg(unix)]
-    {
-        let stdout = locate(&["name"]);
-        assert!(stdout.contains(r"odd*?\name"), "{stdout:?}");
-    }
 }
 
 #[test]

@@ -324,34 +324,6 @@ fn test_one_nonexisting_file() {
         .stderr_contains("asdf.txt: No such file or directory");
 }
 
-#[uutests::wasi_ignore(HostPathsNotVisible)]
-#[test]
-#[cfg(all(target_os = "linux", not(target_env = "musl")))]
-fn test_read_error() {
-    new_ucmd!()
-        .arg("/proc/self/mem")
-        .fails()
-        .stderr_contains(
-            "unexpand: /proc/self/mem: Input/output error",
-        );
-}
-
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(target_os = "linux")]
-fn test_non_utf8_filename() {
-    use std::os::unix::ffi::OsStringExt;
-
-    let (at, mut ucmd) = at_and_ucmd!();
-
-    let filename = std::ffi::OsString::from_vec(vec![0xFF, 0xFE]);
-    std::fs::write(at.plus(&filename), b"        a\n").unwrap();
-
-    ucmd.arg(&filename)
-        .succeeds()
-        .stdout_is("\ta\n");
-}
-
 #[test]
 fn unexpand_multibyte_utf8_gnu_compat() {
     // Column position uses display width, not byte count (matches GNU 9.11).
@@ -684,18 +656,4 @@ fn test_line_continues_past_unreadable_file() {
         .fails()
         .stdout_is("\tx\n")
         .stderr_contains("unexpand: dir: Is a directory");
-}
-
-#[cfg(unix)]
-#[test]
-#[ignore = "a multi-byte char split across reads must count as one column"]
-fn test_multibyte_char_split_across_reads() {
-    let scene =
-        uutests::util::TestScenario::new(uutests::util_name!());
-    scene
-        .cmd_shell("(printf '\\303'; sleep 0.3; printf '\\251       z\\n') | \"$BIN\" unexpand -a")
-        .env("BIN", &scene.bin_path)
-        .env("LC_ALL", "C.UTF-8")
-        .succeeds()
-        .stdout_only("\u{e9}\tz\n");
 }

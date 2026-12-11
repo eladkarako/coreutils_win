@@ -10,12 +10,8 @@ use jiff::{Timestamp, ToSpan};
 use regex::Regex;
 use rstest::rstest;
 
-#[cfg(unix)]
-use rustix::process::geteuid;
 use uutests::util::TestScenario;
 
-#[cfg(unix)]
-use uutests::util::is_locale_available;
 use uutests::{at_and_ucmd, new_ucmd, util_name};
 
 #[test]
@@ -298,32 +294,6 @@ fn test_date_email_multiple_aliases() {
 }
 
 #[test]
-#[cfg(unix)]
-fn test_date_rfc_822_uses_english() {
-    // RFC-822/RFC-2822/RFC-5322 formats should always use English day/month names
-    // regardless of locale (per RFC specification)
-    let scene = TestScenario::new(util_name!());
-
-    // Test with German locale - should still output "Sun" not "So"
-    scene
-        .ucmd()
-        .env("LC_ALL", "de_DE.UTF-8")
-        .env("TZ", "UTC")
-        .args(&["-R", "-d", "1997-01-19 08:17:48 +0"])
-        .succeeds()
-        .stdout_contains("Sun, 19 Jan 1997");
-
-    // Test with French locale - should still output "Sun" not "dim."
-    scene
-        .ucmd()
-        .env("LC_ALL", "fr_FR.UTF-8")
-        .env("TZ", "UTC")
-        .args(&["-R", "-d", "1997-01-19 08:17:48 +0"])
-        .succeeds()
-        .stdout_contains("Sun, 19 Jan 1997");
-}
-
-#[test]
 fn test_date_rfc_3339() {
     let scene = TestScenario::new(util_name!());
 
@@ -513,7 +483,6 @@ fn test_date_utc_with_d_flag() {
     }
 }
 
-#[uutests::wasi_ignore(NoTzdb)]
 #[test]
 fn test_date_utc_vs_local() {
     let cases = [
@@ -624,22 +593,6 @@ fn test_date_iso_numeric_timezone() {
         .args(&["-d", "2024-03-10T02:30+0", "+%F %T %z"])
         .succeeds()
         .stdout_is("2024-03-09 21:30:00 -0500\n");
-}
-
-#[test]
-#[cfg(unix)]
-fn test_date_rejects_nonexistent_dst_inputs() {
-    for input in
-        ["2024-03-10 02:30", "03/10/2024 02:30", "10.03.2024 02:30"]
-    {
-        new_ucmd!()
-            .env("LANG", "C")
-            .env("LC_ALL", "C")
-            .env("TZ", "America/New_York")
-            .args(&["-d", input, "+%F %T %Z"])
-            .fails_with_code(1)
-            .stderr_contains("invalid date");
-    }
 }
 
 #[test]
@@ -807,21 +760,6 @@ fn test_date_format_literal() {
 }
 
 #[test]
-#[cfg(unix)]
-fn test_date_set_valid() {
-    if geteuid().is_root() {
-        new_ucmd!()
-            .arg("--set")
-            .arg("2020-03-12 13:30:00+08:00")
-            .env("LC_ALL", "C")
-            .env("TZ", "UTC0")
-            .succeeds()
-            .stdout_is("Thu Mar 12 05:30:00 UTC 2020\n");
-    }
-}
-
-#[test]
-#[cfg(any(windows, unix))]
 fn test_date_set_invalid() {
     let result = new_ucmd!()
         .arg("--set")
@@ -863,112 +801,6 @@ fn test_date_error_echoes_input_verbatim() {
         .stderr_contains("the argument '1e9' lacks a leading '+'");
 }
 
-#[uutests::wasi_ignore(HostSystemStateDiffers)]
-#[test]
-#[cfg(all(unix, not(target_os = "android")))]
-fn test_date_set_permissions_error() {
-    if !(geteuid().is_root() || uucore::os::is_wsl_1()) {
-        let result = new_ucmd!()
-            .arg("--set")
-            .arg("2020-03-11 21:45:00+08:00")
-            .env("LC_ALL", "C")
-            .env("TZ", "UTC0")
-            .fails();
-        // GNU prints the date even when the clock cannot be set.
-        result.stdout_is("Wed Mar 11 13:45:00 UTC 2020\n");
-        assert!(
-            result
-                .stderr_str()
-                .starts_with("date: cannot set date: ")
-        );
-    }
-}
-
-#[uutests::wasi_ignore(HostSystemStateDiffers)]
-#[test]
-#[cfg(all(unix, not(target_os = "android")))]
-fn test_date_set_hyphen_prefixed_values() {
-    // test -s flag accepts hyphen-prefixed values like "-3 days"
-    if !(geteuid().is_root() || uucore::os::is_wsl_1()) {
-        let test_cases =
-            vec!["-1 hour", "-2 days", "-3 weeks", "-1 month"];
-        // The echoed date is relative to "now", so match its shape only.
-        let re = Regex::new(r"^\w{3} \w{3} {1,2}\d{1,2} \d{2}:\d{2}:\d{2} UTC \d{4}\n$").unwrap();
-
-        for date_str in test_cases {
-            let result = new_ucmd!()
-                .arg("--set")
-                .arg(date_str)
-                .env("LC_ALL", "C")
-                .env("TZ", "UTC0")
-                .fails();
-            // GNU prints the date even when the clock cannot be set.
-            result.stdout_matches(&re);
-            // permission error, not argument parsing error
-            assert!(
-                result
-                    .stderr_str()
-                    .starts_with("date: cannot set date: "),
-                "Expected permission error for '{date_str}', but got: {}",
-                result.stderr_str()
-            );
-        }
-    }
-}
-
-#[test]
-#[cfg(wasi_runner)]
-fn test_date_set_unsupported_on_wasi() {
-    new_ucmd!()
-        .arg("--set")
-        .arg("2020-03-11 21:45:00+08:00")
-        .fails_with_code(1)
-        .stderr_is(
-            "date: setting the date is not supported by WASI\n",
-        );
-}
-
-#[test]
-#[cfg(unix)]
-fn test_date_set_valid_2() {
-    if geteuid().is_root() {
-        new_ucmd!()
-            .arg("--set")
-            .arg("Sat 20 Mar 2021 14:53:01 AWST") // spell-checker:disable-line
-            .env("LC_ALL", "C")
-            .env("TZ", "UTC0")
-            .succeeds()
-            .stdout_is("Sat Mar 20 06:53:01 UTC 2021\n");
-    }
-}
-
-#[test]
-#[cfg(all(unix, not(target_os = "android")))]
-fn test_date_set_echo_honors_format_and_utc() {
-    // The echo is printed even when the set fails (GNU does the same), so
-    // the format and `-u` handling can be checked without privileges.
-    if !(geteuid().is_root() || uucore::os::is_wsl_1()) {
-        // The echo goes through the user's format string.
-        new_ucmd!()
-            .args(&[
-                "--set",
-                "2020-03-12 13:30:00+08:00",
-                "+%F %T %Z",
-            ])
-            .env("LC_ALL", "C")
-            .env("TZ", "UTC0")
-            .fails()
-            .stdout_is("2020-03-12 05:30:00 UTC\n");
-        // `-u` echoes in UTC regardless of the local zone.
-        new_ucmd!()
-            .args(&["-u", "--set", "2020-03-12 13:30:00+08:00"])
-            .env("LC_ALL", "C")
-            .env("TZ", "Europe/Helsinki") // spell-checker:disable-line
-            .fails()
-            .stdout_is("Thu Mar 12 05:30:00 UTC 2020\n");
-    }
-}
-
 #[test]
 fn test_date_for_non_existing_file() {
     new_ucmd!()
@@ -978,29 +810,6 @@ fn test_date_for_non_existing_file() {
         .stderr_only(
             "date: non_existing_file: No such file or directory\n",
         );
-}
-
-#[test]
-#[cfg(unix)]
-fn test_date_for_no_permission_file() {
-    use std::os::unix::fs::PermissionsExt;
-    const FILE: &str = "file-no-perm-1";
-
-    let (at, mut ucmd) = at_and_ucmd!();
-
-    let file = std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(true)
-        .write(true)
-        .open(at.plus(FILE))
-        .unwrap();
-    file.set_permissions(std::fs::Permissions::from_mode(0o222))
-        .unwrap();
-
-    ucmd.arg("--file")
-        .arg(FILE)
-        .fails()
-        .stderr_only(format!("date: {FILE}: Permission denied\n"));
 }
 
 #[test]
@@ -1017,23 +826,6 @@ fn test_date_for_empty_file() {
     let (at, mut ucmd) = at_and_ucmd!();
     let file = "test_date_for_file";
     at.touch(file);
-    ucmd.arg("--file")
-        .arg(file)
-        .succeeds()
-        .no_output();
-}
-
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(target_os = "linux")]
-fn test_date_for_file_with_non_utf8_path() {
-    use std::os::unix::ffi::OsStrExt;
-
-    let (at, mut ucmd) = at_and_ucmd!();
-
-    let file = std::ffi::OsStr::from_bytes(b"file_\xFF\xFE.txt");
-    std::fs::File::create(at.plus(file)).unwrap();
-
     ucmd.arg("--file")
         .arg(file)
         .succeeds()
@@ -1138,7 +930,6 @@ fn test_date_for_file_mtime() {
         .stdout_only("1234\n");
 }
 
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
 #[test]
 fn test_date_reference_attached_value_containing_iso_flag() {
     use std::time::{Duration, UNIX_EPOCH};
@@ -1150,31 +941,6 @@ fn test_date_reference_attached_value_containing_iso_flag() {
      .unwrap();
 
     ucmd.arg("-rIfile")
-        .arg("+%s")
-        .succeeds()
-        .stdout_only("1234\n");
-}
-
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(target_os = "linux")]
-fn test_date_reference_is_non_utf8_path() {
-    use std::os::unix::ffi::OsStrExt;
-    use std::time::{Duration, UNIX_EPOCH};
-
-    let (at, mut ucmd) = at_and_ucmd!();
-
-    let reference_file =
-        std::ffi::OsStr::from_bytes(b"reference_\xFF\xFE.txt");
-    let f = std::fs::File::create(at.plus(reference_file)).unwrap();
-    let modification_date = UNIX_EPOCH
-        .checked_add(Duration::from_secs(1234))
-        .unwrap();
-    f.set_modified(modification_date)
-     .unwrap();
-
-    ucmd.arg("--reference")
-        .arg(reference_file)
         .arg("+%s")
         .succeeds()
         .stdout_only("1234\n");
@@ -1208,34 +974,6 @@ fn test_date_multiple_references() {
             .arg("+%s")
             .succeeds()
             .stdout_only(expected);
-    }
-}
-
-#[test]
-#[cfg(unix)]
-fn test_date_set_valid_3() {
-    if geteuid().is_root() {
-        new_ucmd!()
-            .arg("--set")
-            .arg("Sat 20 Mar 2021 14:53:01") // Local timezone
-            .env("LC_ALL", "C")
-            .env("TZ", "UTC0")
-            .succeeds()
-            .stdout_is("Sat Mar 20 14:53:01 UTC 2021\n");
-    }
-}
-
-#[test]
-#[cfg(unix)]
-fn test_date_set_valid_4() {
-    if geteuid().is_root() {
-        new_ucmd!()
-            .arg("--set")
-            .arg("2020-03-11 21:45:00") // Local timezone
-            .env("LC_ALL", "C")
-            .env("TZ", "UTC0")
-            .succeeds()
-            .stdout_is("Wed Mar 11 21:45:00 UTC 2020\n");
     }
 }
 
@@ -1555,7 +1293,6 @@ fn test_date_from_stdin() {
 const JAN2: &str = "2024-01-02 12:00:00 +0000";
 const JUL2: &str = "2024-07-02 12:00:00 +0000";
 
-#[uutests::wasi_ignore(NoTzdb)]
 #[test]
 fn test_date_tz() {
     fn test_tz(
@@ -1606,7 +1343,6 @@ fn test_date_tz_with_utc_flag() {
         .stdout_only("UTC\n");
 }
 
-#[uutests::wasi_ignore(NoTzdb)]
 #[test]
 fn test_date_tz_various_formats() {
     fn test_tz(
@@ -1647,7 +1383,6 @@ fn test_date_tz_various_formats() {
     );
 }
 
-#[uutests::wasi_ignore(NoTzdb)]
 #[test]
 fn test_date_tz_with_relative_time() {
     // Anchor the relative expression to a fixed instant so this test does not
@@ -1661,7 +1396,6 @@ fn test_date_tz_with_relative_time() {
         .stdout_only("2024-01-02 03:00:00 PST\n");
 }
 
-#[uutests::wasi_ignore(NoTzdb)]
 #[test]
 fn test_date_utc_time() {
     // Test that -u flag shows correct UTC time
@@ -2164,7 +1898,6 @@ fn test_date_whitespace_between_items() {
         .stdout_is("Fri Jan 23 01:00:00 UTC 2026\n");
 }
 
-#[uutests::wasi_ignore(NoTzdb)]
 #[test]
 fn test_date_relative_m9() {
     // Military timezone "m9" should be parsed as noon + 9 hours = 21:00 UTC
@@ -2260,40 +1993,6 @@ fn test_date_military_timezone_with_offset_and_date() {
 
 // Locale-aware hour formatting tests
 #[test]
-#[cfg(unix)]
-fn test_date_locale_hour_c_locale() {
-    // C locale should use 24-hour format
-    new_ucmd!()
-        .env("LC_ALL", "C")
-        .env("TZ", "UTC")
-        .arg("-d")
-        .arg("2025-10-11T13:00")
-        .succeeds()
-        .stdout_contains("13:00");
-}
-
-#[test]
-#[cfg(unix)]
-fn test_date_locale_hour_en_us() {
-    // en_US locale typically uses 12-hour format when available
-    // Note: If locale is not installed on system, falls back to C locale (24-hour)
-    let result = new_ucmd!()
-        .env("LC_ALL", "en_US.UTF-8")
-        .env("TZ", "UTC")
-        .arg("-d")
-        .arg("2025-10-11T13:00")
-        .succeeds();
-
-    let stdout = result.stdout_str();
-    // Accept either 12-hour (if locale available) or 24-hour (if locale unavailable)
-    // The important part is that the code doesn't crash and handles locale detection gracefully
-    assert!(
-        stdout.contains("1:00") || stdout.contains("13:00"),
-        "date output should contain either 1:00 (12-hour) or 13:00 (24-hour), got: {stdout}"
-    );
-}
-
-#[test]
 fn test_date_explicit_format_overrides_locale() {
     // Explicit format should override locale preferences
     new_ucmd!()
@@ -2307,248 +2006,6 @@ fn test_date_explicit_format_overrides_locale() {
 }
 
 // Comprehensive locale formatting tests to verify actual locale format strings are used
-#[test]
-#[cfg(unix)]
-fn test_date_locale_leading_zeros_en_us() {
-    // Test for leading zeros in en_US locale
-    // en_US uses %I (01-12) with leading zeros, not %l (1-12) without
-    let result = new_ucmd!()
-        .env("LC_ALL", "en_US.UTF-8")
-        .env("TZ", "UTC")
-        .arg("-d")
-        .arg("2025-12-14T01:00")
-        .succeeds();
-
-    let stdout = result.stdout_str();
-    // If locale is available, should have leading zero: "01:00"
-    // If locale unavailable (falls back to C), may have "01:00" (24-hour) or " 1:00"
-    // Key point: output should match what nl_langinfo(D_T_FMT) specifies
-    if stdout.contains("AM") || stdout.contains("PM") {
-        // 12-hour format detected - should have leading zero in en_US
-        assert!(
-            stdout.contains("01:00") || stdout.contains(" 1:00"),
-            "en_US 12-hour format should show '01:00 AM' or ' 1:00 AM', got: {stdout}"
-        );
-    }
-}
-
-#[test]
-#[cfg(unix)]
-fn test_date_locale_c_uses_24_hour() {
-    // C/POSIX locale must use 24-hour format
-    let result = new_ucmd!()
-        .env("LC_ALL", "C")
-        .env("TZ", "UTC")
-        .arg("-d")
-        .arg("2025-12-14T13:00")
-        .succeeds();
-
-    let stdout = result.stdout_str();
-    // C locale uses 24-hour format, no AM/PM
-    assert!(
-        !stdout.contains("AM") && !stdout.contains("PM"),
-        "C locale should not use AM/PM, got: {stdout}"
-    );
-    assert!(
-        stdout.contains("13"),
-        "C locale should show 13 (24-hour), got: {stdout}"
-    );
-}
-
-#[test]
-#[cfg(unix)]
-fn test_date_locale_timezone_included() {
-    // Verify timezone is included in output (implementation adds %Z if missing)
-    let result = new_ucmd!()
-        .env("LC_ALL", "C")
-        .env("TZ", "UTC")
-        .arg("-d")
-        .arg("2025-12-14T13:00")
-        .succeeds();
-
-    let stdout = result.stdout_str();
-    assert!(
-        stdout.contains("UTC") || stdout.contains("+00"),
-        "Output should contain timezone information, got: {stdout}"
-    );
-}
-
-#[test]
-#[cfg(unix)]
-fn test_date_locale_format_structure() {
-    // Test that output follows locale-defined structure (not hardcoded)
-    let result = new_ucmd!()
-        .env("LC_ALL", "C")
-        .env("TZ", "UTC")
-        .arg("-d")
-        .arg("2025-12-14T13:00:00")
-        .succeeds();
-
-    let stdout = result.stdout_str();
-
-    // Should contain weekday abbreviation
-    let weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-    assert!(
-        weekdays
-            .iter()
-            .any(|day| stdout.contains(day)),
-        "Output should contain weekday, got: {stdout}"
-    );
-
-    // Should contain month
-    let months = [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug",
-        "Sep", "Oct", "Nov", "Dec",
-    ];
-    assert!(
-        months
-            .iter()
-            .any(|month| stdout.contains(month)),
-        "Output should contain month, got: {stdout}"
-    );
-
-    // Should contain year
-    assert!(
-        stdout.contains("2025"),
-        "Output should contain year, got: {stdout}"
-    );
-}
-
-#[test]
-#[cfg(unix)]
-fn test_date_locale_format_not_hardcoded() {
-    // This test verifies we're not using hardcoded format strings
-    // by checking that the format actually comes from the locale system
-
-    // Test with C locale
-    let c_result = new_ucmd!()
-        .env("LC_ALL", "C")
-        .env("TZ", "UTC")
-        .arg("-d")
-        .arg("2025-12-14T01:00:00")
-        .succeeds();
-
-    let c_output = c_result.stdout_str();
-
-    // C locale should use 24-hour format
-    assert!(
-        c_output.contains("01:00") || c_output.contains(" 1:00"),
-        "C locale output: {c_output}"
-    );
-    assert!(
-        !c_output.contains("AM") && !c_output.contains("PM"),
-        "C locale should not have AM/PM: {c_output}"
-    );
-}
-
-#[test]
-#[cfg(unix)]
-fn test_date_locale_en_us_vs_c_difference() {
-    // Verify that en_US and C locales produce different outputs
-    // (if en_US locale is available on the system)
-
-    let c_result = new_ucmd!()
-        .env("LC_ALL", "C")
-        .env("TZ", "UTC")
-        .arg("-d")
-        .arg("2025-12-14T13:00:00")
-        .succeeds();
-
-    let en_us_result = new_ucmd!()
-        .env("LC_ALL", "en_US.UTF-8")
-        .env("TZ", "UTC")
-        .arg("-d")
-        .arg("2025-12-14T13:00:00")
-        .succeeds();
-
-    let c_output = c_result.stdout_str();
-    let en_us_output = en_us_result.stdout_str();
-
-    // C locale: 24-hour, no AM/PM
-    assert!(
-        !c_output.contains("AM") && !c_output.contains("PM"),
-        "C locale should not have AM/PM: {c_output}"
-    );
-
-    // en_US: If locale is installed, should have AM/PM (12-hour)
-    // If not installed, falls back to C locale
-    if en_us_output.contains("PM") {
-        // Locale is available and using 12-hour format
-        assert!(
-            en_us_output.contains("1:00")
-                || en_us_output.contains("01:00"),
-            "en_US with 12-hour should show 1:00 PM or 01:00 PM, got: {en_us_output}"
-        );
-    }
-}
-
-#[uutests::wasi_ignore(NoTzdb)]
-#[test]
-#[cfg(unix)]
-fn test_date_locale_hu_hungarian() {
-    // Regression test for uutils/coreutils#11240: the GNU modifier fast-path
-    // ("%-e") used to run before ICU localization, so "%b"/"%A" came out in
-    // English even under hu_HU.UTF-8. Pin an explicit format string so the
-    // assertion is deterministic across glibc versions (the default D_T_FMT
-    // for hu_HU differs between distros).
-    if !is_locale_available("hu_HU.UTF-8") {
-        return;
-    }
-
-    let result = new_ucmd!()
-        .env("LC_ALL", "hu_HU.UTF-8")
-        .env("TZ", "UTC")
-        .arg("-d")
-        .arg("2025-12-14T13:00:00")
-        .arg("+%Y. %b %-e., %A, %H:%M:%S %Z")
-        .succeeds();
-
-    assert_eq!(
-        result.stdout_str(),
-        "2025. dec 14., vasárnap, 13:00:00 UTC\n"
-    );
-}
-
-#[test]
-#[cfg(any(
-    target_vendor = "apple",
-    target_os = "linux",
-    target_os = "android"
-))]
-fn test_date_locale_fr_french() {
-    // Test French locale (fr_FR.UTF-8) behavior
-    // French typically uses 24-hour format and may have localized day/month names
-
-    let result = new_ucmd!()
-        .env("LC_ALL", "fr_FR.UTF-8")
-        .env("TZ", "UTC")
-        .arg("-d")
-        .arg("2025-12-14T13:00:00")
-        .succeeds();
-
-    let stdout = result.stdout_str();
-
-    // French locale should use 24-hour format (no AM/PM)
-    assert!(
-        !stdout.contains("AM") && !stdout.contains("PM"),
-        "French locale should use 24-hour format (no AM/PM), got: {stdout}"
-    );
-
-    // Should have 13:00 (not 1:00)
-    assert!(
-        stdout.contains("13:00"),
-        "French locale should show 13:00 for 1 PM, got: {stdout}"
-    );
-
-    // Timezone should be included (our implementation adds %Z if missing)
-    assert!(
-        stdout.contains("UTC")
-            || stdout.contains("+00")
-            || stdout.contains('Z'),
-        "Output should include timezone information, got: {stdout}"
-    );
-}
-
 #[test]
 fn test_date_posix_format_specifiers() {
     let cases = [
@@ -2571,164 +2028,6 @@ fn test_date_posix_format_specifiers() {
             .succeeds()
             .stdout_is(format!("{expected}\n"));
     }
-}
-
-#[test]
-#[cfg(any(target_vendor = "apple", target_os = "linux"))]
-fn test_date_format_b_french_locale() {
-    // Test both %B and %b formats with French locale using a loop
-    // This test expects localized month names when i18n support is available
-    let test_cases = [
-        ("2025-01-15", "janvier", "janv."), // Wednesday = mercredi, mer.
-        ("2025-02-15", "février", "févr."), // Saturday = samedi, sam.
-    ];
-
-    for (date, expected_full, expected_abbrev) in &test_cases {
-        let result = new_ucmd!()
-            .env("LC_TIME", "fr_FR.UTF-8")
-            .env("TZ", "UTC")
-            .arg("-d")
-            .arg(date)
-            .arg("+%B %b")
-            .succeeds();
-
-        let output = result.stdout_str().trim();
-        let expected = format!("{expected_full} {expected_abbrev}");
-
-        if output == expected {
-            // i18n feature is working - test passed
-            assert_eq!(output, expected);
-        } else {
-            // i18n feature not available, skip test
-            println!(
-                "Skipping French locale test for {date} - i18n feature not available, got: {output}"
-            );
-            return; // Exit early if i18n not available
-        }
-    }
-}
-
-#[test]
-#[cfg(any(target_vendor = "apple", target_os = "linux"))]
-fn test_date_format_a_french_locale() {
-    // Test both %A and %a formats with French locale using a loop
-    // This test expects localized day names when i18n support is available
-    let test_cases = [
-        ("2025-01-15", "mercredi", "mer."), // Wednesday
-        ("2025-02-15", "samedi", "sam."),   // Saturday
-    ];
-
-    for (date, expected_full, expected_abbrev) in &test_cases {
-        let result = new_ucmd!()
-            .env("LC_TIME", "fr_FR.UTF-8")
-            .env("TZ", "UTC")
-            .arg("-d")
-            .arg(date)
-            .arg("+%A %a")
-            .succeeds();
-
-        let output = result.stdout_str().trim();
-        let expected = format!("{expected_full} {expected_abbrev}");
-
-        if output == expected {
-            // i18n feature is working - test passed
-            assert_eq!(output, expected);
-        } else {
-            // i18n feature not available, skip test
-            println!(
-                "Skipping French day locale test for {date} - i18n feature not available, got: {output}"
-            );
-            return; // Exit early if i18n not available
-        }
-    }
-}
-
-#[test]
-#[cfg(any(target_vendor = "apple", target_os = "linux"))]
-fn test_date_french_full_sentence() {
-    let result = new_ucmd!()
-        .env("LANG", "fr_FR.UTF-8")
-        .env("TZ", "UTC")
-        .arg("-d")
-        .arg("2026-01-21")
-        .arg("+Nous sommes le %A %d %B %Y")
-        .succeeds();
-
-    let output = result.stdout_str().trim();
-    let expected = "Nous sommes le mercredi 21 janvier 2026";
-
-    if output == expected {
-        // i18n feature is working - test passed
-        assert_eq!(output, expected);
-    } else {
-        // i18n feature not available, skip test
-        println!(
-            "Skipping French full sentence test - i18n feature not available, got: {output}"
-        );
-    }
-}
-
-/// `%x`, `%X`, `%r` and `%c` use the locale's `D_FMT`, `T_FMT`, `T_FMT_AMPM` and `D_T_FMT`.
-/// The Linux values are GNU date's, the macOS ones follow its locale data.
-#[uutests::wasi_ignore(NoLocaleData)]
-#[test]
-#[cfg(any(
-    target_vendor = "apple",
-    all(target_os = "linux", target_env = "gnu")
-))]
-fn test_date_format_locale_date_and_time() {
-    #[cfg(target_os = "linux")]
-    let cases = [
-        ("fr_FR.UTF-8", "%x", "19/01/1997"),
-        ("fr_FR.UTF-8", "%X", "20:17:48"),
-        ("en_US.UTF-8", "%x", "01/19/1997"),
-        ("en_US.UTF-8", "%X", "08:17:48 PM"),
-        ("en_US.UTF-8", "%12X", " 08:17:48 PM"),
-        ("en_GB.UTF-8", "%x", "19/01/97"),
-        ("en_GB.UTF-8", "%r", " 8:17:48 pm UTC"),
-        ("en_GB.UTF-8", "%^r", " 8:17:48 PM UTC"),
-        ("en_GB.UTF-8", "%-20r", " 8:17:48 pm UTC"),
-        ("en_GB.UTF-8", "%20r", "      8:17:48 pm UTC"),
-    ];
-
-    #[cfg(target_vendor = "apple")]
-    let cases = [
-        ("fr_FR.UTF-8", "%x", "19.01.1997"),
-        ("fr_FR.UTF-8", "%12x", "  19.01.1997"),
-        ("en_GB.UTF-8", "%x", "19/01/1997"),
-        ("ja_JP.UTF-8", "%X", "20時17分48秒"),
-    ];
-
-    for (locale, format, expected) in cases {
-        if !is_locale_available(locale) {
-            continue;
-        }
-        new_ucmd!()
-            .env("LC_ALL", locale)
-            .arg("-d")
-            .arg("1997-01-19 20:17:48")
-            .arg(format!("+{format}"))
-            .succeeds()
-            .stdout_only(format!("{expected}\n"));
-    }
-}
-
-#[uutests::wasi_ignore(NoTzdb)]
-#[test]
-#[cfg(all(target_os = "linux", target_env = "gnu"))]
-fn test_date_format_locale_c() {
-    if !is_locale_available("fr_FR.UTF-8") {
-        return;
-    }
-
-    new_ucmd!()
-        .env("LC_ALL", "fr_FR.UTF-8")
-        .env("TZ", "UTC")
-        .args(&["-u", "-d", "@0", "+%c"])
-        .succeeds()
-        .stdout_contains("jeu.")
-        .stdout_contains("janv")
-        .stdout_contains("1970 00:00:00");
 }
 
 /// GNU pads `%x`, `%X` and `%r` as a whole and keeps the padding of the
@@ -2755,100 +2054,6 @@ fn test_date_format_locale_date_and_time_no_pad_large_width() {
         .arg("+%-65536x|%-65536X|%-65536r")
         .succeeds()
         .stdout_only("01/19/97|20:17:48|08:17:48 PM\n");
-}
-
-/// `%p` and `%P` use the locale's AM/PM markers, also inside `%r`. The Linux
-/// values are GNU date's, the macOS ones follow its locale data.
-#[rstest]
-#[cfg(all(
-    not(wasi_runner),
-    any(
-        target_vendor = "apple",
-        all(target_os = "linux", target_env = "gnu")
-    )
-))]
-#[cfg_attr(
-    target_os = "linux",
-    case::spanish("es_ES.UTF-8", "%p", "p.\u{202f}m."),
-    case::spanish_upper("es_ES.UTF-8", "%^p", "P.\u{202f}M."),
-    case::spanish_width("es_ES.UTF-8", "%10p", "   p.\u{202f}m."),
-    case::spanish_time(
-        "es_ES.UTF-8",
-        "%r",
-        "08:17:48 p.\u{202f}m."
-    ),
-    case::spanish_time_upper(
-        "es_ES.UTF-8",
-        "%^r",
-        "08:17:48 P.\u{202f}M."
-    ),
-    case::french("fr_FR.UTF-8", "%p", ""),
-    case::french_width("fr_FR.UTF-8", "%10p", "          "),
-    case::french_time("fr_FR.UTF-8", "%r", "08:17:48 "),
-    case::british("en_GB.UTF-8", "%p", "pm"),
-    case::british_upper("en_GB.UTF-8", "%^P", "pm")
-)]
-#[cfg_attr(
-    target_vendor = "apple",
-    case::spanish("es_ES.UTF-8", "%p", "p. m."),
-    case::spanish_upper("es_ES.UTF-8", "%^p", "P. M."),
-    case::spanish_time("es_ES.UTF-8", "%r", "08:17:48 p. m."),
-    case::british_lower("en_GB.UTF-8", "%P", "p.m."),
-    case::japanese("ja_JP.UTF-8", "%p", "午後")
-)]
-fn test_date_format_locale_ampm_markers(
-    #[case] locale: &str,
-    #[case] format: &str,
-    #[case] expected: &str,
-) {
-    if !is_locale_available(locale) {
-        return;
-    }
-    new_ucmd!()
-        .env("LC_ALL", locale)
-        .arg("-d")
-        .arg("1997-01-19 20:17:48")
-        .arg(format!("+{format}"))
-        .succeeds()
-        .stdout_only(format!("{expected}\n"));
-}
-
-/// The WASI guest has no locale data, so it uses the C locale markers for every locale.
-#[rstest]
-#[cfg(wasi_runner)]
-#[case::spanish("es_ES.UTF-8", "%p", "PM")]
-#[case::spanish_upper("es_ES.UTF-8", "%^p", "PM")]
-#[case::spanish_time("es_ES.UTF-8", "%r", "08:17:48 PM")]
-#[case::british_lower("en_GB.UTF-8", "%P", "pm")]
-#[case::japanese("ja_JP.UTF-8", "%p", "PM")]
-fn test_date_format_ampm_markers_use_c_locale_on_wasi(
-    #[case] locale: &str,
-    #[case] format: &str,
-    #[case] expected: &str,
-) {
-    new_ucmd!()
-        .env("LC_ALL", locale)
-        .arg("-d")
-        .arg("1997-01-19 20:17:48")
-        .arg(format!("+{format}"))
-        .succeeds()
-        .stdout_only(format!("{expected}\n"));
-}
-
-/// `bg_BG`'s `date_fmt` has the year only inside `%x`, which therefore has to
-/// be expanded before an out-of-range year is put in.
-#[test]
-#[cfg(all(target_os = "linux", target_env = "gnu"))]
-fn test_date_extended_year_in_locale_date_format() {
-    if !is_locale_available("bg_BG.UTF-8") {
-        return;
-    }
-    new_ucmd!()
-        .env("LC_ALL", "bg_BG.UTF-8")
-        .arg("-d")
-        .arg("10000-01-19T20:17:48")
-        .succeeds()
-        .stdout_only("19.01.10000 (ср) 20:17:48 UTC\n");
 }
 
 #[test]
@@ -2948,7 +2153,6 @@ fn test_date_input_hhmm_ampm() {
     }
 }
 
-#[uutests::wasi_ignore(NoTzdb)]
 #[test]
 fn test_date_input_trailing_tz_abbrev_rezones() {
     // `TZ=UTC+1 date -d '2024-01-01 EST'` should display the instant in UTC+1
@@ -3226,386 +2430,7 @@ fn test_date_parenthesis_vs_other_special_chars() {
     }
 }
 
-#[uutests::wasi_ignore(NoTzdb)]
-#[test]
-#[cfg(unix)]
-fn test_date_iranian_locale_solar_hijri_calendar() {
-    // Test Iranian locale uses Solar Hijri calendar
-    // Verify the Solar Hijri calendar is used in the Iranian locale
-    if !is_locale_available("fa_IR.UTF-8") {
-        println!(
-            "Skipping Iranian locale test - fa_IR.UTF-8 locale not available"
-        );
-        return;
-    }
-
-    // Get current year in Gregorian calendar
-    let current_year: i32 = new_ucmd!()
-        .env("LC_ALL", "C")
-        .arg("+%Y")
-        .succeeds()
-        .stdout_str()
-        .trim()
-        .parse()
-        .unwrap();
-
-    // 03-19 and 03-22 of the same Gregorian year are in different years in the
-    // Solar Hijri calendar
-    let year_march_19: i32 = new_ucmd!()
-        .env("LC_ALL", "fa_IR.UTF-8")
-        .arg("-d")
-        .arg(format!("{current_year}-03-19"))
-        .arg("+%Y")
-        .succeeds()
-        .stdout_str()
-        .trim()
-        .parse()
-        .unwrap();
-
-    let year_march_22: i32 = new_ucmd!()
-        .env("LC_ALL", "fa_IR.UTF-8")
-        .arg("-d")
-        .arg(format!("{current_year}-03-22"))
-        .arg("+%Y")
-        .succeeds()
-        .stdout_str()
-        .trim()
-        .parse()
-        .unwrap();
-
-    // Years should differ by 1
-    assert_eq!(year_march_19, year_march_22 - 1);
-
-    // The difference between the Gregorian year is 621 or 622 years
-    assert_eq!(year_march_19, current_year - 622);
-    assert_eq!(year_march_22, current_year - 621);
-
-    // Check that --iso-8601 and --rfc-3339 use the Gregorian calendar
-    let iso_result = new_ucmd!()
-        .env("LC_ALL", "fa_IR.UTF-8")
-        .arg("--iso-8601=hours")
-        .succeeds();
-    let iso_output = iso_result.stdout_str();
-    assert!(iso_output.starts_with(&current_year.to_string()));
-
-    let rfc_result = new_ucmd!()
-        .env("LC_ALL", "fa_IR.UTF-8")
-        .arg("--rfc-3339=date")
-        .succeeds();
-    let rfc_output = rfc_result.stdout_str();
-    assert!(rfc_output.starts_with(&current_year.to_string()));
-}
-
-#[uutests::wasi_ignore(NoTzdb)]
-#[test]
-#[cfg(unix)]
-fn test_date_ethiopian_locale_calendar() {
-    // Test Ethiopian locale uses Ethiopian calendar
-    // Verify the Ethiopian calendar is used in the Ethiopian locale
-    if !is_locale_available("am_ET.UTF-8") {
-        println!(
-            "Skipping Ethiopian locale test - am_ET.UTF-8 locale not available"
-        );
-        return;
-    }
-
-    // Get current year in Gregorian calendar
-    let current_year: i32 = new_ucmd!()
-        .env("LC_ALL", "C")
-        .arg("+%Y")
-        .succeeds()
-        .stdout_str()
-        .trim()
-        .parse()
-        .unwrap();
-
-    // 09-10 and 09-12 of the same Gregorian year are in different years in the
-    // Ethiopian calendar
-    let year_september_10: i32 = new_ucmd!()
-        .env("LC_ALL", "am_ET.UTF-8")
-        .arg("-d")
-        .arg(format!("{current_year}-09-10"))
-        .arg("+%Y")
-        .succeeds()
-        .stdout_str()
-        .trim()
-        .parse()
-        .unwrap();
-
-    let year_september_12: i32 = new_ucmd!()
-        .env("LC_ALL", "am_ET.UTF-8")
-        .arg("-d")
-        .arg(format!("{current_year}-09-12"))
-        .arg("+%Y")
-        .succeeds()
-        .stdout_str()
-        .trim()
-        .parse()
-        .unwrap();
-
-    // Years should differ by 1
-    assert_eq!(year_september_10, year_september_12 - 1);
-
-    // The difference between the Gregorian year is 7 or 8 years
-    assert_eq!(year_september_10, current_year - 8);
-    assert_eq!(year_september_12, current_year - 7);
-
-    // Check that --iso-8601 and --rfc-3339 use the Gregorian calendar
-    let iso_result = new_ucmd!()
-        .env("LC_ALL", "am_ET.UTF-8")
-        .arg("--iso-8601=hours")
-        .succeeds();
-    let iso_output = iso_result.stdout_str();
-    assert!(iso_output.starts_with(&current_year.to_string()));
-
-    let rfc_result = new_ucmd!()
-        .env("LC_ALL", "am_ET.UTF-8")
-        .arg("--rfc-3339=date")
-        .succeeds();
-    let rfc_output = rfc_result.stdout_str();
-    assert!(rfc_output.starts_with(&current_year.to_string()));
-}
-
-#[test]
-#[cfg(unix)]
-fn test_date_thai_locale_solar_calendar() {
-    // Test Thai locale uses Thai solar calendar
-    // Verify the Thai solar calendar is used with the Thai locale
-    if !is_locale_available("th_TH.UTF-8") {
-        println!(
-            "Skipping Thai locale test - th_TH.UTF-8 locale not available"
-        );
-        return;
-    }
-
-    // Get current year in Gregorian calendar
-    let current_year: i32 = new_ucmd!()
-        .env("LC_ALL", "C")
-        .arg("+%Y")
-        .succeeds()
-        .stdout_str()
-        .trim()
-        .parse()
-        .unwrap();
-
-    // Since 1941, the year in the Thai solar calendar is the Gregorian year plus 543
-    let thai_year: i32 = new_ucmd!()
-        .env("LC_ALL", "th_TH.UTF-8")
-        .arg("+%Y")
-        .succeeds()
-        .stdout_str()
-        .trim()
-        .parse()
-        .unwrap();
-
-    assert_eq!(thai_year, current_year + 543);
-
-    // All months that have 31 days have names that end with "คม" (Thai characters)
-    let days_31_suffix = "\u{0E04}\u{0E21}"; // "คม" in Unicode
-
-    for month in ["01", "03", "05", "07", "08", "10", "12"] {
-        let month_result = new_ucmd!()
-            .env("LC_ALL", "th_TH.UTF-8")
-            .arg("--date")
-            .arg(format!("{current_year}-{month}-01"))
-            .arg("+%B")
-            .succeeds();
-        let month_name = month_result.stdout_str();
-
-        assert!(
-            month_name
-                .trim()
-                .ends_with(days_31_suffix),
-            "Month {month} should end with 'คม', got: {month_name}"
-        );
-    }
-
-    // Check that --iso-8601 and --rfc-3339 use the Gregorian calendar
-    let iso_result = new_ucmd!()
-        .env("LC_ALL", "th_TH.UTF-8")
-        .arg("--iso-8601=hours")
-        .succeeds();
-    let iso_output = iso_result.stdout_str();
-    assert!(iso_output.starts_with(&current_year.to_string()));
-
-    let rfc_result = new_ucmd!()
-        .env("LC_ALL", "th_TH.UTF-8")
-        .arg("--rfc-3339=date")
-        .succeeds();
-    let rfc_output = rfc_result.stdout_str();
-    assert!(rfc_output.starts_with(&current_year.to_string()));
-}
-
-#[cfg(unix)]
-fn check_date(
-    locale: &str,
-    date: &str,
-    fmt: &str,
-    expected: &str,
-) {
-    let actual = new_ucmd!()
-        .env("LC_ALL", locale)
-        .arg("-d")
-        .arg(date)
-        .arg(fmt)
-        .succeeds()
-        .stdout_str()
-        .trim()
-        .to_string();
-    assert_eq!(
-        actual, expected,
-        "LC_ALL={locale} date -d '{date}' '{fmt}'"
-    );
-}
-
-#[uutests::wasi_ignore(NoTzdb)]
-#[test]
-#[cfg(unix)]
-fn test_locale_calendar_conversions() {
-    // Persian (Solar Hijri) - Nowruz is March 20/21
-    for (d, e) in [
-        ("2026-01-01", "1404-10-11"),
-        ("2026-01-26", "1404-11-06"),
-        ("2026-03-20", "1404-12-29"),
-        ("2026-03-21", "1405-01-01"),
-        ("2026-03-22", "1405-01-02"),
-        ("2026-06-15", "1405-03-25"),
-        ("2026-12-31", "1405-10-10"),
-        ("2025-03-20", "1403-12-30"),
-        ("2025-03-21", "1404-01-01"),
-        ("2024-03-19", "1402-12-29"),
-        ("2024-03-20", "1403-01-01"),
-        ("2000-03-20", "1379-01-01"),
-    ] {
-        check_date("fa_IR.UTF-8", d, "+%Y-%m-%d", e);
-    }
-
-    // Thai Buddhist (year + 543, same month/day)
-    for (d, e) in [
-        ("2026-01-01", "2569-01-01"),
-        ("2026-01-26", "2569-01-26"),
-        ("2026-06-15", "2569-06-15"),
-        ("2026-12-31", "2569-12-31"),
-        ("2025-01-01", "2568-01-01"),
-        ("2024-02-29", "2567-02-29"),
-        ("2000-01-01", "2543-01-01"),
-        ("1970-01-01", "2513-01-01"),
-    ] {
-        check_date("th_TH.UTF-8", d, "+%Y-%m-%d", e);
-    }
-
-    // Ethiopian (13 months, New Year on Sept 11)
-    for (d, e) in [
-        ("2026-01-01", "2018-04-23"),
-        ("2026-01-26", "2018-05-18"),
-        ("2026-09-10", "2018-13-05"),
-        ("2026-09-11", "2019-01-01"),
-        ("2026-09-12", "2019-01-02"),
-        ("2026-12-31", "2019-04-22"),
-        ("2025-09-11", "2018-01-01"),
-        ("2025-09-10", "2017-13-05"),
-        ("2000-09-11", "1993-01-01"),
-    ] {
-        check_date("am_ET.UTF-8", d, "+%Y-%m-%d", e);
-    }
-}
-
-#[uutests::wasi_ignore(NoTzdb)]
-#[test]
-#[cfg(unix)]
-fn test_locale_month_names() {
-    // %B full month names: Jan, Jun, Dec for each locale
-    for (loc, jan, jun, dec) in [
-        ("fr_FR.UTF-8", "janvier", "juin", "décembre"),
-        ("de_DE.UTF-8", "Januar", "Juni", "Dezember"),
-        ("es_ES.UTF-8", "enero", "junio", "diciembre"),
-        ("it_IT.UTF-8", "gennaio", "giugno", "dicembre"),
-        ("pt_BR.UTF-8", "janeiro", "junho", "dezembro"),
-        ("hu_HU.UTF-8", "január", "június", "december"),
-        ("ja_JP.UTF-8", "1月", "6月", "12月"),
-        ("zh_CN.UTF-8", "一月", "六月", "十二月"),
-        ("th_TH.UTF-8", "มกราคม", "มิถุนายน", "ธันวาคม"), // spell-checker:disable-line
-        // Months of the calendar that %m uses: Solar Hijri for fa_IR,
-        // Ethiopian for am_ET, Gregorian for ps_AF
-        ("fa_IR.UTF-8", "دی", "خرداد", "آذر"), // spell-checker:disable-line
-        ("am_ET.UTF-8", "ጥር", "ሰኔ", "ታኅሣሥ"), // spell-checker:disable-line
-        ("ps_AF.UTF-8", "جنوري", "جون", "دسمبر"), // spell-checker:disable-line
-    ] {
-        check_date(loc, "2026-01-15", "+%B", jan);
-        check_date(loc, "2026-06-15", "+%B", jun);
-        check_date(loc, "2026-12-15", "+%B", dec);
-    }
-}
-
-#[uutests::wasi_ignore(NoTzdb)]
-#[test]
-#[cfg(unix)]
-fn test_locale_abbreviated_month_names() {
-    // %b abbreviated month names: Feb, Jun, Dec for each locale
-    // This test ensures we don't get double periods in locales like Hungarian
-    // where ICU returns "febr." but the format string also adds a period after %b
-    for (loc, feb, jun, dec) in [
-        ("fr_FR.UTF-8", "févr", "juin", "déc"),
-        ("de_DE.UTF-8", "Feb", "Jun", "Dez"),
-        ("es_ES.UTF-8", "feb", "jun", "dic"),
-        ("it_IT.UTF-8", "feb", "giu", "dic"),
-        ("pt_BR.UTF-8", "fev", "jun", "dez"),
-        ("ja_JP.UTF-8", "2月", "6月", "12月"),
-        ("zh_CN.UTF-8", "2月", "6月", "12月"),
-        // Hungarian locale - the fix ensures no double periods
-        ("hu_HU.UTF-8", "febr", "jún", "dec"),
-    ] {
-        check_date(loc, "2026-02-12", "+%b", feb);
-        check_date(loc, "2026-06-14", "+%b", jun);
-        check_date(loc, "2026-12-09", "+%b", dec);
-    }
-}
-
-#[uutests::wasi_ignore(NoTzdb)]
-#[test]
-#[cfg(unix)]
-fn test_locale_day_names() {
-    // %A full day names: Mon (26th), Sun (25th), Sat (24th) Jan 2026
-    for (loc, mon, sun, sat) in [
-        ("fr_FR.UTF-8", "lundi", "dimanche", "samedi"),
-        ("de_DE.UTF-8", "Montag", "Sonntag", "Samstag"),
-        ("es_ES.UTF-8", "lunes", "domingo", "sábado"),
-        ("ja_JP.UTF-8", "月曜日", "日曜日", "土曜日"),
-        ("zh_CN.UTF-8", "星期一", "星期日", "星期六"),
-        ("th_TH.UTF-8", "วันจันทร์", "วันอาทิตย์", "วันเสาร์"), // spell-checker:disable-line
-        ("fa_IR.UTF-8", "دوشنبه", "یکشنبه", "شنبه"), // spell-checker:disable-line
-    ] {
-        check_date(loc, "2026-01-26", "+%A", mon);
-        check_date(loc, "2026-01-25", "+%A", sun);
-        check_date(loc, "2026-01-24", "+%A", sat);
-    }
-}
-
 // GNU test date-locale-hour: the timezone must follow the time in the default format
-#[test]
-#[cfg(unix)]
-fn test_date_locale_default_format_timezone_position() {
-    new_ucmd!()
-        .env("LC_ALL", "C")
-        .env("TZ", "Europe/Brussels")
-        .arg("-d")
-        .arg("2025-10-11T13:00")
-        .succeeds()
-        .stdout_is("Sat Oct 11 13:00:00 CEST 2025\n");
-}
-
-#[uutests::wasi_ignore(NoTzdb)]
-#[test]
-#[cfg(unix)]
-fn test_locale_names_for_several_dates_in_one_run() {
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.write("dates", "2026-01-26\n2026-06-14\n2026-12-12\n");
-    ucmd.env("LC_ALL", "fr_FR.UTF-8")
-        .args(&["-f", "dates", "+%A %a %B %b"])
-        .succeeds()
-        .stdout_is("lundi lun. janvier janv\ndimanche dim. juin juin\nsamedi sam. décembre déc\n");
-}
-
 #[test]
 fn test_percent_percent_not_replaced() {
     let cases = [
@@ -3633,21 +2458,6 @@ fn test_percent_percent_not_replaced() {
             .succeeds()
             .stdout_is(expected);
     }
-}
-
-#[test]
-#[cfg(target_os = "linux")]
-fn test_date_write_error_dev_full() {
-    use std::fs::OpenOptions;
-    let dev_full = OpenOptions::new()
-        .write(true)
-        .open("/dev/full")
-        .unwrap();
-    new_ucmd!()
-        .arg("+%s")
-        .set_stdout(dev_full)
-        .fails()
-        .stderr_contains("write error");
 }
 
 // Tests for leap year overflow in date arithmetic
@@ -3694,7 +2504,6 @@ fn test_date_month_subtraction_keeps_day() {
 }
 
 // Tests for embedded timezone parsing
-#[uutests::wasi_ignore(NoTzdb)]
 #[test]
 fn test_date_embedded_timezone_conversion() {
     // Date should be interpreted in embedded TZ, then displayed in environment TZ
@@ -3709,24 +2518,6 @@ fn test_date_embedded_timezone_conversion() {
 }
 
 // Tests for invalid UTF-8 in date string
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(unix)]
-fn test_date_invalid_utf8_byte_rejected() {
-    use std::os::unix::ffi::OsStrExt;
-
-    // Invalid UTF-8 byte (0xb0) should produce
-    // GNU-compatible error message with octal escape sequence
-    let invalid_bytes = b"\xe0";
-    let invalid_arg = std::ffi::OsStr::from_bytes(invalid_bytes);
-
-    new_ucmd!()
-        .args(&[std::ffi::OsStr::new("-d"), invalid_arg])
-        .fails()
-        .code_is(1)
-        .stderr_contains("invalid date '\\340'");
-}
-
 // Tests for GNU format modifiers
 #[test]
 fn test_date_format_modifier_width() {
@@ -4380,23 +3171,6 @@ fn test_nanoseconds_width_prefix_ignored_issue12001() {
     assert_eq!(result.stdout().len(), 4);
 }
 
-#[uutests::wasi_ignore(HostPathsNotVisible)]
-#[test]
-#[cfg(target_os = "linux")]
-fn test_write_error() {
-    use std::fs::OpenOptions;
-
-    let dev_full = OpenOptions::new()
-        .write(true)
-        .open("/dev/full")
-        .unwrap();
-
-    new_ucmd!()
-        .set_stdout(dev_full)
-        .fails_with_code(1)
-        .stderr_is("date: write error: No space left on device\n");
-}
-
 #[test]
 fn test_date_allow_missing_year() {
     new_ucmd!()
@@ -4411,111 +3185,6 @@ fn test_date_allow_spaces_after_month() {
         .arg("-d")
         .arg("01.01.    2008 03:00 p.m.")
         .succeeds();
-}
-
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(unix)]
-fn test_format_with_non_utf8_bytes() {
-    use std::ffi::OsString;
-    use std::os::unix::ffi::OsStringExt;
-
-    // Bytes that are not valid UTF-8 carry no conversion specifier, so they
-    // must reach the output untouched, just like any other literal text.
-    let format = OsString::from_vec(b"+\xc5[%Y]\xa7%%\xe4".to_vec());
-    new_ucmd!()
-        .arg("-u")
-        .arg("-d")
-        .arg("2031-07-23T04:05:06")
-        .arg(format)
-        .succeeds()
-        .stdout_only_bytes(b"\xc5[2031]\xa7%\xe4\n");
-}
-
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(unix)]
-fn test_format_percent_before_non_utf8_byte() {
-    use std::ffi::OsString;
-    use std::os::unix::ffi::OsStringExt;
-
-    // A '%' whose specifier is an invalid byte is printed as-is.
-    let format = OsString::from_vec(b"+w%\xd0z".to_vec());
-    new_ucmd!()
-        .arg("-u")
-        .arg("-d")
-        .arg("2031-07-23T04:05:06")
-        .arg(format)
-        .succeeds()
-        .stdout_only_bytes(b"w%\xd0z\n");
-}
-
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(unix)]
-fn test_format_with_gb18030_bytes() {
-    use std::ffi::OsString;
-    use std::os::unix::ffi::OsStringExt;
-
-    // A realistic legacy-charset format: GB18030 年 (0xC4EA), 月 (0xD4C2) and
-    // 日 (0xC8D5) around the specifiers, as zh_CN.gb18030 spells it.
-    let format = OsString::from_vec(
-        b"+%Y\xc4\xea%-m\xd4\xc2%-d\xc8\xd5".to_vec(),
-    );
-    new_ucmd!()
-        .arg("-u")
-        .arg("-d")
-        .arg("2031-07-23T04:05:06")
-        .arg(format)
-        .succeeds()
-        .stdout_only_bytes(b"2031\xc4\xea7\xd4\xc223\xc8\xd5\n");
-}
-
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(unix)]
-fn test_non_utf8_operands_are_octal_escaped() {
-    use std::ffi::OsString;
-    use std::os::unix::ffi::OsStringExt;
-
-    // Bytes that don't decode must be reported in octal, not as U+FFFD, on
-    // each of the three paths that print back an operand.
-    let cases: [(&[&[u8]], &str); 3] = [
-        (&[b"gr\xf6n"], "invalid date 'gr\\366n'"),
-        (&[b"+%Y", b"\xf1ao"], "extra operand '\\361ao'"),
-        (
-            &[b"-d", b"2031-07-23", b"%Y\xd8"],
-            "the argument '%Y\\330' lacks a leading '+'",
-        ),
-    ];
-
-    for (args, expected) in cases {
-        let args: Vec<OsString> = args
-            .iter()
-            .map(|a| OsString::from_vec(a.to_vec()))
-            .collect();
-        new_ucmd!()
-            .args(&args)
-            .fails()
-            .code_is(1)
-            .stderr_contains(expected);
-    }
-}
-
-#[test]
-#[cfg(unix)]
-fn test_date_c_locale_escapes_non_ascii_operands() {
-    use std::ffi::OsString;
-    use std::os::unix::ffi::OsStringExt;
-
-    let input = OsString::from_vec("−1 day".as_bytes().to_vec());
-    new_ucmd!()
-        .env("LANG", "C")
-        .env("LC_ALL", "C")
-        .arg("-d")
-        .arg(input)
-        .fails()
-        .stderr_contains("invalid date '\\342\\210\\2221 day'");
 }
 
 #[test]

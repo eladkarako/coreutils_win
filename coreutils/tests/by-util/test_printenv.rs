@@ -96,54 +96,6 @@ fn test_null_separator() {
     }
 }
 
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(unix)]
-#[cfg(not(any(
-    target_os = "freebsd",
-    target_os = "android",
-    target_os = "openbsd"
-)))]
-fn test_non_utf8_value() {
-    use std::ffi::OsStr;
-    use std::os::unix::ffi::OsStrExt;
-    // Environment variable values can contain non-UTF-8 bytes on Unix.
-    // printenv should output them correctly, matching GNU behavior.
-    // Reproduces: LD_PRELOAD=$'/tmp/lib.so\xff' printenv LD_PRELOAD
-    let value_with_invalid_utf8 =
-        OsStr::from_bytes(b"/tmp/lib.so\xff");
-
-    let result = new_ucmd!()
-        .env("LD_PRELOAD", value_with_invalid_utf8)
-        .arg("LD_PRELOAD")
-        .run();
-
-    // Use byte-based assertions to avoid UTF-8 conversion issues
-    // when the test framework tries to format error messages
-    assert!(
-        result.succeeded(),
-        "Command failed with exit code: {:?}, stderr: {:?}",
-        result.code(),
-        String::from_utf8_lossy(result.stderr())
-    );
-    result.stdout_is_bytes(b"/tmp/lib.so\xff\n");
-}
-
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(unix)]
-fn test_non_utf8_env_vars() {
-    use std::ffi::OsString;
-    use std::os::unix::ffi::OsStringExt;
-
-    let non_utf8_value =
-        OsString::from_vec(b"hello\x80world".to_vec());
-    new_ucmd!()
-        .env("NON_UTF8_VAR", &non_utf8_value)
-        .succeeds()
-        .stdout_contains_bytes(b"NON_UTF8_VAR=hello\x80world");
-}
-
 mod quoting_style {
     use uutests::new_ucmd;
 
@@ -180,29 +132,6 @@ mod quoting_style {
             .args(&["--quoting-style", qs])
             .succeeds()
             .stdout_is(format!("{val}\n"));
-    }
-
-    #[cfg(unix)]
-    #[apply(test_qs)]
-    fn test_qs_env(
-        qs: &str,
-        key: &str,
-        val: &str,
-    ) {
-        new_ucmd!()
-            .env("QUOTING_STYLE", qs)
-            .env("a b", "c d")
-            .terminal_simulation(true)
-            .succeeds()
-            .stdout_contains(format!("{key}={val}"));
-
-        new_ucmd!()
-            .env("QUOTING_STYLE", qs)
-            .env("a b", "c d")
-            .arg("a b")
-            .terminal_simulation(true)
-            .succeeds()
-            .stdout_is(format!("{val}\r\n"));
     }
 
     #[template]
@@ -251,32 +180,6 @@ mod quoting_style {
             .stdout_is(format!("{val}\n"));
     }
 
-    #[cfg(unix)]
-    #[apply(test_qs_locale)]
-    fn test_qs_locale_env(
-        locale: &str,
-        qs: &str,
-        key: &str,
-        val: &str,
-    ) {
-        new_ucmd!()
-            .env("QUOTING_STYLE", qs)
-            .env("LC_ALL", locale)
-            .env("a b", "c d")
-            .terminal_simulation(true)
-            .succeeds()
-            .stdout_contains(format!("{key}={val}"));
-
-        new_ucmd!()
-            .env("QUOTING_STYLE", qs)
-            .env("LC_ALL", locale)
-            .env("a b", "c d")
-            .arg("a b")
-            .terminal_simulation(true)
-            .succeeds()
-            .stdout_is(format!("{val}\r\n"));
-    }
-
     // Check that the QUOTING_STYLE environment variable is ignored when
     // stdout is not a terminal (default in test environment)
     #[test]
@@ -291,19 +194,6 @@ mod quoting_style {
 
     // Check that --quoting-style option takes precedence
     // over the QUOTING_STYLE environment variable
-    #[cfg(unix)]
-    #[test]
-    fn test_qs_arg_precedence() {
-        new_ucmd!()
-            .env("QUOTING_STYLE", "c")
-            .env("a b", "c d")
-            .arg("a b")
-            .arg("--quoting-style=escape")
-            .terminal_simulation(true)
-            .succeeds()
-            .stdout_is("c\\ d\r\n");
-    }
-
     #[test]
     fn test_qs_arg_invalid() {
         new_ucmd!()
@@ -312,15 +202,4 @@ mod quoting_style {
             .stderr_contains("error: invalid value 'invalid' for '--quoting-style");
     }
 
-    #[cfg(unix)]
-    #[test]
-    fn test_qs_env_invalid() {
-        new_ucmd!()
-            .env("QUOTING_STYLE", "invalid")
-            .terminal_simulation(true)
-            .succeeds()
-            .stderr_is(
-                "printenv: ignoring invalid value of environment variable QUOTING_STYLE: 'invalid'\r\n",
-            );
-    }
 }

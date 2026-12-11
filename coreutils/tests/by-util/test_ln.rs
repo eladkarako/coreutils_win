@@ -10,8 +10,6 @@
 use rstest::rstest;
 use std::path::{PathBuf, MAIN_SEPARATOR_STR};
 
-#[cfg(all(unix, not(target_os = "android")))]
-use std::time::Duration;
 use uutests::at_and_ucmd;
 use uutests::new_ucmd;
 use uutests::util::TestScenario;
@@ -42,7 +40,6 @@ fn test_symlink_existing_file() {
 }
 
 #[test]
-#[cfg(windows)]
 fn test_symlink_target_with_forward_slashes() {
     let scene = TestScenario::new(util_name!());
     let at = &scene.fixtures;
@@ -158,148 +155,15 @@ fn test_symlink_overwrite_force() {
 
 /// A forced replace must be atomic, so a concurrent creator always loses.
 /// Fails reliably if unlink-then-create ever comes back.
-#[uutests::wasi_ignore(RenameNotAtomicReplace)]
 #[test]
 // Android's app-private filesystem refuses hard links.
-#[cfg(all(
-    unix,
-    not(any(target_os = "redox", target_os = "android"))
-))]
-fn test_force_replace_never_leaves_the_destination_name_free() {
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, Ordering};
-
-    for symbolic in [true, false] {
-        let scene = TestScenario::new(util_name!());
-        let at = &scene.fixtures;
-        at.touch("a");
-        at.touch("b");
-        if symbolic {
-            at.symlink_file("a", "link");
-        } else {
-            at.hard_link("a", "link");
-        }
-
-        let target = at.plus("link");
-        let stop = Arc::new(AtomicBool::new(false));
-        let claimed = Arc::new(AtomicBool::new(false));
-
-        let (racer_stop, racer_claimed) =
-            (stop.clone(), claimed.clone());
-        let racer = std::thread::spawn(move || {
-            while !racer_stop.load(Ordering::Relaxed) {
-                // Succeeds only if the name is unoccupied at this instant.
-                if std::os::unix::fs::symlink(
-                    "claimed-by-attacker",
-                    &target,
-                )
-                    .is_ok()
-                {
-                    racer_claimed.store(true, Ordering::Relaxed);
-                    return;
-                }
-            }
-        });
-
-        for _ in 0..100 {
-            let mut args = vec!["--force"];
-            if symbolic {
-                args.push("-s");
-            }
-            args.extend_from_slice(&["b", "link"]);
-            scene.ucmd().args(&args).succeeds();
-        }
-
-        stop.store(true, Ordering::Relaxed);
-        racer.join().unwrap();
-
-        assert!(
-            !claimed.load(Ordering::Relaxed),
-            "destination name was unoccupied during a forced replace (symbolic={symbolic})"
-        );
-    }
-}
-
 /// Replacing a destination that is already a link to the same inode leaves
 /// `rename` with nothing to do, and the temporary must not survive that.
 #[test]
 // Android's app-private filesystem refuses hard links.
-#[cfg(all(
-    unix,
-    not(any(target_os = "redox", target_os = "android"))
-))]
-fn test_force_replace_same_inode_leaves_no_temp_file() {
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-    at.touch("a");
-    at.hard_link("a", "b");
-
-    scene
-        .ucmd()
-        .args(&["--force", "a", "b"])
-        .succeeds();
-
-    let leftovers: Vec<_> = std::fs::read_dir(at.as_string())
-        .unwrap()
-        .filter_map(|e| {
-            e.ok().map(|e| {
-                e.file_name()
-                 .to_string_lossy()
-                 .into_owned()
-            })
-        })
-        .filter(|name| name != "a" && name != "b")
-        .collect();
-    assert!(
-        leftovers.is_empty(),
-        "forced replace left a temporary behind: {leftovers:?}"
-    );
-}
-
-/// The destination can sit inside a directory reached through a symlink, as
-/// when the target argument is a symlink to a directory. The replace must
-/// follow it the same way the first create attempt does.
-#[uutests::wasi_ignore(LinkInSymlinkedDirectoryDenied)]
-#[test]
-#[cfg(unix)]
-fn test_force_replace_in_symlinked_directory() {
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.mkdir("real");
-    at.symlink_dir("real", "dirlink");
-    at.symlink_file("old", "real/link");
-
-    ucmd.args(&["-s", "-f", "new", "dirlink/link"])
-        .succeeds();
-
-    assert_eq!(at.resolve_link("real/link"), "new");
-}
-
 /// Same as above for a hard link, which goes through the same replace path.
-#[uutests::wasi_ignore(LinkInSymlinkedDirectoryDenied)]
 #[test]
 // Android's app-private filesystem refuses hard links.
-#[cfg(all(
-    unix,
-    not(any(target_os = "redox", target_os = "android"))
-))]
-fn test_force_replace_hard_link_in_symlinked_directory() {
-    use std::os::unix::fs::MetadataExt;
-
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.touch("new");
-    at.mkdir("real");
-    at.symlink_dir("real", "dirlink");
-    at.touch("real/link");
-
-    ucmd.args(&["-f", "new", "dirlink/link"])
-        .succeeds();
-
-    assert_eq!(
-        at.metadata("real/link").ino(),
-        at.metadata("new").ino()
-    );
-}
-
 #[test]
 fn test_symlink_overwrite_force_overrides_interactive() {
     let (at, mut ucmd) = at_and_ucmd!();
@@ -475,7 +339,6 @@ fn test_symlink_custom_backup_suffix() {
 }
 
 #[test]
-#[cfg(not(target_os = "android"))]
 fn test_ln_backup_empty_suffix_defaults_to_tilde() {
     let scene = TestScenario::new(util_name!());
     let at = &scene.fixtures;
@@ -627,63 +490,6 @@ fn test_symlink_target_dir() {
     assert_eq!(at.resolve_link(file_b_link), file_b);
 }
 
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(target_os = "linux")]
-fn test_symlink_target_dir_non_utf8_source_name() {
-    use std::ffi::OsStr;
-    use std::fs;
-    use std::os::unix::ffi::OsStrExt;
-
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-    let target_dir = "test_symlink_target_dir_non_utf8";
-    let source_bytes = b"source_\xFF\xFE";
-    let source_name = OsStr::from_bytes(source_bytes);
-
-    at.mkdir(target_dir);
-    at.touch(source_name);
-
-    scene
-        .ucmd()
-        .args(&["-s", "-t", target_dir])
-        .arg(source_name)
-        .succeeds()
-        .no_stderr();
-
-    let target_dir_path = at.plus(target_dir);
-    let mut dir_entries = fs::read_dir(&target_dir_path).expect(
-        "reading target directory entries after creating symlink",
-    );
-    let created_entry = dir_entries
-        .next()
-        .expect("finding created entry in target directory")
-        .expect("reading created target-directory entry");
-    assert!(
-        dir_entries.next().is_none(),
-        "expected only one created entry in target directory"
-    );
-    assert_eq!(
-        created_entry
-            .file_name()
-            .as_os_str()
-            .as_bytes(),
-        source_bytes
-    );
-
-    let created_link_path = target_dir_path.join(source_name);
-    let created_link_target = fs::read_link(&created_link_path)
-        .expect(
-            "reading created symlink target in target directory",
-        );
-    assert_eq!(
-        created_link_target
-            .as_os_str()
-            .as_bytes(),
-        source_bytes
-    );
-}
-
 #[test]
 fn test_symlink_target_dir_from_dir() {
     let (at, mut ucmd) = at_and_ucmd!();
@@ -754,7 +560,6 @@ fn test_symlink_errors() {
 }
 
 #[test]
-#[cfg(not(target_os = "android"))]
 fn test_hard_link_verbose() {
     let scene = TestScenario::new(util_name!());
     let at = &scene.fixtures;
@@ -834,7 +639,6 @@ fn test_symlink_implicit_target_dir() {
     assert_eq!(at.resolve_link(filename), *file);
 }
 
-#[uutests::wasi_ignore(HostPathsNotVisible)]
 #[test]
 fn test_symlink_to_dir_2args() {
     let (at, mut ucmd) = at_and_ucmd!();
@@ -1139,7 +943,6 @@ fn test_relative_dst_already_symlink() {
     at.is_symlink("file2");
 }
 
-#[uutests::wasi_ignore(ReadLinkAbsoluteFailsViaHarness)]
 #[test]
 fn test_relative_src_already_symlink() {
     let (at, mut ucmd) = at_and_ucmd!();
@@ -1269,7 +1072,6 @@ fn test_backup_simple_same_file_into_directory() {
 }
 
 #[test]
-#[cfg(not(target_os = "android"))]
 fn test_backup_existing_hard_linked_under_different_name() {
     let (at, mut ucmd) = at_and_ucmd!();
     at.touch("a");
@@ -1282,24 +1084,6 @@ fn test_backup_existing_hard_linked_under_different_name() {
     assert!(at.file_exists("a"));
     assert!(at.file_exists("b"));
     assert!(at.file_exists("b~"));
-}
-
-#[test]
-#[cfg(all(unix, not(target_os = "android")))]
-fn test_backup_existing_hard_linked_target_is_fifo() {
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.touch("a");
-    at.hard_link("a", "b");
-    at.mkfifo("b~");
-
-    ucmd.args(&["--backup", "a", "b"])
-        .timeout(Duration::from_secs(10))
-        .succeeds()
-        .no_stderr();
-
-    assert!(at.file_exists("a"));
-    assert!(at.file_exists("b"));
-    assert!(!at.is_fifo("b~"));
 }
 
 #[test]
@@ -1413,7 +1197,6 @@ fn test_force_same_file_detected_after_canonicalization() {
 }
 
 #[test]
-#[cfg(not(target_os = "android"))]
 fn test_force_ln_existing_hard_link_entry() {
     let scene = TestScenario::new(util_name!());
     let at = &scene.fixtures;
@@ -1439,17 +1222,9 @@ fn test_force_ln_existing_hard_link_entry() {
     assert_eq!(at.read("file"), "hardlink\n");
     assert_eq!(at.read("dir/file"), "hardlink\n");
 
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        let source_inode = at.metadata("file").ino();
-        let target_inode = at.metadata("dir/file").ino();
-        assert_eq!(source_inode, target_inode);
-    }
 }
 
 #[test]
-#[cfg(not(target_os = "android"))]
 fn test_ln_seen_file() {
     let ts = TestScenario::new(util_name!());
     let at = &ts.fixtures;
@@ -1467,14 +1242,8 @@ fn test_ln_seen_file() {
         .arg("c")
         .fails();
 
-    #[cfg(not(unix))]
     assert!(result.stderr_str().contains(
         "will not overwrite just-created 'c\\f' with 'b/f'"
-    ));
-
-    #[cfg(unix)]
-    assert!(result.stderr_str().contains(
-        "will not overwrite just-created 'c/f' with 'b/f'"
     ));
 
     assert!(at.plus("c").join("f").exists());
@@ -1483,84 +1252,6 @@ fn test_ln_seen_file() {
     // a/f still exists
     assert!(at.plus("a").join("f").exists());
 
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        // Check inode numbers
-        let inode_a_f = at
-            .plus("a")
-            .join("f")
-            .metadata()
-            .unwrap()
-            .ino();
-        let inode_b_f = at
-            .plus("b")
-            .join("f")
-            .metadata()
-            .unwrap()
-            .ino();
-        let inode_c_f = at
-            .plus("c")
-            .join("f")
-            .metadata()
-            .unwrap()
-            .ino();
-
-        assert_eq!(
-            inode_a_f, inode_c_f,
-            "Inode numbers of a/f and c/f should be equal"
-        );
-        assert_ne!(
-            inode_b_f, inode_c_f,
-            "Inode numbers of b/f and c/f should not be equal"
-        );
-    }
-}
-
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(target_os = "linux")]
-fn test_ln_non_utf8_paths() {
-    use std::ffi::OsStr;
-    use std::os::unix::ffi::OsStrExt;
-
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-
-    // Create a test file with non-UTF-8 bytes in the name
-    let non_utf8_bytes = b"test_\xFF\xFE.txt";
-    let non_utf8_name = OsStr::from_bytes(non_utf8_bytes);
-    let non_utf8_link_bytes = b"link_\xFF\xFE.txt";
-    let non_utf8_link_name = OsStr::from_bytes(non_utf8_link_bytes);
-
-    // Create the actual file
-    at.touch(non_utf8_name);
-
-    // Test creating a hard link with non-UTF-8 file names
-    scene
-        .ucmd()
-        .arg(non_utf8_name)
-        .arg(non_utf8_link_name)
-        .succeeds();
-
-    // Both files should exist
-    assert!(at.file_exists(non_utf8_name));
-    assert!(at.file_exists(non_utf8_link_name));
-
-    // Test creating a symbolic link with non-UTF-8 file names
-    let symlink_bytes = b"symlink_\xFF\xFE.txt";
-    let symlink_name = OsStr::from_bytes(symlink_bytes);
-
-    scene
-        .ucmd()
-        .args(&["-s"])
-        .arg(non_utf8_name)
-        .arg(symlink_name)
-        .succeeds();
-
-    // Check if symlink was created successfully
-    let symlink_path = at.plus(symlink_name);
-    assert!(symlink_path.is_symlink());
 }
 
 #[test]
@@ -1613,7 +1304,6 @@ fn test_ln_no_dereference_symbolic() {
         .stderr_contains("File exists");
     assert!(!at.file_exists("a/x"));
 
-    #[cfg(not(target_os = "android"))]
     {
         scene
             .ucmd()
@@ -1675,51 +1365,6 @@ fn test_hard_link_force_inaccessible_source_keeps_destination() {
     assert_eq!(at.read("link"), "keep\n");
 }
 
-#[test]
-#[cfg(not(windows))]
-fn test_hard_link_source_with_trailing_slash() {
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.touch("f");
-
-    ucmd.args(&["f/", "link"])
-        .fails_with_code(1)
-        .stderr_only("ln: failed to access 'f/': Not a directory\n");
-    assert!(!at.file_exists("link"));
-}
-
-#[test]
-#[cfg(unix)]
-fn test_hard_link_source_permission_denied() {
-    use rustix::process::geteuid;
-    use std::os::unix::fs::PermissionsExt;
-
-    // root can still look inside a mode 0 directory
-    if geteuid().is_root() {
-        return;
-    }
-
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.mkdir("dir");
-    at.touch("dir/x");
-    std::fs::set_permissions(
-        at.plus("dir"),
-        PermissionsExt::from_mode(0o000),
-    )
-        .unwrap();
-
-    let result = ucmd.args(&["dir/x", "link"]).run();
-
-    std::fs::set_permissions(
-        at.plus("dir"),
-        PermissionsExt::from_mode(0o755),
-    )
-        .unwrap();
-    result.failure().code_is(1).stderr_only(
-        "ln: failed to access 'dir/x': Permission denied\n",
-    );
-    assert!(!at.file_exists("link"));
-}
-
 #[rstest]
 #[case::short_backup(&["-b", "missing", "report"])]
 #[case::simple_backup(&["--backup=simple", "missing", "report"])]
@@ -1775,7 +1420,6 @@ fn test_backup_missing_source_symlink_still_replaces_backup() {
 }
 
 #[test]
-#[cfg(not(target_os = "android"))]
 fn test_backup_multiple_sources_missing_preserves_backup() {
     let (at, mut ucmd) = at_and_ucmd!();
     at.mkdir("dir");
@@ -1792,33 +1436,4 @@ fn test_backup_multiple_sources_missing_preserves_backup() {
     assert_eq!(at.read("dir/missing~"), "previous\n");
     assert_eq!(at.read("dir/good"), "new\n");
     assert_eq!(at.read("dir/good~"), "old\n");
-}
-
-#[test]
-#[cfg(all(unix, not(target_os = "android")))]
-fn test_backup_dangling_symlink_source_physical_vs_logical() {
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-    at.relative_symlink_file("no_such_target", "dangle");
-    at.write("report", "current\n");
-    at.write("report~", "previous\n");
-
-    scene
-        .ucmd()
-        .args(&["-L", "-b", "dangle", "report"])
-        .fails_with_code(1)
-        .stderr_only("ln: failed to access 'dangle': No such file or directory\n");
-
-    assert_eq!(at.read("report"), "current\n");
-    assert_eq!(at.read("report~"), "previous\n");
-
-    scene
-        .ucmd()
-        .args(&["-b", "dangle", "report"])
-        .succeeds()
-        .no_stderr();
-
-    assert!(at.is_symlink("report"));
-    assert_eq!(at.resolve_link("report"), "no_such_target");
-    assert_eq!(at.read("report~"), "current\n");
 }

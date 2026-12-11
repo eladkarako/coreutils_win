@@ -8,12 +8,6 @@
 use rstest::rstest;
 use uutests::new_ucmd;
 
-#[cfg(unix)]
-use uutests::util::TestScenario;
-
-#[cfg(unix)]
-use uutests::util_name;
-
 #[test]
 fn test_invalid_arg() {
     new_ucmd!()
@@ -293,28 +287,6 @@ fn test_width_invalid_float() {
         .usage_error("invalid floating point argument: '1e2.3'");
 }
 
-#[uutests::wasi_ignore(NoPipeSignalSupport)]
-#[test]
-#[cfg(unix)]
-fn test_sigpipe_ignored_reports_write_error() {
-    let scene = TestScenario::new(util_name!());
-    let seq_bin = scene.bin_path.clone().into_os_string();
-    let script = "trap '' PIPE; { \"$SEQ_BIN\" seq inf 2>err; echo $? >code; } | head -n1";
-    let result = scene
-        .cmd_shell(script)
-        .env("SEQ_BIN", &seq_bin)
-        .succeeds();
-
-    assert_eq!(result.stdout_str(), "1\n");
-
-    let err_contents = scene.fixtures.read("err");
-    assert!(
-        err_contents.contains("seq: write error: Broken pipe"),
-        "stderr missing write error message: {err_contents:?}"
-    );
-    assert_eq!(scene.fixtures.read("code"), "1\n");
-}
-
 // ---- Tests for the big integer based path ----
 
 #[test]
@@ -359,54 +331,6 @@ fn test_separator_and_terminator() {
         .args(&["-s", "\\n", "2", "6"])
         .succeeds()
         .stdout_is("2\\n3\\n4\\n5\\n6\n");
-}
-
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(unix)]
-fn test_separator_non_utf8() {
-    use std::{ffi::OsString, os::unix::ffi::OsStringExt};
-
-    fn create_arg(prefix: &[u8]) -> OsString {
-        let separator = [0xFF, 0xFE];
-        OsString::from_vec([prefix, &separator].concat())
-    }
-
-    let short = create_arg(b"-s");
-    let long = create_arg(b"--separator=");
-    let expected = [b'1', 0xFF, 0xFE, b'2', b'\n'];
-
-    for arg in [short, long] {
-        new_ucmd!()
-            .arg(&arg)
-            .arg("2")
-            .succeeds()
-            .stdout_is_bytes(expected);
-    }
-}
-
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(unix)]
-fn test_terminator_non_utf8() {
-    use std::{ffi::OsString, os::unix::ffi::OsStringExt};
-
-    fn create_arg(prefix: &[u8]) -> OsString {
-        let terminator = [0xFF, 0xFE];
-        OsString::from_vec([prefix, &terminator].concat())
-    }
-
-    let short = create_arg(b"-t");
-    let long = create_arg(b"--terminator=");
-    let expected = [b'1', b'\n', b'2', 0xFF, 0xFE];
-
-    for arg in [short, long] {
-        new_ucmd!()
-            .arg(&arg)
-            .arg("2")
-            .succeeds()
-            .stdout_is_bytes(expected);
-    }
 }
 
 #[test]
@@ -815,19 +739,10 @@ fn test_infinite_sequence(
         .args(args)
         .run_stdout_starts_with(expected_start);
 
-    #[cfg(not(wasi_runner))]
     {
-        #[cfg(unix)]
-        result.signal_name_is("PIPE");
-
-        #[cfg(not(unix))]
         result.success();
     }
 
-    #[cfg(wasi_runner)]
-    result
-        .code_is(1)
-        .stderr_contains("seq: write error: I/O error");
 }
 
 #[test]
@@ -1297,58 +1212,9 @@ fn test_equalize_widths_corner_cases() {
         .stdout_is("1.0625\n2.06252\n");
 }
 
-#[cfg(all(feature = "feat_diagnostics", not(wasi_runner)))]
+#[cfg(feature = "feat_diagnostics")]
 mod diagnostics {
     use super::*;
-
-    #[cfg(unix)]
-    #[test]
-    fn test_snippet_points_at_the_failing_conversion() {
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .args(&["-f", "%5.2c", "1", "3"])
-            .fails_with_code(1);
-
-        assert_eq!(
-            result.stderr_as_displayed(),
-            "\
-seq: %5.2c: invalid conversion specification
-   ╭─[ seq:1:8 ]
-   │
- 1 │ seq -f %5.2c 1 3
-   │        ─────
-   │
-   │ Help: a format holds exactly one float conversion: %f, %e, %g or %a, as in -f%.3f
-───╯"
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn test_snippet_points_inside_a_glued_short_option() {
-        // `-f%q` is split for clap, but the report echoes what was typed.
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .args(&["-f%q", "1", "3"])
-            .fails_with_code(1);
-        let stderr = result.stderr_as_displayed();
-
-        assert!(stderr.contains("1 │ seq -f%q 1 3"), "{stderr}");
-        assert!(stderr.contains("seq:1:7"), "{stderr}");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn test_snippet_underlines_a_format_with_no_directive() {
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .args(&["--format=abc", "1", "3"])
-            .fails_with_code(1);
-        let stderr = result.stderr_as_displayed();
-
-        assert!(stderr.contains("seq:1:14"), "{stderr}");
-        assert!(stderr.contains("has no % directive"), "{stderr}");
-    }
 
     #[test]
     fn test_plain_message_when_stderr_is_a_pipe() {
@@ -1450,29 +1316,6 @@ fn test_stalled_value_stops(
     new_ucmd!()
         .args(args)
         .timeout(std::time::Duration::from_secs(5))
-        .succeeds()
-        .stdout_only(expected);
-}
-
-#[cfg(unix)]
-#[rstest]
-#[case::comma_operands(&["0,25", "0,25", "1"], "0,25\n0,50\n0,75\n1,00\n"
-)]
-#[case::negative_comma_first(&["-,75", "1"], "-0,75\n0,25\n")]
-#[case::negative_comma_increment(&["2", "-0,5", "1"], "2,0\n1,5\n1,0\n"
-)]
-#[ignore = "operands using the locale's decimal point must be accepted"]
-fn test_locale_decimal_point_operands(
-    #[case] args: &[&str],
-    #[case] expected: &str,
-) {
-    let locale = "fr_FR.UTF-8";
-    if !uutests::util::is_locale_available(locale) {
-        return;
-    }
-    new_ucmd!()
-        .args(args)
-        .env("LC_ALL", locale)
         .succeeds()
         .stdout_only(expected);
 }

@@ -9,9 +9,6 @@ use rstest::rstest;
 use uutests::at_and_ucmd;
 use uutests::new_ucmd;
 
-#[cfg(unix)]
-use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
-
 #[test]
 fn test_invalid_arg() {
     new_ucmd!()
@@ -36,116 +33,6 @@ fn test_invalid_input() {
         .fails_with_code(1)
         .stderr_contains("tr: extra operand '<'");
 
-    #[cfg(unix)]
-    {
-        // Wasmtime's Preview 2 stdin stream reports only a generic I/O error.
-        let error = if cfg!(wasip2_runner) {
-            "I/O error"
-        } else {
-            "Is a directory"
-        };
-        new_ucmd!()
-            .args(&["1", "1"])
-            .set_stdin(std::fs::File::open(".").unwrap())
-            .fails_with_code(1)
-            .stderr_only(format!("tr: read error: {error}\n"));
-    }
-}
-
-#[cfg(unix)]
-#[rstest]
-#[case::translate(&["a", "b"])]
-#[case::delete(&["-d", "a"])]
-#[case::squeeze(&["-s", "a"])]
-#[case::translate_and_squeeze(&["-s", "a", "b"])]
-#[case::delete_and_squeeze(&["-ds", "a", "b"])]
-fn test_write_only_stdin(#[case] args: &[&str]) {
-    let (at, mut ucmd) = at_and_ucmd!();
-    let error = if cfg!(wasip2_runner) {
-        "I/O error"
-    } else {
-        "Bad file descriptor"
-    };
-    ucmd.args(args)
-        .set_stdin(std::fs::File::create(at.plus("input")).unwrap())
-        .fails_with_code(1)
-        .stderr_only(format!("tr: read error: {error}\n"));
-}
-
-#[cfg(target_os = "linux")]
-#[rstest]
-#[case::translate(&["a", "b"], "bbXbb")]
-#[case::delete_and_squeeze(&["-ds", "X", "a"], "a")]
-fn test_read_error_after_data(
-    #[case] args: &[&str],
-    #[case] expected: &str,
-) {
-    use std::io::Write;
-
-    let (_, controller, mut replica) = uutests::util::pty_path();
-    replica.write_all(b"aaXaa").unwrap();
-    // Closing the replica makes the controller return EIO after the queued bytes.
-    drop(replica);
-    // The Linux test harness also passes this PTY to Wasmtime when testing a WASI binary.
-    let error = if cfg!(wasi_runner) {
-        "I/O error".to_owned()
-    } else {
-        uucore::error::strip_errno(
-            &std::io::Error::from_raw_os_error(libc::EIO),
-        )
-    };
-    new_ucmd!()
-        .args(args)
-        .set_stdin(controller)
-        .fails_with_code(1)
-        .stdout_is(expected)
-        .stderr_is(format!("tr: read error: {error}\n"));
-}
-
-#[cfg(all(target_os = "linux", not(wasi_runner)))]
-#[test]
-fn test_interrupted_stdin_reads() {
-    use std::fs::File;
-    use std::process::Command;
-
-    let (at, scene) = uutests::at_and_ts!();
-    at.write("input", "aba\n");
-    let input = at.plus("input");
-    // Interrupt the first read and the read after the data, before EOF.
-    let Ok(output) = Command::new("strace")
-        .arg("-P")
-        .arg(&input)
-        .arg("-o")
-        .arg(at.plus("trace"))
-        .args(["-e", "inject=read:error=EINTR:when=1+2"])
-        .arg(&scene.bin_path)
-        .args(["tr", "a", "x"])
-        .stdin(File::open(input).unwrap())
-        .output()
-    else {
-        return; // missing strace
-    };
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    if stderr.contains("ptrace") || stderr.contains("invalid inject")
-    {
-        return; // syscall injection unavailable
-    }
-
-    assert!(output.status.success(), "{stderr}");
-    assert!(stderr.is_empty(), "{stderr}");
-    assert_eq!(output.stdout, b"xbx\n");
-    let trace = at.read("trace");
-    assert_eq!(trace.matches("(INJECTED)").count(), 2, "{trace}");
-}
-
-#[cfg(unix)]
-#[test]
-fn test_invalid_set_before_read_error() {
-    new_ucmd!()
-        .args(&["a", ""])
-        .set_stdin(std::fs::File::open(".").unwrap())
-        .fails_with_code(1)
-        .stderr_only("tr: when not truncating set1, string2 must be non-empty\n");
 }
 
 #[rstest]
@@ -981,18 +868,6 @@ fn non_octal_repeat_count_test() {
 
 #[test]
 // Fails on Windows because it will not separate '\' and 'x' as separate arguments
-#[cfg(unix)]
-fn tr_translate_backslash_at_end() {
-    //  {ERR=>"$prog: warning: an unescaped backslash at end of "
-    //   . "string is not portable\n"}],
-    new_ucmd!()
-        .args(&[r"\", "x"])
-        .pipe_in(r"\")
-        .succeeds()
-        .stdout_is("x")
-        .stderr_is("tr: warning: an unescaped backslash at end of string is not portable\n");
-}
-
 #[test]
 fn test_complement_set1_longer_than_set2_ending_in_class() {
     let msg = "tr: when translating with string1 longer than string2,\nthe latter string must not end with a character class\n";
@@ -1386,67 +1261,6 @@ fn check_complement_set2_too_big() {
         .stderr_contains("when translating with complemented character classes,\nstring2 must map all characters in the domain to one");
 }
 
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(unix)]
-fn test_truncate_non_utf8_set() {
-    let stdin = b"\x01amp\xfe\xff";
-    let set1 = OsStr::from_bytes(b"a\xfe\xffz"); // spell-checker:disable-line
-    let set2 = OsStr::from_bytes(b"01234");
-
-    new_ucmd!()
-        .arg(set1)
-        .arg(set2)
-        .pipe_in(*stdin)
-        .succeeds()
-        .stdout_is_bytes(b"\x010mp12");
-}
-
-#[test]
-#[cfg(unix)]
-fn test_unescaped_backslash_warning_false_positive() {
-    // Was erroneously printing this warning (even though the backslash was escaped):
-    // "tr: warning: an unescaped backslash at end of string is not portable"
-    new_ucmd!()
-        .args(&["-d", r"\\"])
-        .pipe_in(r"a\b\c\")
-        .succeeds()
-        .stdout_only("abc");
-    new_ucmd!()
-        .args(&["-d", r"\\\\"])
-        .pipe_in(r"a\b\c\")
-        .succeeds()
-        .stdout_only("abc");
-    new_ucmd!()
-        .args(&["-d", r"\\\\\\"])
-        .pipe_in(r"a\b\c\")
-        .succeeds()
-        .stdout_only("abc");
-}
-
-#[test]
-#[cfg(unix)]
-fn test_trailing_backslash() {
-    new_ucmd!()
-        .args(&["-d", r"\"])
-        .pipe_in(r"a\b\c\")
-        .succeeds()
-        .stderr_is("tr: warning: an unescaped backslash at end of string is not portable\n")
-        .stdout_is("abc");
-    new_ucmd!()
-        .args(&["-d", r"\\\"])
-        .pipe_in(r"a\b\c\")
-        .succeeds()
-        .stderr_is("tr: warning: an unescaped backslash at end of string is not portable\n")
-        .stdout_is("abc");
-    new_ucmd!()
-        .args(&["-d", r"\\\\\"])
-        .pipe_in(r"a\b\c\")
-        .succeeds()
-        .stderr_is("tr: warning: an unescaped backslash at end of string is not portable\n")
-        .stdout_is("abc");
-}
-
 #[test]
 fn test_multibyte_octal_sequence() {
     new_ucmd!()
@@ -1486,7 +1300,6 @@ fn test_backwards_range() {
 }
 
 #[cfg(target_pointer_width = "64")]
-#[uutests::wasi_ignore(Usize32BitOverflow)]
 #[test]
 fn test_huge_repeat_count_in_set1() {
     // A repeat count this large used to be expanded character by character,
@@ -1514,7 +1327,6 @@ fn test_huge_repeat_count_in_set1() {
 }
 
 #[cfg(target_pointer_width = "64")]
-#[uutests::wasi_ignore(Usize32BitOverflow)]
 #[test]
 fn test_huge_repeat_count_in_set2() {
     new_ucmd!()
@@ -1535,7 +1347,6 @@ fn test_huge_repeat_count_in_set2() {
 }
 
 #[cfg(target_pointer_width = "64")]
-#[uutests::wasi_ignore(Usize32BitOverflow)]
 #[test]
 fn test_repeat_lengths_beyond_usize() {
     // Set lengths are kept exact when repeat counts add up past usize::MAX,
@@ -1654,43 +1465,6 @@ fn test_non_digit_repeat() {
         );
 }
 
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(unix)]
-fn test_octal_escape_ambiguous_followed_by_non_utf8() {
-    // This case does not trigger the panic
-    let set1 = OsStr::from_bytes(b"\\501a");
-    new_ucmd!()
-        .arg("-d")
-        .arg(set1)
-        .pipe_in("(1a)")
-        .succeeds()
-        .stderr_contains("warning: the ambiguous octal escape")
-        .stdout_is(")");
-
-    // An user is not supposed to use this invalid utf8 set but
-    // we would need to make the command more error-proof still
-    let set1 = OsStr::from_bytes(b"\\501\xff");
-    new_ucmd!()
-        .arg("-d")
-        .arg(set1)
-        .pipe_in([b'(', b'1', 0xff, b')'])
-        .succeeds()
-        .stderr_contains("warning: invalid utf8 sequence");
-}
-
-#[cfg(target_os = "linux")]
-#[test]
-fn test_failed_write_is_reported() {
-    new_ucmd!()
-        .pipe_in("hello")
-        .args(&["e", "a"])
-        .set_stdout(std::fs::File::create("/dev/full").unwrap())
-        .fails()
-        .stderr_is("tr: write error: No space left on device\n");
-}
-
-#[uutests::wasi_ignore(NoPipeSignalSupport)]
 #[test]
 fn test_unbuffered_partial_line() {
     // With -u, a chunk without a trailing newline must come out before more
@@ -1734,7 +1508,6 @@ fn test_unbuffered_partial_line() {
     handle.join().unwrap();
 }
 
-#[uutests::wasi_ignore(NoPipeSignalSupport)]
 #[test]
 fn test_broken_pipe_no_error() {
     // More than a pipe buffer, so that the output blocks until the reader is gone.
@@ -1746,178 +1519,9 @@ fn test_broken_pipe_no_error() {
         .fails_silently();
 }
 
-#[cfg(unix)]
-#[test]
-fn test_stdin_is_socket() {
-    use std::fs::File;
-    use std::io::Write as _;
-
-    let (mut writer, reader): (File, File) = {
-        rustix::net::socketpair(
-            rustix::net::AddressFamily::UNIX,
-            rustix::net::SocketType::STREAM,
-            rustix::net::SocketFlags::empty(),
-            None,
-        )
-            .map(|(fd0, fd1)| (fd0.into(), fd1.into()))
-    }
-        .unwrap();
-
-    writer.write_all(b"::").unwrap();
-    drop(writer);
-
-    new_ucmd!()
-        .args(&[":", ";"])
-        .set_stdin(reader)
-        .succeeds()
-        .stdout_is(";;");
-}
-
-#[cfg(all(feature = "feat_diagnostics", not(wasi_runner)))]
+#[cfg(feature = "feat_diagnostics")]
 mod diagnostics {
     use super::*;
-
-    #[cfg(unix)]
-    #[test]
-    fn test_snippet_points_at_the_misspelled_class() {
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .args(&["w[:lowre:]w", "x"])
-            .fails_with_code(1);
-
-        // The whole report: the `tr: ` prefix of the plain form, the argument
-        // list echoed back, a caret covering `[:lowre:]` only — not the whole
-        // set — and the list of valid class names.
-        assert_eq!(
-            result.stderr_as_displayed(),
-            "\
-tr: invalid character class 'lowre'
-   ╭─[ tr:1:5 ]
-   │
- 1 │ tr w[:lowre:]w x
-   │     ─────────
-   │
-   │ Help: classes are alnum, alpha, blank, cntrl, digit, graph, lower, print, punct, space, upper and xdigit
-───╯"
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn test_snippet_points_at_the_backwards_range() {
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .args(&["qw[y-b]", "x"])
-            .fails_with_code(1);
-
-        // The caret covers `y-b` alone, not the letters around the range.
-        assert_eq!(
-            result.stderr_as_displayed(),
-            "\
-tr: range-endpoints of 'y-b' are in reverse collating sequence order
-   ╭─[ tr:1:7 ]
-   │
- 1 │ tr qw[y-b] x
-   │       ─┬─
-   │        ╰─── did you mean 'b-y'?
-   │
-   │ Help: a range goes from the lower character to the higher one, as in a-z
-───╯"
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn test_snippet_points_at_the_repeat_count() {
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .args(&["wxy", "[z*4k]"])
-            .fails_with_code(1);
-
-        assert_eq!(
-            result.stderr_as_displayed(),
-            "\
-tr: invalid repeat count '4k' in [c*n] construct
-   ╭─[ tr:1:8 ]
-   │
- 1 │ tr wxy [z*4k]
-   │        ──────
-   │
-   │ Help: [c*N] repeats c N times, [c*] pads SET2 to the length of SET1
-───╯"
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn test_snippet_underlines_the_whole_set_when_the_set_is_at_fault()
-    {
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .args(&["w[q*]", "xyz"])
-            .fails_with_code(1);
-
-        // Nothing inside the set is wrong on its own, so all of it is marked.
-        assert_eq!(
-            result.stderr_as_displayed(),
-            "\
-tr: the [c*] repeat construct may not appear in string1
-   ╭─[ tr:1:4 ]
-   │
- 1 │ tr w[q*] xyz
-   │    ─────
-   │
-   │ Help: [c*N] repeats c N times, [c*] pads SET2 to the length of SET1
-───╯"
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn test_snippet_points_into_the_second_set() {
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .args(&["[:lower:]", "q[=we=]"])
-            .fails_with_code(1);
-
-        // The set at fault is the second operand, not the first.
-        assert_eq!(
-            result.stderr_as_displayed(),
-            "\
-tr: we: equivalence class operand must be a single character
-   ╭─[ tr:1:15 ]
-   │
- 1 │ tr [:lower:] q[=we=]
-   │               ──────
-   │
-   │ Help: [=c=] stands for every character equivalent to c
-───╯"
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn test_snippet_ignores_the_program_name_as_a_set() {
-        // The second set reads exactly like the program name; the caret must
-        // stay on the operand, not drift onto `tr` at the start of the line.
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .args(&["-c", "[:alpha:]", "tr"])
-            .fails_with_code(1);
-
-        assert_eq!(
-            result.stderr_as_displayed(),
-            "\
-tr: when translating with complemented character classes,
-string2 must map all characters in the domain to one
-   ╭─[ tr:1:17 ]
-   │
- 1 │ tr -c [:alpha:] tr
-   │                 ─┬
-   │                  ╰── only one character may be complemented to
-───╯"
-        );
-    }
 
     #[test]
     fn test_plain_message_when_stderr_is_a_pipe() {

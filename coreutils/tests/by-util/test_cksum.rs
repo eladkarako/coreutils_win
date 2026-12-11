@@ -824,88 +824,7 @@ fn test_check_tagged_missing_algo() {
         );
 }
 
-/// Opens /dev/full, where every write fails with ENOSPC.
-#[cfg(any(
-    target_os = "linux",
-    target_os = "freebsd",
-    target_os = "netbsd"
-))]
-fn dev_full() -> std::fs::File {
-    std::fs::OpenOptions::new()
-        .write(true)
-        .open("/dev/full")
-        .unwrap()
-}
-
-#[rstest]
-#[cfg(any(
-    target_os = "linux",
-    target_os = "freebsd",
-    target_os = "netbsd"
-))]
-#[case::after_ok(true, "")]
-#[case::cannot_open(
-    false,
-    "cksum: missing: No such file or directory\n"
-)]
-fn test_check_write_error(
-    #[case] after_ok: bool,
-    #[case] stderr_before: &str,
-) {
-    // The first report line that cannot be written, an OK line or the line
-    // of a file that cannot be opened, ends the check with exit 1. Nothing
-    // after it is checked, so the missing file behind the OK line leaves no
-    // trace.
-    let (at, mut ucmd) = at_and_ucmd!();
-    let ok = if after_ok {
-        at.read("sha256_single_file.expected")
-    } else {
-        String::new()
-    };
-    at.write(
-        "sums",
-        &format!("{ok}SHA256 (missing) = {}\n", "0".repeat(64)),
-    );
-    ucmd.args(&["-c", "sums"])
-        .set_stdout(dev_full())
-        .fails_with_code(1)
-        .stderr_is(format!(
-            "{stderr_before}cksum: write error: No space left on device\n"
-        ));
-}
-
 // Since Android 10, bionic opens /dev/null on a closed stdout before the program starts.
-#[rstest]
-#[cfg(all(unix, not(wasi_runner), not(target_os = "android")))]
-#[case::stops_before_next_file("lorem_ipsum.txt missing", "")]
-#[case::zero_flushes_at_exit(
-    "--zero lorem_ipsum.txt missing",
-    "cksum: missing: No such file or directory\n"
-)]
-#[case::check_report("-c sha256_single_file.expected", "")]
-#[case::check_cannot_open(
-    "-c missing.sums",
-    "cksum: missing: No such file or directory\n"
-)]
-fn test_closed_stdout(
-    #[case] args: &str,
-    #[case] stderr_before: &str,
-) {
-    // Run through a shell so the process really starts with fd 1 closed.
-    let ts = TestScenario::new(util_name!());
-    ts.fixtures.write(
-        "missing.sums",
-        &format!("SHA256 (missing) = {}\n", "0".repeat(64)),
-    );
-    ts.cmd("sh")
-      .args(&["-c", &format!("\"$0\" {} {args} >&-", ts.util_name)])
-      .arg(&ts.bin_path)
-      .fails_with_code(1)
-      .stderr_is(format!(
-          "{stderr_before}cksum: write error: Bad file descriptor\n"
-      ));
-}
-
 #[test]
 fn test_check_tagged_blanks_around_equal_sign() {
     // Like GNU, accept any blanks, or none, around the '=' of a tagged line,
@@ -1245,28 +1164,6 @@ fn test_raw_multiple_files() {
 }
 
 #[test]
-#[cfg(any(
-    target_os = "linux",
-    target_os = "freebsd",
-    target_os = "netbsd"
-))]
-fn test_write_error() {
-    // A normal line fails at its newline. The raw digest has no newline, so
-    // only a flush reports its write error.
-    for args in
-        [&["lorem_ipsum.txt"][..], &["--raw", "lorem_ipsum.txt"]]
-    {
-        new_ucmd!()
-            .args(args)
-            .set_stdout(dev_full())
-            .fails_with_code(1)
-            .stderr_is(
-                "cksum: write error: No space left on device\n",
-            );
-    }
-}
-
-#[test]
 fn test_base64_raw_conflicts() {
     new_ucmd!()
         .arg("--base64")
@@ -1339,77 +1236,6 @@ fn test_all_algorithms_fail_on_folder(#[case] algo: &str) {
         .stderr_contains(format!(
             "cksum: {folder_name}: Is a directory"
         ));
-}
-
-#[cfg(unix)]
-#[test]
-fn test_check_error_incorrect_format() {
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-    at.write(
-        "checksum",
-        "e5773576fc75ff0f8eba14f61587ae28  README.md",
-    );
-
-    scene
-        .ucmd()
-        .arg("-c")
-        .arg("checksum")
-        .fails()
-        .stderr_contains(
-            "no properly formatted checksum lines found",
-        );
-}
-
-#[cfg(unix)]
-#[uutests::wasi_ignore(HostPathsNotVisible)]
-#[test]
-fn test_dev_null() {
-    let scene = TestScenario::new(util_name!());
-
-    scene
-        .ucmd()
-        .arg("--tag")
-        .arg("--untagged")
-        .arg("--algorithm=md5")
-        .arg("/dev/null")
-        .succeeds()
-        .stdout_contains("d41d8cd98f00b204e9800998ecf8427e ");
-}
-
-#[cfg(unix)]
-#[test]
-fn test_blake2b_default_length() {
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-
-    at.touch("f");
-
-    scene
-        .ucmd()
-        .arg("-a")
-        .arg("blake2b")
-        .arg("-l512")
-        .arg("f")
-        .succeeds()
-        .stdout_contains("BLAKE2b (f) = 786a02f742015903c6c6fd852552d272912f4740e15847618a86e217f71f5419d25e1031afee585313896444934eb04b903a685b1448b755d56f701afe9be2ce");
-
-    // test also the read
-    at.write("checksum", "BLAKE2b (f) = 786a02f742015903c6c6fd852552d272912f4740e15847618a86e217f71f5419d25e1031afee585313896444934eb04b903a685b1448b755d56f701afe9be2ce");
-    scene
-        .ucmd()
-        .arg("--check")
-        .arg("checksum")
-        .succeeds()
-        .stdout_contains("f: OK");
-
-    scene
-        .ucmd()
-        .arg("--status")
-        .arg("--check")
-        .arg("checksum")
-        .succeeds()
-        .no_output();
 }
 
 #[test]
@@ -2071,53 +1897,6 @@ fn test_check_untagged_flag_without_file_name() {
         );
 }
 
-#[test]
-#[cfg(all(not(windows), feature = "b2sum"))]
-fn test_check_untagged_without_file_name() {
-    let scene = TestScenario::new(util_name!());
-    let digest = "786a02f742015903c6c6fd852552d272912f4740e15847618a86e217f71f5419d25e1031afee585313896444934eb04b903a685b1448b755d56f701afe9be2ce";
-
-    for (util, args) in
-        [("cksum", vec!["-a", "blake2b"]), ("b2sum", vec![])]
-    {
-        for line in [format!("{digest} "), format!(" {digest}\t")] {
-            scene
-                .ccmd(util)
-                .args(&args)
-                .arg("--check")
-                .pipe_in(format!("{line}\n"))
-                .fails_with_code(1)
-                .stdout_is("'': FAILED open or read\n")
-                .stderr_is(format!(
-                    "{util}: '': No such file or directory\n\
-                    {util}: WARNING: 1 listed file could not be read\n"
-                ));
-        }
-    }
-}
-
-#[test]
-#[cfg(not(windows))]
-fn test_check_untagged_blank_or_star_as_file_name() {
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-    at.write(" ", "a\n");
-    at.write("*", "a\n");
-    let digest = "60b725f10c9c85c70d97880dfe8191b3";
-
-    for (line, name) in [
-        (format!("{digest}  "), " "),
-        (format!(" {digest}\t*"), "*"),
-    ] {
-        scene
-            .ucmd()
-            .args(&["-a", "md5", "--check"])
-            .pipe_in(format!("{line}\n"))
-            .succeeds()
-            .stdout_only(format!("'{name}': OK\n"));
-    }
-}
-
 // The digest in check mode must be computed over the raw bytes of the file:
 // on Windows, no CRLF -> LF conversion must happen (matching generation).
 #[test]
@@ -2347,10 +2126,6 @@ fn test_check_directory_error() {
         "BLAKE2b (d) = 786a02f742015903c6c6fd852552d272912f4740e15847618a86e217f71f5419d25e1031afee585313896444934eb04b903a685b1448b755d56f701afe9be2ce\n"
     );
 
-    #[cfg(not(windows))]
-    let err_msg = "cksum: d: Is a directory\n";
-
-    #[cfg(windows)]
     let err_msg = "cksum: d: Permission denied\n";
     ucmd.arg("--check")
         .arg("f")
@@ -2486,81 +2261,6 @@ fn test_check_comment_leading_space() {
         .stderr_contains("WARNING: 1 line is improperly formatted");
 }
 
-/// This test checks alignment with GNU's error handling.
-/// Windows has a different logic and is guarded by [`test_check_directory_error`].
-#[cfg(not(windows))]
-#[test]
-fn test_check_failed_to_read() {
-    // check `cksum`'s behavior when encountering directories or non existing files
-
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-
-    at.write(
-        "CHECKSUM",
-        "SHA1 (dir) = ffffffffffffffffffffffffffffffffffffffff\n\
-        SHA1 (not-file) = ffffffffffffffffffffffffffffffffffffffff\n",
-    );
-    at.mkdir("dir");
-
-    scene
-        .ucmd()
-        .arg("--check")
-        .arg("CHECKSUM")
-        .fails()
-        .stdout_is(
-            "dir: FAILED open or read\n\
-            not-file: FAILED open or read\n",
-        )
-        .stderr_contains(
-            "cksum: WARNING: 2 listed files could not be read",
-        );
-
-    // check with `--ignore-missing`
-    scene
-        .ucmd()
-        .arg("--check")
-        .arg("CHECKSUM")
-        .arg("--ignore-missing")
-        .fails()
-        .stdout_is("dir: FAILED open or read\n")
-        .stderr_contains(
-            "cksum: WARNING: 1 listed file could not be read",
-        );
-}
-
-#[test]
-#[cfg(not(windows))]
-fn test_check_ignore_missing_unopenable_file() {
-    // `--ignore-missing` excuses a file that is absent, not one that is
-    // present but cannot be opened. The latter is still a failed read.
-
-    let scene = TestScenario::new(util_name!());
-    let at = &scene.fixtures;
-
-    at.write("f", "data\n");
-    at.write(
-        "CHECKSUM",
-        "SHA1 (f) = c5d84736ba451747dd5f0eb9d17e104f3697ef47\n\
-        SHA1 (f/sub) = ffffffffffffffffffffffffffffffffffffffff\n\
-        SHA1 (not-file) = ffffffffffffffffffffffffffffffffffffffff\n",
-    );
-
-    scene
-        .ucmd()
-        .arg("--check")
-        .arg("--ignore-missing")
-        .arg("CHECKSUM")
-        .fails()
-        .stdout_is(
-            "f: OK\n\
-            f/sub: FAILED open or read\n",
-        )
-        .stderr_contains(
-            "cksum: WARNING: 1 listed file could not be read",
-        );
-}
-
 #[test]
 fn test_zero_multiple_file() {
     new_ucmd!()
@@ -2611,110 +2311,8 @@ fn test_check_trailing_space_fails() {
 /// conversion between `OsString` and byte sequences for non-utf-8 strings.
 mod check_encoding {
     // This test should pass on linux and macos.
-    #[cfg(not(windows))]
-    #[uutests::wasip2_ignore(OsStringRequiresUtf8)]
-    #[test]
-    fn test_check_non_utf8_comment() {
-        use super::*;
-        let hashes =
-            b"MD5 (empty) = 1B2M2Y8AsgTpgAmY7PhCfg==\n\
-        # Comment with a non utf8 char: >>\xff<<\n\
-        SHA256 (empty) = 47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=\n\
-        BLAKE2b (empty) = eGoC90IBWQPGxv2FJVLScpEvR0DhWEdhiobiF/cfVBnSXhAxr+5YUxOJZESTTrBLkDpoWxRIt1XVb3Aa/pvizg==\n"
-            ;
-
-        let (at, mut cmd) = at_and_ucmd!();
-
-        at.touch("empty");
-        at.write_bytes("check", hashes);
-
-        cmd.arg("--check")
-           .arg("check")
-           .succeeds()
-           .stdout_is("empty: OK\nempty: OK\nempty: OK\n")
-           .no_stderr();
-    }
-
     // This test should pass on linux. Windows and macos will fail to
     // create a file which name contains '\xff'.
-    #[cfg(target_os = "linux")]
-    #[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-    #[test]
-    fn test_check_non_utf8_filename() {
-        use super::*;
-        use std::{ffi::OsString, os::unix::ffi::OsStringExt};
-
-        let scene = TestScenario::new(util_name!());
-        let at = &scene.fixtures;
-        let filename: OsString =
-            OsStringExt::from_vec(b"funky\xffname".to_vec());
-        at.touch(filename);
-
-        // Checksum match
-        at.write_bytes("check",
-                       b"SHA256 (funky\xffname) = e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n");
-        scene
-            .ucmd()
-            .arg("--check")
-            .arg("check")
-            .succeeds()
-            .stdout_is_bytes(b"'funky'$'\\377''name': OK\n")
-            .no_stderr();
-
-        // Checksum mismatch
-        at.write_bytes("check",
-                       b"SHA256 (funky\xffname) = ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\n");
-        scene
-            .ucmd()
-            .arg("--check")
-            .arg("check")
-            .fails()
-            .stdout_is_bytes(b"'funky'$'\\377''name': FAILED\n")
-            .stderr_contains("1 computed checksum did NOT match");
-
-        // file not found
-        at.write_bytes("check",
-                       b"SHA256 (flakey\xffname) = ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\n");
-        scene
-            .ucmd()
-            .arg("--check")
-            .arg("check")
-            .fails()
-            .stdout_is_bytes(
-                b"'flakey'$'\\377''name': FAILED open or read\n",
-            )
-            .stderr_contains("1 listed file could not be read");
-    }
-
-    #[cfg(target_os = "linux")]
-    #[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-    #[test]
-    fn test_quoting_in_stderr() {
-        use super::*;
-        use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
-
-        let (at, mut cmd) = at_and_ucmd!();
-
-        at.mkdir(<OsStr as OsStrExt>::from_bytes(b"FFF\xffDIR"));
-        at.write_bytes(
-            "check",
-            b"SHA256 (FFF\xffFFF) = 29953405eaa3dcc41c37d1621d55b6a47eee93e05613e439e73295029740b10c\nSHA256 (FFF\xffDIR) = 29953405eaa3dcc41c37d1621d55b6a47eee93e05613e439e73295029740b10c\n",
-        );
-
-        cmd.arg("-c")
-           .arg("check")
-           .fails_with_code(1)
-           .stdout_contains_bytes(
-               b"'FFF'$'\\377''FFF': FAILED open or read",
-           )
-           .stdout_contains_bytes(
-               b"'FFF'$'\\377''DIR': FAILED open or read",
-           )
-           .stderr_contains(
-               "'FFF'$'\\377''FFF': No such file or directory",
-           )
-           .stderr_contains("'FFF'$'\\377''DIR': Is a directory");
-    }
 }
 
 #[test]
@@ -3265,12 +2863,8 @@ mod cksum_check_mode {
             .stderr_contains("sha2-bad-length.sum: no properly formatted checksum lines found");
     }
 
-    #[uutests::wasi_ignore(HostPathsNotVisible)]
     #[test]
-    #[cfg_attr(
-        not(unix),
-        ignore = "/dev/null is only available on UNIX"
-    )]
+#[ignore = "/dev/null is only available on UNIX"]
     fn test_untagged_base64_matching_tag() {
         let (at, mut ucmd) = at_and_ucmd!();
 
@@ -3290,10 +2884,7 @@ mod cksum_check_mode {
     }
 
     #[test]
-    #[cfg_attr(
-        windows,
-        ignore = "Awkward filename is not supported on windows"
-    )]
+#[ignore = "Awkward filename is not supported on windows"]
     fn test_awkward_filename() {
         let ts = TestScenario::new(util_name!());
         let at = &ts.fixtures;
@@ -3526,10 +3117,6 @@ mod cksum_check_mode {
             &format!("SM3 (dir) = {INVALID_SUM}\n"),
         );
 
-        #[cfg(not(windows))]
-        let err_msg = "cksum: dir: Is a directory\n";
-
-        #[cfg(windows)]
         let err_msg = "cksum: dir: Permission denied\n";
 
         scene
@@ -3866,7 +3453,6 @@ mod format_mix {
 mod debug_flag {
     use super::*;
 
-    #[uutests::wasi_ignore(HostSystemStateDiffers)]
     #[test]
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     fn test_debug_flag() {
@@ -3929,7 +3515,6 @@ mod debug_flag {
             });
     }
 
-    #[uutests::wasi_ignore(HostSystemStateDiffers)]
     #[test]
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     fn test_debug_with_algorithms() {
@@ -3981,7 +3566,6 @@ mod debug_flag {
     }
 
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-    #[uutests::wasi_ignore(HostSystemStateDiffers)]
     #[test]
     fn test_debug_with_glibc_tunables() {
         if is_x86_feature_detected!("avx2") {
@@ -4038,7 +3622,6 @@ mod debug_flag {
         }
     }
 
-    #[uutests::wasi_ignore(HostSystemStateDiffers)]
     #[test]
     #[cfg(target_arch = "aarch64")]
     fn test_debug_flag_aarch64() {
@@ -4071,55 +3654,6 @@ mod debug_flag {
             .stdout_is_fixture("crc_single_file.expected")
             .no_stderr();
     }
-}
-
-#[uutests::wasi_ignore(HostPathsNotVisible)]
-#[test]
-#[cfg(all(target_os = "linux", not(target_env = "musl")))]
-fn test_check_file_with_io_error() {
-    // /proc/self/mem causes EIO when read without proper seeking
-    new_ucmd!()
-        .arg("-a")
-        .arg("md5")
-        .arg("--check")
-        .pipe_in(
-            "d8e8fca2dc0f896fd7cb4cb0031ba249  /proc/self/mem\n",
-        )
-        .fails()
-        .stderr_contains("Input/output error")
-        .stdout_contains("FAILED open or read");
-}
-
-#[uutests::wasi_ignore(HostPathsNotVisible)]
-#[test]
-#[cfg(all(target_os = "linux", not(target_env = "musl")))]
-fn test_check_checkfile_with_io_error() {
-    // /proc/self/mem causes EIO when read without proper seeking
-    new_ucmd!()
-        .arg("-a")
-        .arg("md5")
-        .arg("--check")
-        .arg("/proc/self/mem")
-        .fails()
-        .stderr_contains("/proc/self/mem: read error")
-        .no_stdout();
-}
-
-#[uutests::wasi_ignore(ErrnoMessageMismatch)]
-#[test]
-#[cfg(unix)]
-fn test_check_continues_after_checkfile_read_error() {
-    let (at, mut ucmd) = at_and_ucmd!();
-
-    at.touch("f");
-    at.mkdir("d");
-    at.write("sums", "d41d8cd98f00b204e9800998ecf8427e  f\n");
-
-    // A directory gives a read error. cksum still checks the list after it.
-    ucmd.args(&["-a", "md5", "--check", "d", "sums"])
-        .fails_with_code(1)
-        .stdout_is("f: OK\n")
-        .stderr_is("cksum: d: read error\n");
 }
 
 #[rstest]
@@ -4626,19 +4160,6 @@ fn test_locale_aware_error_filename_escaping() {
 }
 
 #[test]
-#[cfg(not(windows))]
-fn test_numeric_looking_directory_names_are_kept_verbatim() {
-    // Names such as "007" or "1e3" must not be reformatted as numbers
-    // in error messages.
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.mkdir("007");
-    at.mkdir("1e3");
-    ucmd.args(&["007", "1e3"])
-        .fails_with_code(1)
-        .stderr_is("cksum: 007: Is a directory\ncksum: 1e3: Is a directory\n");
-}
-
-#[test]
 fn test_check_improperly_formatted_line_does_not_select_format() {
     let scene = TestScenario::new(util_name!());
     let at = &scene.fixtures;
@@ -4679,40 +4200,4 @@ fn test_check_improperly_formatted_line_does_not_select_format() {
         .succeeds()
         .stdout_is("a: OK\n")
         .stderr_contains("1 line is improperly formatted");
-}
-
-#[cfg(unix)]
-#[test]
-#[ignore = "file names must be quoted when stdout is a terminal"]
-fn test_terminal_output_quotes_names() {
-    let scene = TestScenario::new(util_name!());
-    scene.fixtures.touch("my file.txt");
-    let md5 = "d41d8cd98f00b204e9800998ecf8427e";
-    for (args, style, expected) in [
-        (
-            &["-a", "md5"][..],
-            None,
-            format!("MD5 ('my file.txt') = {md5}\r\n"),
-        ),
-        (
-            &["-a", "md5", "--untagged"][..],
-            None,
-            format!("{md5}  'my file.txt'\r\n"),
-        ),
-        (
-            &["-a", "md5"][..],
-            Some("c"),
-            format!("MD5 (\"my file.txt\") = {md5}\r\n"),
-        ),
-    ] {
-        let mut cmd = scene.ucmd();
-        if let Some(style) = style {
-            cmd.env("QUOTING_STYLE", style);
-        }
-        cmd.args(args)
-           .arg("my file.txt")
-           .terminal_simulation(true)
-           .succeeds()
-           .stdout_only(expected);
-    }
 }

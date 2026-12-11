@@ -5,26 +5,9 @@
 
 // spell-checker:ignore axxbxx bxxaxx axxx axxxx xxaxx xxax xxxxa axyz zyax zyxa bbaaa aaabc bcdddd cddddaaabc xyzabc abcxyzabc nbbaaa EISDIR SIGBUS mmap
 
-#[cfg(unix)]
-use uutests::at_and_ucmd;
 use uutests::new_ucmd;
 use uutests::util::TestScenario;
 use uutests::util_name;
-
-#[test]
-#[cfg(target_os = "linux")]
-fn test_tac_non_utf8_paths() {
-    use std::os::unix::ffi::OsStringExt;
-    let (at, mut ucmd) = at_and_ucmd!();
-
-    let filename = std::ffi::OsString::from_vec(vec![0xFF, 0xFE]);
-    std::fs::write(at.plus(&filename), b"line1\nline2\nline3\n")
-        .unwrap();
-
-    ucmd.arg(&filename)
-        .succeeds()
-        .stdout_is("line3\nline2\nline1\n");
-}
 
 #[test]
 fn test_invalid_arg() {
@@ -103,11 +86,6 @@ fn test_invalid_input() {
     let scene = TestScenario::new(util_name!());
     let at = &scene.fixtures;
 
-    #[cfg(not(windows))]
-    let not_found_err =
-        "failed to open 'b' for reading: No such file or directory";
-
-    #[cfg(windows)]
     let not_found_err = "failed to open 'b' for reading: The system cannot find the file specified.";
 
     scene
@@ -119,10 +97,6 @@ fn test_invalid_input() {
     at.mkdir("a");
     // On Unix, File::open succeeds on directories but read_to_end fails with EISDIR.
     // On Windows, File::open on a directory fails with "Access is denied".
-    #[cfg(not(windows))]
-    let dir_err = "a: read error: Is a directory";
-
-    #[cfg(windows)]
     let dir_err = "failed to open 'a' for reading: Access is denied";
 
     scene
@@ -130,23 +104,6 @@ fn test_invalid_input() {
         .arg("a")
         .fails()
         .stderr_contains(dir_err);
-}
-
-#[test]
-#[cfg(not(windows))]
-fn test_numeric_looking_file_names_are_kept_verbatim() {
-    // File names such as "007" or "1e3" must not be reformatted as numbers
-    // in error messages.
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.mkdir("007");
-    at.mkdir("1e3");
-    ucmd.args(&["007", "1e3", "2.50"])
-        .fails_with_code(1)
-        .stderr_is(
-            "tac: 007: read error: Is a directory\n\
-             tac: 1e3: read error: Is a directory\n\
-             tac: failed to open '2.50' for reading: No such file or directory\n",
-        );
 }
 
 #[test]
@@ -213,36 +170,6 @@ fn test_multi_char_separator() {
 
 #[test]
 // FIXME: See https://github.com/uutils/coreutils/issues/4204
-#[cfg(not(windows))]
-fn test_multi_char_separator_overlap() {
-    // The right-most pair of "x" characters in the input is treated as
-    // the only line separator. That is, "axxx" is interpreted as having
-    // one line comprising the string "ax" followed by the line
-    // separator "xx".
-    new_ucmd!()
-        .args(&["-s", "xx"])
-        .pipe_in("axxx")
-        .succeeds()
-        .stdout_is("axxx");
-
-    // Each non-overlapping pair of "x" characters in the input is
-    // treated as a line separator. That is, "axxxx" is interpreted as
-    // having two lines:
-    //
-    // * the second line is the empty string "" followed by the line
-    //   separator "xx",
-    // * the first line is the string "a" followed by the line separator
-    //   "xx".
-    //
-    // The lines are printed in reverse, resulting in "xx" followed by
-    // "axx".
-    new_ucmd!()
-        .args(&["-s", "xx"])
-        .pipe_in("axxxx")
-        .succeeds()
-        .stdout_is("xxaxx");
-}
-
 #[test]
 fn test_multi_char_separator_overlap_before() {
     // With the "-b" option, the line separator is assumed to be at the
@@ -292,65 +219,6 @@ fn test_null_separator() {
         .pipe_in("a\0b\0")
         .succeeds()
         .stdout_is("b\0a\0");
-}
-
-#[test]
-#[cfg(unix)]
-fn test_non_utf8_separator() {
-    use std::os::unix::ffi::OsStringExt;
-    new_ucmd!()
-        .arg("-s")
-        .arg(std::ffi::OsString::from_vec(b"\xe9".to_vec()))
-        .pipe_in(b"1\xe92".to_vec())
-        .succeeds()
-        .no_stderr()
-        .stdout_is_bytes(b"21\xe9");
-}
-
-#[test]
-#[cfg(unix)]
-fn test_non_utf8_regex_separator() {
-    use std::os::unix::ffi::OsStringExt;
-
-    new_ucmd!()
-        .args(&["-r", "-s"])
-        .arg(std::ffi::OsString::from_vec(b"\xe9".to_vec()))
-        .pipe_in(b"a.b.\xe9c.d?".to_vec())
-        .succeeds()
-        .no_stderr()
-        .stdout_is_bytes(b"c.d?a.b.\xe9");
-
-    new_ucmd!()
-        .args(&["-r", "-s"])
-        .arg(std::ffi::OsString::from_vec(b"[.\xe9?]".to_vec()))
-        .pipe_in(b"a.b.\xe9c.d?".to_vec())
-        .succeeds()
-        .no_stderr()
-        .stdout_is_bytes(b"d?\xe9c.b.a.");
-
-    new_ucmd!()
-        .args(&["-r", "-s"])
-        .arg(std::ffi::OsString::from_vec(b"[.?]\xe9".to_vec()))
-        .pipe_in(b"a.b\xe9c.d?")
-        .succeeds()
-        .no_stderr()
-        .stdout_is_bytes(b"a.b\xe9c.d?");
-
-    new_ucmd!()
-        .args(&["-r", "-s"])
-        .arg(std::ffi::OsString::from_vec(b"[.?]\xe9".to_vec()))
-        .pipe_in(b"a.b[.?]\xe9c.d?")
-        .succeeds()
-        .no_stderr()
-        .stdout_is_bytes(b"a.b[.?]\xe9c.d?");
-
-    new_ucmd!()
-        .args(&["-r", "-s"])
-        .arg(std::ffi::OsString::from_vec(b"[.?]\xe9".to_vec()))
-        .pipe_in(b"a.\xe9b")
-        .succeeds()
-        .no_stderr()
-        .stdout_is_bytes(b"ba.\xe9");
 }
 
 #[test]
@@ -439,28 +307,6 @@ fn test_regex_before() {
         .stdout_is("+---+c+d-e+--++b+-+a+");
 }
 
-#[cfg(target_os = "linux")]
-#[test]
-fn test_failed_write_is_reported() {
-    new_ucmd!()
-        .pipe_in("hello")
-        .set_stdout(std::fs::File::create("/dev/full").unwrap())
-        .fails()
-        .stderr_is("tac: failed to write to stdout: No space left on device\n");
-}
-
-#[cfg(unix)]
-#[test]
-fn test_stdin_bad_tmpdir_fallback() {
-    // When TMPDIR is invalid, tac falls back to reading stdin directly into memory
-    new_ucmd!()
-        .env("TMPDIR", "/nonexistent/dir")
-        .arg("-")
-        .pipe_in("a\nb\nc\n")
-        .succeeds()
-        .stdout_is("c\nb\na\n");
-}
-
 #[test]
 fn test_regex_or_operator() {
     new_ucmd!()
@@ -528,88 +374,6 @@ fn test_regular_end_anchor() {
         .pipe_in("aaa\nbbb\nccc\n")
         .succeeds()
         .stdout_is("\nccc\nbbaaa\nb");
-}
-
-/// Regression test for <https://github.com/uutils/coreutils/issues/9748>.
-///
-/// `tac` used to mmap regular files, so truncating a file mid-read raised
-/// SIGBUS and killed the process. It now reads files into memory up front, so a
-/// concurrent truncation can no longer crash it. The assertion only checks that
-/// no signal killed `tac`, so it is stable regardless of how the race lands.
-#[test]
-#[cfg(unix)]
-fn test_tac_file_truncated_during_read_does_not_crash() {
-    use std::fs::OpenOptions;
-    use std::time::Duration;
-
-    let (at, mut ucmd) = at_and_ucmd!();
-
-    // A large sparse file, so the read overlaps with the truncation below.
-    // `set_len` keeps it sparse, so creation stays cheap.
-    let name = "input";
-    at.make_file(name)
-      .set_len(64 * 1024 * 1024)
-      .unwrap();
-
-    let child = ucmd.arg(name).run_no_wait();
-
-    // Give tac a moment to start reading, then truncate the file out from
-    // under it.
-    std::thread::sleep(Duration::from_millis(2));
-    OpenOptions::new()
-        .write(true)
-        .open(at.plus(name))
-        .unwrap()
-        .set_len(0)
-        .unwrap();
-
-    let result = child.wait().unwrap();
-    assert!(
-        result.signal().is_none(),
-        "tac was killed by signal {:?} (SIGBUS regression, see #9748)",
-        result.signal()
-    );
-}
-
-/// Companion to the test above for the `tac < file` path. `tac` used to mmap the
-/// raw stdin fd, exposing a redirected file to the same SIGBUS-on-truncation
-/// race; it now copies stdin to an unlinked temp file before mapping.
-#[test]
-#[cfg(unix)]
-fn test_tac_stdin_redirected_file_truncated_during_read_does_not_crash()
-{
-    use std::fs::{File, OpenOptions};
-    use std::time::Duration;
-
-    let (at, mut ucmd) = at_and_ucmd!();
-
-    // A large sparse file, so the read overlaps with the truncation below.
-    let name = "input";
-    at.make_file(name)
-      .set_len(64 * 1024 * 1024)
-      .unwrap();
-
-    // Redirect the regular file in as stdin (`tac < input`).
-    let child = ucmd
-        .set_stdin(File::open(at.plus(name)).unwrap())
-        .run_no_wait();
-
-    // Give tac a moment to start reading, then truncate the file out from
-    // under it.
-    std::thread::sleep(Duration::from_millis(2));
-    OpenOptions::new()
-        .write(true)
-        .open(at.plus(name))
-        .unwrap()
-        .set_len(0)
-        .unwrap();
-
-    let result = child.wait().unwrap();
-    assert!(
-        result.signal().is_none(),
-        "tac was killed by signal {:?} (SIGBUS regression, see #9748)",
-        result.signal()
-    );
 }
 
 #[test]

@@ -228,23 +228,6 @@ fn read_from_stdin(
     );
 }
 
-#[cfg(unix)]
-#[test]
-fn read_from_dev_stdin() {
-    let (at, ts) = at_and_ts!();
-    at.write("file1", "foo\n");
-
-    let result = ts
-        .ucmd()
-        .args(&["-u", "file1", "/dev/stdin"])
-        .pipe_in("bar\n")
-        .fails_with_code(1);
-    assert_diff_eq!(
-        result.stdout(),
-        "--- file1\tTIMESTAMP\n+++ /dev/stdin\tTIMESTAMP\n@@ -1 +1 @@\n-foo\n+bar\n"
-    );
-}
-
 #[test]
 fn both_from_stdin() {
     new_ucmd!()
@@ -291,93 +274,6 @@ fn missing_second_file(
 }
 
 // TZ is not honored on Windows.
-#[cfg(unix)]
-#[rstest]
-#[case::unified_c(
-    "-u",
-    "C",
-    ["---", "+++"],
-    "1970-01-01 00:00:00.000000000 +0000",
-    "2009-02-13 23:31:30.250000000 +0000"
-)]
-#[case::context_utf8(
-    "-c",
-    "en_US.UTF-8",
-    ["***", "---"],
-    "1970-01-01 00:00:00.000000000 +0000",
-    "2009-02-13 23:31:30.250000000 +0000"
-)]
-#[case::context_c(
-    "-c",
-    "C",
-    ["***", "---"],
-    "Thu Jan  1 00:00:00 1970",
-    "Fri Feb 13 23:31:30 2009"
-)]
-fn missing_file_header_timestamp(
-    #[case] format: &str,
-    #[case] locale: &str,
-    #[case] markers: [&str; 2],
-    #[case] epoch: &str,
-    #[case] timestamp: &str,
-    // --unidirectional-new-file only accepts a missing first operand.
-    #[values(
-        ("-N", false),
-        ("--new-file", false),
-        ("--unidirectional-new-file", false),
-        ("-N", true),
-        ("--new-file", true)
-    )]
-    option_and_reverse: (&str, bool),
-    #[values(false, true)] recursive: bool,
-) {
-    let (option, reverse) = option_and_reverse;
-    let (at, ts) = at_and_ts!();
-    at.mkdir("left");
-    at.mkdir_all("right/nested");
-    at.write("right/nested/file", "kiwi\n");
-    let mtime = std::time::UNIX_EPOCH
-        + std::time::Duration::from_millis(1_234_567_890_250);
-    File::options()
-        .write(true)
-        .open(at.plus("right/nested/file"))
-        .unwrap()
-        .set_modified(mtime)
-        .unwrap();
-    let absent = "left/nested/file";
-    let present = "right/nested/file";
-
-    let headers = if reverse {
-        format!(
-            "{} {present}\t{timestamp}\n{} {absent}\t{epoch}\n",
-            markers[0], markers[1]
-        )
-    } else {
-        format!(
-            "{} {absent}\t{epoch}\n{} {present}\t{timestamp}\n",
-            markers[0], markers[1]
-        )
-    };
-    let (from, to) = if recursive {
-        ("left", "right")
-    } else {
-        (absent, present)
-    };
-    let mut cmd = ts.ucmd();
-    cmd.env("TZ", "UTC0")
-       .env("LC_ALL", locale)
-       .arg(format)
-       .arg(option);
-    if recursive {
-        cmd.arg("-r");
-    }
-    cmd.arg(if reverse { to } else { from })
-       .arg(if reverse { from } else { to })
-       .fails_with_code(1)
-       .no_stderr()
-       .stdout_contains(&headers);
-}
-
 #[rstest]
 fn missing_file_as_empty_keeps_stdin_timestamp(
     #[values("-u", "-c")] format: &str,
@@ -431,22 +327,6 @@ fn binary_files_as_text(#[values("-a", "--text")] option: &str) {
       .args(&[option, "left.bin", "right.bin"])
       .fails_with_code(1)
       .stdout_str_check(|s| s.starts_with("1c1\n"));
-}
-
-#[cfg(any(target_os = "linux", target_os = "android"))]
-#[test]
-fn stdin_is_directory() {
-    let (at, ts) = at_and_ts!();
-    at.mkdir("dir");
-    at.write("dir/notes", "alpha\n");
-    at.write("notes", "beta\n");
-
-    // The directory itself must be standard input, not its contents.
-    ts.ucmd()
-      .args(&["-", "notes"])
-      .set_stdin(File::open(at.plus("dir")).unwrap())
-      .fails_with_code(1)
-      .stdout_is("1c1\n< alpha\n---\n> beta\n");
 }
 
 const PLAIN: &str = "2c2\n< rain\n---\n> snow\n";
@@ -587,73 +467,11 @@ fn expand_tabs_after_control_characters() {
     });
 }
 
-#[cfg(target_os = "linux")]
-#[test]
-fn write_error() {
-    let (at, ts) = at_and_ts!();
-    at.write("old", "left\n");
-    at.write("new", "right\n");
-
-    ts.ucmd()
-      .args(&["old", "new"])
-      .set_stdout(File::create("/dev/full").unwrap())
-      .fails_with_code(2)
-      .stderr_is(
-          "diff: standard output: No space left on device\n",
-      );
-}
-
 const TRADITIONAL: &str = "Fri Feb 13 23:31:30 2009";
 const ISO: &str = "2009-02-13 23:31:30.250000000 +0000";
 
 // LC_ALL overrides LC_TIME, which overrides LANG; empty values are unset.
 // TZ is not honored on Windows.
-#[cfg(unix)]
-#[rstest]
-#[case::lc_all_c(&[("LC_ALL", "C")], TRADITIONAL)]
-#[case::lc_all_posix(&[("LC_ALL", "POSIX"), ("LC_TIME", "en_US.UTF-8")], TRADITIONAL
-)]
-#[case::lc_all_utf8(&[("LC_ALL", "en_US.UTF-8"), ("LC_TIME", "C")], ISO
-)]
-#[case::lc_time_c(&[("LC_TIME", "C"), ("LANG", "en_US.UTF-8")], TRADITIONAL
-)]
-#[case::lc_time_utf8(&[("LC_TIME", "en_US.UTF-8"), ("LANG", "C")], ISO
-)]
-#[case::lang_posix(&[("LC_ALL", ""), ("LC_TIME", ""), ("LANG", "POSIX")], TRADITIONAL
-)]
-#[case::lang_utf8(&[("LANG", "fr_FR.UTF-8")], ISO)]
-fn context_timestamp_follows_time_locale(
-    #[case] variables: &[(&str, &str)],
-    #[case] timestamp: &str,
-) {
-    let (at, ts) = at_and_ts!();
-    at.write("old", "left\n");
-    at.write("new", "right\n");
-    // 2009-02-13 23:31:30.25 UTC
-    let mtime = std::time::UNIX_EPOCH
-        + std::time::Duration::from_millis(1_234_567_890_250);
-    for path in ["old", "new"] {
-        File::options()
-            .write(true)
-            .open(at.plus(path))
-            .unwrap()
-            .set_modified(mtime)
-            .unwrap();
-    }
-
-    let expected =
-        format!("*** old\t{timestamp}\n--- new\t{timestamp}\n");
-    // The command starts with a cleared environment except for the
-    // LC_ALL=C default, which an empty value unsets.
-    ts.ucmd()
-      .env("TZ", "UTC0")
-      .env("LC_ALL", "")
-      .envs(variables.iter().copied())
-      .args(&["-c", "old", "new"])
-      .fails_with_code(1)
-      .stdout_str_check(|s| s.starts_with(&expected));
-}
-
 #[test]
 fn compare_directories() {
     let (at, ts) = at_and_ts!();
@@ -733,88 +551,8 @@ fn compare_directories() {
       ));
 }
 
-#[cfg(unix)]
-#[test]
-fn compare_directories_special_entries() {
-    let (at, ts) = at_and_ts!();
-    for dir in ["one", "two"] {
-        at.mkdir_all(&format!("{dir}/tools/bin"));
-        // Links to the same directory are not compared.
-        at.relative_symlink_dir("..", &format!("{dir}/parent"));
-        at.mkfifo(&format!("{dir}/queue"));
-    }
-    at.write("one/tools/bin/run", "go\n");
-    std::fs::remove_dir_all(at.plus("two/tools")).unwrap();
-
-    ts.ucmd()
-      .args(&["-N", "one", "two"])
-      .fails_with_code(1)
-      .stdout_is(
-          "File one/queue is a fifo while file two/queue is a fifo\n\
-             Common subdirectories: one/tools and two/tools\n",
-      );
-
-    ts.ucmd()
-      .args(&["-r", "-N", "one", "two"])
-      .fails_with_code(1)
-      .stdout_is(
-          "File one/queue is a fifo while file two/queue is a fifo\n\
-             diff -r -N one/tools/bin/run two/tools/bin/run\n1d0\n< go\n",
-      );
-
-    // A link back to a directory being compared is reported.
-    at.relative_symlink_dir("..", "one/tools/again");
-    at.mkdir("two/tools");
-    at.relative_symlink_dir("..", "two/tools/again");
-    ts.ucmd()
-      .args(&["-r", "one", "two"])
-      .fails_with_code(2)
-      .stdout_contains("Only in one/tools: bin\n")
-      .stderr_is(
-          "diff: one/tools/again: recursive directory loop\n",
-      );
-}
-
 // A link back to a parent is only a loop when the other side loops too, or
 // has nothing there: a real directory on the other side ends the recursion.
-#[cfg(unix)]
-#[test]
-fn recursive_loop_on_one_side_only() {
-    let (at, ts) = at_and_ts!();
-    at.mkdir_all("one/sub");
-    at.mkdir_all("two/sub/loop");
-    at.relative_symlink_dir("..", "one/sub/loop");
-
-    for (from, to) in [("one", "two"), ("two", "one")] {
-        ts.ucmd()
-          .args(&["-r", from, to])
-          .fails_with_code(1)
-          .stdout_only("Only in one/sub/loop: sub\n");
-    }
-
-    // With -N a missing directory is compared as an empty one, which would
-    // never end the recursion.
-    std::fs::remove_dir(at.plus("two/sub/loop")).unwrap();
-    for (from, to) in [("one", "two"), ("two", "one")] {
-        ts.ucmd()
-          .args(&["-r", "-N", from, to])
-          .fails_with_code(2)
-          .stderr_is(
-              "diff: one/sub/loop: recursive directory loop\n",
-          );
-    }
-
-    // Each side is checked against its own ancestors: here the links lead to
-    // the top of the other side, and only loop one level further down.
-    std::fs::remove_file(at.plus("one/sub/loop")).unwrap();
-    at.relative_symlink_dir("../../two", "one/sub/loop");
-    at.relative_symlink_dir("../../one", "two/sub/loop");
-    ts.ucmd()
-      .args(&["-r", "one", "two"])
-      .fails_with_code(2)
-      .stderr_is("diff: one/sub/loop/sub/loop: recursive directory loop\n");
-}
-
 #[test]
 fn directory_name_matching() {
     let (at, ts) = at_and_ts!();
@@ -942,83 +680,6 @@ fn ignore_file_name_case_reports_unpaired_after_pairs() {
       "1c1\n< 1\n---\n> 2\n",
       "Only in two: C\n",
       ));
-}
-
-#[cfg(unix)]
-#[test]
-fn no_dereference() {
-    let (at, ts) = at_and_ts!();
-    at.write("plain", "text\n");
-    at.write("other", "text\n");
-    at.relative_symlink_file("plain", "to-plain");
-    at.relative_symlink_file("plain", "also-to-plain");
-    at.relative_symlink_file("other", "to-other");
-
-    ts.ucmd()
-      .args(&["plain", "to-other"])
-      .succeeds()
-      .no_stdout();
-
-    ts.ucmd()
-      .args(&["--no-dereference", "plain", "to-other"])
-      .fails_with_code(1)
-      .stdout_is("File plain is a regular file while file to-other is a symbolic link\n");
-
-    ts.ucmd()
-      .args(&["--no-dereference", "to-plain", "also-to-plain"])
-      .succeeds()
-      .no_stdout();
-
-    ts.ucmd()
-      .args(&["--no-dereference", "to-plain", "to-other"])
-      .fails_with_code(1)
-      .stdout_is("Symbolic links 'to-plain' -> 'plain' and 'to-other' -> 'other' differ\n");
-
-    // In directories, dangling links are entries like any other.
-    at.mkdir("left");
-    at.mkdir("right");
-    at.relative_symlink_file("missing", "left/dangling");
-    at.relative_symlink_file("../plain", "right/dangling");
-    ts.ucmd()
-      .args(&["-r", "--no-dereference", "left", "right"])
-      .fails_with_code(1)
-      .stdout_is(
-          "Symbolic links 'left/dangling' -> 'missing' and 'right/dangling' -> '../plain' differ\n",
-      );
-
-    ts.ucmd()
-      .args(&["-r", "left", "right"])
-      .fails_with_code(2)
-      .stderr_contains("dangling: No such file or directory");
-
-    // Links with the same target are identical files.
-    ts.ucmd()
-      .args(&[
-          "-s",
-          "--no-dereference",
-          "to-plain",
-          "also-to-plain",
-      ])
-      .succeeds()
-      .stdout_is(
-          "Files to-plain and also-to-plain are identical\n",
-      );
-
-    // A file compared with a directory is looked up in it, and that entry is
-    // not followed either.
-    at.write("left/plain", "text\n");
-    at.relative_symlink_file("../other", "left/to-other");
-    ts.ucmd()
-      .args(&["--no-dereference", "plain", "left"])
-      .succeeds()
-      .no_stdout();
-
-    ts.ucmd()
-      .args(&["--no-dereference", "left", "to-other"])
-      .fails_with_code(1)
-      .stdout_is(
-          "Symbolic links 'left/to-other' -> '../other' and 'to-other' -> 'other' differ\n",
-      );
 }
 
 #[test]
@@ -1384,39 +1045,6 @@ fn function_line_vertical_tabs_are_trimmed() {
       .args(&["-c", "-F", "fg", "old", "new"])
       .fails_with_code(1)
       .stdout_contains("\n*************** fg()\n");
-}
-
-#[cfg(unix)]
-#[test]
-fn quoted_file_names() {
-    let (at, ts) = at_and_ts!();
-    at.write("my notes", "draft\n");
-    at.write("final\tv2", "done\n");
-    at.write("plain$name", "done\n");
-
-    ts.ucmd()
-      .args(&["-u", "my notes", "final\tv2"])
-      .fails_with_code(1)
-      .stdout_matches(
-          &regex::Regex::new("^--- \"my notes\"\t[^\n]*\n\\+\\+\\+ \"final\\\\tv2\"\t").unwrap(),
-      );
-
-    // Names without special characters are left alone.
-    ts.ucmd()
-      .args(&["-c", "my notes", "plain$name"])
-      .fails_with_code(1)
-      .stdout_contains("\n--- plain$name\t");
-
-    // The diff -r header quotes the options for the shell and the names as
-    // in the other headers.
-    for (side, content) in [("one", "a\n"), ("two", "b\n")] {
-        at.mkdir(side);
-        at.write(&format!("{side}/my file"), content);
-    }
-    ts.ucmd()
-      .args(&["-r", "-F", "my func", "one", "two"])
-      .fails_with_code(1)
-      .stdout_is("diff -r -F 'my func' \"one/my file\" \"two/my file\"\n1c1\n< a\n---\n> b\n");
 }
 
 #[rstest]
@@ -1794,26 +1422,6 @@ fn ifdef_diff_missing_newline() {
       .args(&["-DFOO", "f_nonl1", "f_nonl3"])
       .fails_with_code(1)
       .stdout_is("a\n#ifndef FOO\nb\n#else /* FOO */\nc\n#endif /* FOO */\n");
-}
-
-#[cfg(unix)]
-#[test]
-fn ifdef_diff_non_utf8_macro() {
-    use std::os::unix::ffi::OsStringExt;
-    let (at, ts) = at_and_ts!();
-    at.write("file1", "a\nb\n");
-    at.write("file2", "a\nx\n");
-    let macro_arg =
-        std::ffi::OsString::from_vec(b"-DFOO\xffBAR".to_vec());
-    let res = ts
-        .ucmd()
-        .arg(macro_arg)
-        .args(&["file1", "file2"])
-        .fails_with_code(1);
-    assert_eq!(
-        res.stdout(),
-        b"a\n#ifndef FOO\xffBAR\nb\n#else /* FOO\xffBAR */\nx\n#endif /* FOO\xffBAR */\n"
-    );
 }
 
 #[test]

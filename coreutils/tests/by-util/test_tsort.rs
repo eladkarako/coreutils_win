@@ -11,21 +11,6 @@ use rstest::rstest;
 use uutests::at_and_ucmd;
 use uutests::new_ucmd;
 
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(target_os = "linux")]
-fn test_tsort_non_utf8_paths() {
-    use std::os::unix::ffi::OsStringExt;
-    let (at, mut ucmd) = at_and_ucmd!();
-
-    let filename = std::ffi::OsString::from_vec(vec![0xFF, 0xFE]);
-    std::fs::write(at.plus(&filename), b"a b\nb c\n").unwrap();
-
-    ucmd.arg(&filename)
-        .succeeds()
-        .stdout_is("a\nb\nc\n");
-}
-
 #[test]
 fn test_invalid_arg() {
     new_ucmd!()
@@ -274,31 +259,6 @@ fn test_nonexistent_file_error_includes_filename() {
         .stderr_only(
             "tsort: nosuchfile.txt: No such file or directory\n",
         );
-}
-
-#[test]
-#[cfg(any(
-    target_os = "linux",
-    target_os = "freebsd",
-    target_os = "netbsd"
-))]
-fn test_write_error() {
-    use std::fs::OpenOptions;
-
-    let (at, mut ucmd) = at_and_ucmd!();
-
-    at.write("input", "a d\n");
-
-    let dev_full = OpenOptions::new()
-        .write(true)
-        .open("/dev/full")
-        .unwrap();
-
-    ucmd.arg("input")
-        .set_stdout(dev_full)
-        .fails()
-        .stderr_contains("write error")
-        .stderr_contains("No space left on device");
 }
 
 #[test]

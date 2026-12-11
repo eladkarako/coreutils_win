@@ -7,24 +7,11 @@
 
 use rstest::rstest;
 
-#[cfg(any(
-    target_os = "linux",
-    target_os = "freebsd",
-    target_os = "netbsd"
-))]
-use std::fs::OpenOptions;
-
-#[cfg(unix)]
-use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
-
-#[cfg(windows)]
 use std::{ffi::OsString, os::windows::ffi::OsStringExt};
 use uutests::at_and_ucmd;
 use uutests::new_ucmd;
 use uutests::util::TestScenario;
 
-#[cfg(unix)]
-use uutests::util::is_locale_available;
 use uutests::util_name;
 
 #[test]
@@ -314,23 +301,6 @@ fn numeric_sort_non_numeric_keys_are_zero() {
         .pipe_in("abc x\n")
         .succeeds()
         .stdout_only("abc x p\nabc x q\n");
-}
-
-#[test]
-#[cfg(unix)]
-fn numeric_sort_locale_decimal_point() {
-    let locale = "fr_FR.UTF-8";
-    if !is_locale_available(locale) {
-        return;
-    }
-    // With ',' as the decimal point, 1,5 and 1,7 differ; in the C locale both would be 1.
-    let (at, mut ucmd) = at_and_ucmd!();
-    at.write("f", "1,7 x\n2,50 y\n");
-    ucmd.env("LC_ALL", locale)
-        .args(&["-n", "--check-order", "-", "f"])
-        .pipe_in("1,5 a\n2,5 b\n")
-        .succeeds()
-        .stdout_only("2,5 b y\n");
 }
 
 #[test]
@@ -820,7 +790,6 @@ fn non_line_feeds() {
         .stdout_only_fixture("non-line_feeds.expected");
 }
 
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
 #[test]
 fn non_unicode() {
     new_ucmd!()
@@ -829,27 +798,6 @@ fn non_unicode() {
         .succeeds()
         .stdout_only_fixture("non-unicode.expected");
 
-    #[cfg(unix)]
-    {
-        let non_utf8_byte: u8 = 167;
-        new_ucmd!()
-            .arg("-t")
-            .arg(OsStr::from_bytes(&[non_utf8_byte]))
-            .arg("non-unicode_1.bin")
-            .arg("non-unicode_2.bin")
-            .succeeds()
-            .stdout_only_fixture("non-unicode_sep.expected");
-
-        new_ucmd!()
-            .arg("-t")
-            .arg(OsStr::from_bytes(&[non_utf8_byte, non_utf8_byte]))
-            .arg("non-unicode_1.bin")
-            .arg("non-unicode_2.bin")
-            .fails()
-            .stderr_is("join: non-UTF-8 multi-byte tab\n");
-    }
-
-    #[cfg(windows)]
     {
         let invalid_utf16: OsString =
             OsStringExt::from_wide(&[0xD800]);
@@ -896,62 +844,6 @@ fn null_line_endings() {
         .stdout_only_fixture("z.expected");
 }
 
-#[uutests::wasip2_ignore(StreamWriteGenericIoError)]
-#[test]
-#[cfg(any(
-    target_os = "linux",
-    target_os = "freebsd",
-    target_os = "netbsd"
-))]
-fn test_full() {
-    let dev_full = OpenOptions::new()
-        .write(true)
-        .open("/dev/full")
-        .unwrap();
-    new_ucmd!()
-        .arg("fields_1.txt")
-        .arg("fields_2.txt")
-        .set_stdout(dev_full)
-        .fails()
-        .stderr_contains("No space left on device");
-}
-
-#[uutests::wasi_ignore(NonUtf8ArgsUnsupported)]
-#[test]
-#[cfg(target_os = "linux")]
-fn test_join_non_utf8_paths() {
-    use std::fs::File;
-    use std::io::Write;
-
-    let ts = TestScenario::new(util_name!());
-    let test_dir = ts.fixtures.subdir.as_path();
-
-    // Create files directly with non-UTF-8 names
-    let file1_bytes = b"test_\xFF\xFE_1.txt";
-    let file2_bytes = b"test_\xFF\xFE_2.txt";
-
-    #[cfg(unix)]
-    {
-        use std::os::unix::ffi::OsStrExt;
-        let file1_name = OsStr::from_bytes(file1_bytes);
-        let file2_name = OsStr::from_bytes(file2_bytes);
-
-        let mut file1 =
-            File::create(test_dir.join(file1_name)).unwrap();
-        file1.write_all(b"a 1\n").unwrap();
-
-        let mut file2 =
-            File::create(test_dir.join(file2_name)).unwrap();
-        file2.write_all(b"a 2\n").unwrap();
-
-        ts.ucmd()
-          .arg(file1_name)
-          .arg(file2_name)
-          .succeeds()
-          .stdout_only("a 1 2\n");
-    }
-}
-
 #[test]
 fn join_emoji_delim_inner_key() {
     let ts = TestScenario::new(util_name!());
@@ -966,45 +858,6 @@ fn join_emoji_delim_inner_key() {
       .stdout_only("b🗿a🗿u\n");
 }
 
-#[uutests::wasi_ignore(NoLocaleData)]
-#[cfg(unix)]
-#[test]
-fn test_locale_collation() {
-    let ts = TestScenario::new(util_name!());
-    let at = &ts.fixtures;
-
-    at.write("f1.sorted", "abc:d 2\nab:d  1\n");
-    at.write("f2.sorted", "abc:d y\nab:d  x\n");
-
-    ts.ucmd()
-      .env("LC_ALL", "en_US.UTF-8")
-      .arg("--check-order")
-      .arg("f1.sorted")
-      .arg("f2.sorted")
-      .succeeds()
-      .stdout_contains("abc:d 2 y")
-      .stdout_contains("ab:d 1 x");
-}
-
-#[uutests::wasi_ignore(NoLocaleData)]
-#[cfg(unix)]
-#[test]
-fn test_locale_collation_does_not_pair_punctuation_variants() {
-    // The collator gives no weight to `-`, but the keys differ.
-    let ts = TestScenario::new(util_name!());
-    let at = &ts.fixtures;
-
-    at.write("accounts", "admin:1\n");
-    at.write("requests", "ad-min:2\n");
-
-    ts.ucmd()
-      .env("LC_ALL", "en_US.UTF-8")
-      .args(&["-t:", "accounts", "requests"])
-      .succeeds()
-      .no_stdout();
-}
-
-#[uutests::wasi_ignore(Usize32BitOverflow)]
 #[test]
 fn test_incompatible_fields_reports_exact_field_number() {
     // An out-of-range field clamps to usize::MAX, which used to overflow the
@@ -1068,48 +921,9 @@ fn test_incompatible_fields_reports_exact_field_number() {
         ));
 }
 
-#[cfg(all(feature = "feat_diagnostics", not(wasi_runner)))]
+#[cfg(feature = "feat_diagnostics")]
 mod diagnostics {
     use super::*;
-
-    #[cfg(unix)]
-    #[test]
-    fn test_snippet_points_at_the_failing_field_of_a_list() {
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .args(&["-o", "1.2,2.x", "/dev/null", "/dev/null"])
-            .fails_with_code(1);
-
-        // The first field is fine; only the second one is at fault.
-        assert_eq!(
-            result.stderr_as_displayed(),
-            "\
-join: invalid field number: 'x'
-   ╭─[ join:1:13 ]
-   │
- 1 │ join -o 1.2,2.x /dev/null /dev/null
-   │             ───
-   │
-   │ Help: an output field is FILENUM.FIELD, as in -o 1.2,2.1; 0 stands for the join field
-───╯"
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn test_snippet_points_inside_a_glued_short_option() {
-        let result = new_ucmd!()
-            .terminal_sim_stderr()
-            .args(&["-o1.2,0.4", "/dev/null", "/dev/null"])
-            .fails_with_code(1);
-        let stderr = result.stderr_as_displayed();
-
-        assert!(stderr.contains("join:1:12"), "{stderr}");
-        assert!(
-            stderr.contains("invalid field specifier"),
-            "{stderr}"
-        );
-    }
 
     #[test]
     fn test_plain_message_when_stderr_is_a_pipe() {

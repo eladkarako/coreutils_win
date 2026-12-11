@@ -13,7 +13,6 @@ fn test_invalid_arg() {
         .fails_with_code(1);
 }
 
-#[cfg(not(target_os = "android"))]
 #[test]
 fn test_link_existing_file() {
     let (at, mut ucmd) = at_and_ucmd!();
@@ -83,7 +82,6 @@ fn test_link_no_arguments() {
     new_ucmd!().fails();
 }
 
-#[cfg(not(target_os = "android"))]
 #[test]
 fn test_link_dest_exists() {
     let (at, mut ucmd) = at_and_ucmd!();
