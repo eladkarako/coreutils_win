@@ -12,7 +12,7 @@ description = "tar ~ implemented as universal (cross-platform) utils, written in
 default-run = "tar"
 
 repository = "https://github.com/uutils/tar"
-readme = "README.md"
+readme.workspace = true
 keywords = ["tar", "uutils", "cross-platform", "cli", "utility"]
 categories = ["command-line-utilities"]
 rust-version.workspace = true

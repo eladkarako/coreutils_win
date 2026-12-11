@@ -6,16 +6,8 @@ repository = "https://github.com/uutils/findutils"
 edition.workspace = true
 rust-version.workspace = true
 license = "MIT"
-readme = "README.md"
+readme.workspace = true
 description = "Rust implementation of GNU findutils"
-
-[package.metadata.binstall]
-pkg-url = "{ repo }/releases/download/{ version }/{ name }-{ target }{ archive-suffix }"
-bin-dir = "{ name }-{ target }/{ bin }{ binary-ext }"
-pkg-fmt = "txz"
-
-[package.metadata.binstall.overrides.x86_64-pc-windows-msvc]
-pkg-fmt = "zip"
 
 [dependencies]
 jiff = "1.1"
