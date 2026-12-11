@@ -7,13 +7,16 @@
 
 //! library ~ (core/bundler file)
 
+// This tree is Windows-only. Building it for another family would compile a
+// mixture of Windows modules and dead fallbacks, so fail early instead.
+#[cfg(not(windows))]
+compile_error!("uucore only supports Windows targets; build for *-pc-windows-msvc");
+
 // #![deny(missing_docs)] //TODO: enable this
 
 // * feature-gated external crates (re-shared as public internal modules)
 #[cfg(feature = "libc")]
 pub extern crate libc;
-#[cfg(all(feature = "windows-sys", windows))]
-pub extern crate windows_sys;
 
 //## internal modules
 

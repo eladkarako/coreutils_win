@@ -11,8 +11,6 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process;
 
-#[cfg(not(feature = "feat_external_libstdbuf"))]
-use tempfile::TempDir;
 use uucore::diagnostics::OptionValue;
 use uucore::display::Quotable;
 use uucore::error::{
@@ -38,9 +36,6 @@ mod options {
     pub const COMMAND: &str = "command";
 }
 
-#[cfg(not(feature = "feat_external_libstdbuf"))]
-const STDBUF_INJECT: &[u8] =
-    include_bytes!(concat!(env!("OUT_DIR"), "/libstdbuf.dll"));
 
 enum BufferType {
     Default,
@@ -160,29 +155,6 @@ fn set_command_env(
     }
 }
 
-#[cfg(not(feature = "feat_external_libstdbuf"))]
-fn get_preload_env(tmp_dir: &TempDir) -> UResult<(String, PathBuf)> {
-    use std::fs::OpenOptions;
-    use std::io::Write;
-
-    let (preload, extension) = preload_strings();
-    let inject_path = tmp_dir
-        .path()
-        .join("libstdbuf")
-        .with_extension(extension);
-
-    let mut open_options = OpenOptions::new();
-    open_options
-        .write(true)
-        .create_new(true);
-
-    let mut file = open_options.open(&inject_path)?;
-    file.write_all(STDBUF_INJECT)?;
-
-    Ok((preload.to_owned(), inject_path))
-}
-
-#[cfg(feature = "feat_external_libstdbuf")]
 fn get_preload_env() -> UResult<(String, PathBuf)> {
     // Use the directory provided at compile time via LIBSTDBUF_DIR environment variable
     // cannot use unwrap_or <https://github.com/rust-lang/rust/issues/143874>
@@ -279,26 +251,6 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     let mut command = process::Command::new(first_command);
     let command_params: Vec<&OsString> = command_values.collect();
 
-    // When embedding the library, extract it into a temporary directory that is
-    // private to this user (0700 on Unix, where the mode is applied at mkdir
-    // time so the directory is never world-accessible in between). The TempDir
-    // is kept alive until the child exits, so the loader can still find the
-    // library, and is removed afterwards instead of being leaked.
-    #[cfg(not(feature = "feat_external_libstdbuf"))]
-    let (tmp_dir, preload_env, libstdbuf) = {
-        let mut builder = tempfile::Builder::new();
-
-        let tmp_dir = builder.tempdir().map_err(|e| {
-            UUsageError::new(
-                125,
-                format!("failed to create temp directory: {e}"),
-            )
-        })?;
-        let (preload_env, libstdbuf) = get_preload_env(&tmp_dir)?;
-        (tmp_dir, preload_env, libstdbuf)
-    };
-
-    #[cfg(feature = "feat_external_libstdbuf")]
     let (preload_env, libstdbuf) = get_preload_env()?;
     // The preload variable is a colon-separated list with no escaping mechanism,
     // so a path containing ':' does not round-trip: the dynamic loader splits it
@@ -322,20 +274,11 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     set_command_env(&mut command, "_STDBUF_E", &options.stderr);
     command.args(command_params);
 
-    // Windows has no exec(), so it has always waited on a child here; the
-    // library it preloads is Cygwin's, shipped by a separate package, and no
-    // temporary directory is involved.
-    //
-    // Unix used to exec(), which replaced this process before the TempDir
-    // destructor could run and leaked the extracted library on every
-    // invocation. Waiting on a child instead gives us somewhere to clean up
-    // from.
+    // Windows has no exec(), so the child is always waited on here. The
+    // library it preloads is Cygwin's, shipped by a separate package.
     let e = match command.spawn() {
         Ok(mut child) => {
             let status = child.wait();
-            // The child is gone: the library is no longer needed, remove it.
-            #[cfg(not(feature = "feat_external_libstdbuf"))]
-            drop(tmp_dir);
             let status = status.map_err(|err| {
                 USimpleError::new(
                     1,

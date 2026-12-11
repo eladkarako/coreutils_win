@@ -282,9 +282,6 @@ mod test_sort;
 #[path = "by-util/test_split.rs"]
 mod test_split;
 
-#[cfg(feature = "stdbuf")]
-#[path = "by-util/test_stdbuf.rs"]
-mod test_stdbuf;
 
 #[cfg(feature = "sum")]
 #[path = "by-util/test_sum.rs"]

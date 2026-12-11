@@ -5,6 +5,10 @@
 
 // static POSIX: bool = false;
 
+// This tree is Windows-only; see README.md.
+#[cfg(not(windows))]
+compile_error!("awk only supports Windows targets; build for *-pc-windows-msvc");
+
 mod cli;
 
 mod event;

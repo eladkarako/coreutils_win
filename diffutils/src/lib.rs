@@ -1,3 +1,7 @@
+// This tree is Windows-only; see README.md.
+#[cfg(not(windows))]
+compile_error!("diffutils only supports Windows targets; build for *-pc-windows-msvc");
+
 pub mod bre;
 
 pub mod cmp;

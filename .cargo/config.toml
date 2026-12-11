@@ -6,6 +6,10 @@
 #proxy = "socks5h://127.0.0.1:9150"
 
 [build]
+# This workspace only supports Windows MSVC. Pinning the default target keeps
+# a plain `cargo build`/`cargo check` on any host from attempting a Unix build;
+# other targets are rejected by the compile_error guards in the member crates.
+target = "x86_64-pc-windows-msvc"
 incremental = false
 jobs = 8
 
