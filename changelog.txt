@@ -36,10 +36,38 @@ reviewed and committed on its own:
 14. uucore: strip the trailing .exe from the derived utility name
 15. docs: describe the lint policy, locking, parallelism and verification results
 16. release: bump the shared version to 26.12.9
+17. tar: rename the tar application package from tarapp to tar and keep the
+    crates.io tar crate as tar_crate, so the workspace and registry names no
+    longer collide
+18. docs: delete the booklets, API sites and inherited policy files that are not
+    rustdoc, leaving rustdoc as the only documentation pipeline
+19. uucore: replace windows-sys with hand-written bindings.rs modules and safe
+    cvt_bool/cvt_handle helpers, then migrate the Windows code paths of every
+    member that used the crate
+20. errors and locking: carry the failing Win32 operation with anyhow inside the
+    bindings layer, and finish the parking_lot conversion with the tar test lock
+21. targets: pin the default cargo target to x86_64-pc-windows-msvc and reject
+    non-Windows builds with compile_error guards instead of compiling half of
+    the tree
+22. platform code: drop the glibc nl_langinfo path in date and delete the Unix
+    libstdbuf cdylib, so only the Windows implementations remain
 
 Each commit keeps the tree buildable at that point; the final state is gated by
-cargo check, cargo clippy -D warnings, cargo fmt --check and a release build for
-all three targets.
+cargo check, cargo check --all-targets, cargo clippy -D warnings and a release
+build for all three targets. Formatting is not reformatted workspace-wide: a
+cargo fmt --all under the current toolchain rewrites hundreds of unrelated
+inherited files, so changes follow the surrounding style instead.
+
+Win32 bindings and error context
+--------------------------------
+removed windows-sys as a direct dependency; it remains only as a transitive dependency of clap and anstream
+declared the needed Win32 functions with #[link(name = ...)] and #[link_name = ...] in per-project bindings.rs files
+kept the shared primitives and helpers in uucore::bindings; the process and test utilities own their specialised declarations
+provided cvt_bool and cvt_handle for plain io::Error results, and cvt_bool_ctx and cvt_handle_ctx for anyhow context
+turned failures into Win32Error, which implements uucore::error::UError, without changing the localized messages
+replaced the remaining std mutexes with parking_lot, including the tar test-directory lock
+aliased the crates.io tar crate as tar_crate and renamed the tar executable package to tar with src/bin/tar.rs
+repaired two latent build breaks found by the full workspace check: the missing Windows OsStr/OsString conversions in env and the unterminated rustdoc example in update_control
 
 Workspace and layout
 --------------------
@@ -76,6 +104,8 @@ local version.txt and changelog.txt files inside the project directories are ign
 Executables and targets
 -----------------------
 supported targets: x86_64-pc-windows-msvc, i686-pc-windows-msvc and aarch64-pc-windows-msvc
+the default cargo target is pinned to x86_64-pc-windows-msvc in .cargo/config.toml, so a plain cargo build never attempts a Unix build
+uucore, awk and diffutils carry cfg(not(windows)) compile_error guards, so an explicit non-Windows target fails with a clear message instead of compiling a partial tree
 one standalone executable per utility; there is no busybox/toybox-style multi-call dispatcher
 removed the coreutils.exe multi-call binary; only the individual utility executables are built
 diffutils builds diff.exe and cmp.exe directly instead of a diffutils.exe dispatcher
@@ -93,7 +123,12 @@ Leftover cleanup
 ----------------
 removed the Unix-only find stub matchers and their predicates: -fstype, -inum, -links, -user, -nouser, -uid, -group, -nogroup, -gid and -perm
 removed the matching find help text and tests instead of leaving options that silently matched nothing
-deleted the Unix-only tr, tee and numfmt benchmark files that depended on rustix, /dev/null and file-descriptor tricks
+deleted the Unix-only tr, tee, numfmt and basenc benchmark files that depended on rustix, /dev/null and file-descriptor tricks
+removed the leftover rstest case attributes in sed's fast_io tests whose test function no longer existed
+dropped sed's unused memmap2 dependency
+pointed tar's benchmark at uu_tar instead of the old tar alias, moved ctor to tar's dev-dependencies, and wrapped findutils' test set_var in unsafe for edition 2024
+removed diffutils' tests' references to the deleted diffutils multicall binary; the tests now resolve diff.exe and cmp.exe directly
+fixed locate's statistics format test, which still called Statistics::new() without the filtered argument
 collapsed always-true [target.'cfg(...)'] dependency tables in awk, uutests, kill, timeout, nice and nohup
 removed always-true cfg attributes from the Windows benchmark files
 removed the diffutils multicall dispatcher and its main.rs module list
@@ -122,7 +157,9 @@ static C runtime (+crt-static) for all three MSVC targets
 no Visual C++ redistributable is required at run time
 Windows-only rustflags, linker settings and static-library environment in .cargo/config.toml
 removed Unix linker assumptions and Unix build-script branches
-removed the Unix-only stdbuf libstdbuf helper from the Windows path
+deleted the uu_stdbuf_libstdbuf cdylib and its nested Unix build, so stdbuf keeps only the external-library path that native Windows can use
+collapsed date's locale module to the Windows fallbacks, dropping the glibc nl_langinfo/nl_langinfo_l code and its libc-based tests
+dropped uucore's unused optional itertools dependency
 English interface strings are embedded into the binaries; no locale files are needed at run time
 text encoding, Unicode handling, character classes, collation and language-aware processing remain available
 non-English Fluent resources (including every fr-FR.ftl) were deleted
@@ -206,7 +243,7 @@ removed an empty line after a doc comment in uucore/features/update_control
 merged a duplicated #[regex] attribute in the awk lexer into one alternation
 left todo!/unimplemented! in awk on purpose, so no todo lint is enabled
 cargo clippy --workspace --bins -- -D warnings now passes with no findings
-cargo fmt --all --check passes
+cargo fmt is not applied workspace-wide; it would rewrite unrelated inherited files under this toolchain
 
 Locking
 -------
@@ -245,7 +282,7 @@ every smoke-tested executable reports the shared workspace version from --versio
 every executable in all three release trees has FileVersion and ProductVersion taken from version.txt, with the fourth component set to 0
 the full three-target release build links without CVT1100 duplicate-resource errors
 the tree builds for the three supported MSVC targets with the single workspace build command
-the 26.12.8 release trees were rebuilt and smoke-tested after the last source change; the 26.12.9 bump was validated with cargo check, cargo clippy -D warnings and cargo fmt --check
-cargo clippy --workspace --bins -- -D warnings and cargo fmt --all --check both pass on the final tree
+the 26.12.8 release trees were rebuilt and smoke-tested after the last source change; the 26.12.9 bump was validated with cargo check and cargo clippy -D warnings
+cargo clippy --workspace --bins -- -D warnings passes on the final tree; formatting is left as inherited
 parallel checksum and wc runs were compared with the sequential output: identical hashes and counts in argument order, and a missing file is still reported first
 wc.exe --help now prints the English description instead of the wc-about/wc-usage message ids

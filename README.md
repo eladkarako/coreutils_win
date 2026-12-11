@@ -30,6 +30,10 @@ are not supported here. Code, dependencies, Cargo features and Cargo target
 tables that can only apply to those platforms are removed from this tree
 rather than merely being left dormant.
 
+A non-Windows build is rejected instead of half-compiling: `.cargo/config.toml`
+pins `build.target` to `x86_64-pc-windows-msvc`, and `uucore`, `awk` and
+`diffutils` carry `compile_error!` guards under `#[cfg(not(windows))]`.
+
 ## Building
 
 From the `coreutils_win` directory:
@@ -37,6 +41,10 @@ From the `coreutils_win` directory:
 ```
 cargo build --release --workspace --bins --target x86_64-pc-windows-msvc
 ```
+
+The target is also the default in `.cargo/config.toml`, so
+`cargo build --release --workspace --bins` selects it without repeating
+`--target`.
 
 Repeat with `--target i686-pc-windows-msvc` or
 `--target aarch64-pc-windows-msvc` to build the other architectures.
@@ -296,6 +304,46 @@ referenced by the Windows build. Their remaining Windows counterparts
 (`platform/windows.rs`, `platform/other.rs`, and so on) are the only ones
 compiled.
 
+## Win32 bindings
+
+The tree no longer depends on the `windows-sys` crate. Every Win32 call is
+declared in a `bindings.rs` file next to the code that uses it:
+
+- `coreutils/src/uucore/src/lib/bindings.rs` holds the shared primitives used by
+  `uucore` and most utilities: `BOOL`, `HANDLE`, `LPCWSTR`, the file, volume,
+  console and process constants, the `BY_HANDLE_FILE_INFORMATION`,
+  `FILE_ID_INFO`, `FILE_STANDARD_INFO`, `SYSTEMTIME` and `WTS_SESSION_INFOW`
+  structures, and the raw `extern "system"` declarations
+  (`#[link(name = "...")]` + `#[link_name = "..."]`).
+- `coreutils/src/uucore/src/lib/features/process/windows/bindings.rs` holds the
+  job-object, console-control, waitable-timer and token-privilege calls used by
+  the Windows signal emulation.
+- `coreutils/src/uu/test/src/platform/bindings.rs` holds the access-control
+  calls used by `test -r`, `-w`, `-x`, `-O` and `-G`.
+- `coreutils/src/uu/**/Cargo.toml` no longer has a `windows-sys` target table;
+  the remaining Windows constants and helpers come from `uucore::bindings`.
+
+Bindings stay with their project on purpose. `tar`, `awk`, `grep`, `sed` and
+`findutils` would get their own `bindings.rs` if they ever need one, instead of
+importing `coreutils` internals.
+
+The declarations keep the Windows SDK shape while Rust names them in snake
+case. They are all `unsafe` and carry the SDK preconditions; a small set of safe
+helpers is the only place that turns Win32 failure codes into Rust results:
+
+- `cvt_bool(BOOL) -> io::Result<()>` and
+  `cvt_handle(HANDLE) -> io::Result<HANDLE>` read `GetLastError` on failure.
+- `cvt_bool_ctx("GetUserNameW", ok)` and `cvt_handle_ctx(..)` attach the failing
+  operation through `anyhow` and return `Win32Error`, which implements
+  `uucore::error::UError`.
+- `last_error()` and `io_context("operation", result)` bridge plain
+  `std::io::Error`s into the same contextual form.
+
+`anyhow` is therefore a real dependency: it carries the operation/context chain
+inside the bindings layer, while utilities keep returning `UResult` and keep
+their localized messages. `windows-sys` remains in `Cargo.lock` only as a
+transitive dependency of `clap`/`anstream`; no workspace member lists it.
+
 ## Progress log
 
 The merged tree was brought to its final state in small, reviewable steps. The
@@ -329,8 +377,17 @@ order below is also a practical commit order:
 8. **Utility names.** The derived utility name drops a trailing `.exe`, so the
    localized strings, help template and diagnostics resolve correctly on
    Windows.
-9. **Release.** The shared version moved from the intermediate `26.12.8` build to
-   `26.12.9`.
+9. **`tar` naming.** The tar executable package is now `tar` (it was `tarapp`),
+   its binary is `src/bin/tar.rs`, and the crates.io `tar` crate is aliased as
+   `tar_crate` so the workspace name and the registry name no longer collide.
+10. **Win32 bindings.** The `windows-sys` dependency was replaced by hand-written
+    `#[link]` declarations in per-project `bindings.rs` files. See
+    [Win32 bindings](#win32-bindings).
+11. **Error context and locking.** `anyhow` carries the failing Win32 operation
+    in the bindings layer, and `parking_lot` replaces the remaining `std`
+    mutexes, including the `tar` test-directory lock.
+12. **Release.** The shared version moved from the intermediate `26.12.8` build to
+    `26.12.9`.
 
 ## Code quality
 
@@ -387,6 +444,9 @@ adds no new transitive crates. `parking_lot::Mutex` has no poisoning, so the
 - `sort` uses it for the temporary-directory name counter.
 - `grep` uses it to serialize Oniguruma pattern compilation, because the
   underlying `onig_new_deluxe` call is not thread-safe.
+- `tar` uses it to serialize the tests that change the process-wide current
+  directory, so a failed test can no longer poison the lock for the rest of the
+  run.
 
 ### Parallelism
 
@@ -411,10 +471,19 @@ to the sequential implementation:
 - `cargo check --workspace --bins --message-format short` is the fast gate used
   throughout the merge, the dependency upgrade and the platform purge.
 - `cargo clippy --workspace --bins -- -D warnings` passes with no findings.
-- `cargo fmt --all --check` passes.
+- `cargo check --workspace --all-targets` also compiles the test and bench
+  targets, so a broken test module cannot hide behind the binary-only gate.
+- Formatting is not enforced workspace-wide. Under the current toolchain a
+  `cargo fmt --all` rewrites hundreds of unrelated inherited files, so each
+  change keeps the surrounding style instead of reformatting the tree.
 - `cargo build --release --workspace --bins --target <target>` is the final
   gate for each supported architecture. All three targets build, and each
   release directory contains 102 executables.
+- No workspace member lists `windows-sys`; every Win32 call goes through a
+  `bindings.rs` module, which is also compiled and linted as part of the gate.
+- The `tar` package builds under the name `tar`, with `tar_crate` as the aliased
+  registry dependency, so `cargo check -p tar@26.12.9 --bins` succeeds despite
+  the registry crate of the same name.
 - No `coreutils.exe`, `diffutils.exe` or `uudoc.exe` is produced.
 - The produced executables were smoke-tested directly, for example
   `echo.exe --version`, `find.exe --version`, `diff.exe --version`,
@@ -422,8 +491,9 @@ to the sequential implementation:
   version, and the embedded version resource is that same version with a fourth
   `.0` component, in every executable of every target.
 - The tree currently declares `26.12.9`. The bump changes only that shared
-  string, so it was validated with `cargo check`, `cargo clippy -- -D warnings`
-  and `cargo fmt --check`; the release command above restamps the resources.
+  string, so it was validated with `cargo check` and
+  `cargo clippy -- -D warnings`; the release command above restamps the
+  resources.
 - The parallel checksum and `wc` paths were checked against the sequential
   behaviour: `md5sum.exe a b c` and `md5sum.exe c b a` produce the same two
   hashes in the requested order, a missing file still reports first, and
