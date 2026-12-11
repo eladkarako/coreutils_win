@@ -15,10 +15,11 @@ use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt;
 use std::ptr;
 use std::time::Duration;
-use windows_sys::Win32::System::RemoteDesktop::{
-    WTSEnumerateSessionsW, WTSFreeMemory,
-    WTSQuerySessionInformationW, WTSUserName,
-    WTS_CURRENT_SERVER_HANDLE, WTS_SESSION_INFOW,
+
+use crate::bindings::{
+    WTS_CURRENT_SERVER_HANDLE, WTS_SESSION_INFOW, WTS_USER_NAME,
+    get_tick_count_64, wts_enumerate_sessions_w, wts_free_memory,
+    wts_query_session_information_w,
 };
 
 /// Get the system uptime
@@ -36,9 +37,8 @@ use windows_sys::Win32::System::RemoteDesktop::{
 )]
 pub fn get_uptime(_boot_time: Option<i64>) -> UResult<Duration> {
     // GetTickCount64 (unlike GetTickCount) does not wrap after 49.7 days.
-    use windows_sys::Win32::System::SystemInformation::GetTickCount64;
-    // SAFETY: no preconditions; always returns milliseconds since boot
-    let uptime = unsafe { GetTickCount64() };
+    // SAFETY: no preconditions; always returns milliseconds since boot.
+    let uptime = unsafe { get_tick_count_64() };
     Ok(Duration::from_millis(uptime))
 }
 
@@ -49,7 +49,7 @@ impl<T> Drop for WtsBuffer<T> {
     fn drop(&mut self) {
         // SAFETY: the pointer came from a successful WTS allocation and is
         // freed exactly once, here.
-        unsafe { WTSFreeMemory(self.0.cast()) };
+        unsafe { wts_free_memory(self.0.cast()) };
     }
 }
 
@@ -71,7 +71,7 @@ impl Sessions {
         // SAFETY: WTS_CURRENT_SERVER_HANDLE is always valid and the two
         // out-pointers are valid writable locations.
         let result = unsafe {
-            WTSEnumerateSessionsW(
+            wts_enumerate_sessions_w(
                 WTS_CURRENT_SERVER_HANDLE,
                 0,
                 1,
@@ -109,10 +109,10 @@ fn session_user_name(session_id: u32) -> Option<OsString> {
     // SAFETY: WTS_CURRENT_SERVER_HANDLE is always valid and the two
     // out-pointers are valid writable locations.
     let result = unsafe {
-        WTSQuerySessionInformationW(
+        wts_query_session_information_w(
             WTS_CURRENT_SERVER_HANDLE,
             session_id,
-            WTSUserName,
+            WTS_USER_NAME,
             &raw mut buffer,
             &raw mut byte_len,
         )

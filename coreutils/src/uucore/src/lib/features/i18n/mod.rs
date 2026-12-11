@@ -80,9 +80,10 @@ pub fn get_locale_from_os() -> (Locale, UEncoding) {
     use std::mem::MaybeUninit;
     use std::ptr::{null, null_mut};
     use std::str;
-    use windows_sys::Win32::Globalization::{
-        GetThreadPreferredUILanguages, WideCharToMultiByte, CP_UTF8,
-        MUI_LANGUAGE_NAME, MUI_MERGE_USER_FALLBACK,
+
+    use crate::bindings::{
+        CP_UTF8, MUI_LANGUAGE_NAME, MUI_MERGE_USER_FALLBACK,
+        get_thread_preferred_ui_languages, wide_char_to_multi_byte,
     };
 
     /// TODO(MSRV>=1.93): remove in favor of `slice::assume_init_ref`
@@ -110,7 +111,7 @@ pub fn get_locale_from_os() -> (Locale, UEncoding) {
     // over GetUserPreferredUILanguages, since the coreutils may be embedded into a larger app.
     // (It also permits a limited form of unit testing.)
     let ok = unsafe {
-        GetThreadPreferredUILanguages(
+        get_thread_preferred_ui_languages(
             MUI_LANGUAGE_NAME | MUI_MERGE_USER_FALLBACK,
             &raw mut num,
             utf16.as_mut_ptr().cast(),
@@ -123,7 +124,7 @@ pub fn get_locale_from_os() -> (Locale, UEncoding) {
 
     let utf16_len = utf16.len().min(len as usize);
     let utf8_len = unsafe {
-        WideCharToMultiByte(
+        wide_char_to_multi_byte(
             CP_UTF8,
             0,
             utf16.as_mut_ptr().cast(),
@@ -183,22 +184,21 @@ pub fn get_ctype_encoding() -> UEncoding {
 mod tests {
     #[test]
     fn test_get_locale_from_os() {
+        use crate::bindings::{
+            MUI_LANGUAGE_NAME, set_thread_preferred_ui_languages,
+        };
         use icu_locale::locale;
         use std::ptr::null;
-        use windows_sys::Win32::Globalization::{
-            SetThreadPreferredUILanguages, MUI_LANGUAGE_NAME,
-        };
-        use windows_sys::w;
 
         // Unfortunately it's not possible to test if multiple languages parse properly.
         // `Locale::try_from_str` succeeds on the first valid tag and
         // `SetThreadPreferredUILanguages` does not allow setting invalid tags.
         unsafe {
-            const LANGS: *const u16 = w!("fr-FR\0");
+            let langs: Vec<u16> = "fr-FR\0".encode_utf16().collect();
             let mut num = 0;
-            SetThreadPreferredUILanguages(
+            set_thread_preferred_ui_languages(
                 MUI_LANGUAGE_NAME,
-                LANGS,
+                langs.as_ptr(),
                 &raw mut num,
             );
             assert_eq!(num, 1);
@@ -210,7 +210,7 @@ mod tests {
 
         unsafe {
             let mut num = 0;
-            SetThreadPreferredUILanguages(
+            set_thread_preferred_ui_languages(
                 MUI_LANGUAGE_NAME,
                 null(),
                 &raw mut num,

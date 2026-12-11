@@ -64,9 +64,9 @@ fn file_name(
     // https://github.com/rust-lang/rust/blob/0424cc16731e6141a18077f8ccde77ba148d9649/library/std/src/sys/io/is_terminal/windows.rs#L25
     use std::mem::MaybeUninit;
     use std::os::windows::io::AsRawHandle;
-    use windows_sys::Win32::Foundation::MAX_PATH;
-    use windows_sys::Win32::Storage::FileSystem::{
-        FileNameInfo, GetFileInformationByHandleEx,
+    use uucore::bindings::{
+        FILE_NAME_INFO_CLASS, MAX_PATH, cvt_bool,
+        get_file_information_by_handle_ex,
     };
     // Manually define FILE_NAME_INFO so we can more easily construct a stack buffer.
     #[repr(C)]
@@ -80,25 +80,22 @@ fn file_name(
         FileName: [MaybeUninit::uninit(); MAX_PATH as usize],
     };
     unsafe {
-        let result = GetFileInformationByHandleEx(
-            handle.as_raw_handle(),
-            FileNameInfo,
+        let result = get_file_information_by_handle_ex(
+            handle.as_raw_handle().cast(),
+            FILE_NAME_INFO_CLASS,
             (&raw mut name).cast(),
             size_of::<FILE_NAME_INFO>() as u32,
         );
-        if result == 0 {
-            None
-        } else {
-            let name = name
-                .FileName
-                .get(..name.FileNameLength as usize / 2)?;
-            // SAFETY: all elements up to FileNameLength have been initialized
-            let name: &[u16] =
-                &*(std::ptr::from_ref::<[MaybeUninit<u16>]>(name)
-                    as *const [u16]);
-            // This should never fail for a valid msys terminal because they use ASCII names.
-            String::from_utf16(name).ok()
-        }
+        cvt_bool(result).ok()?;
+        let name = name
+            .FileName
+            .get(..name.FileNameLength as usize / 2)?;
+        // SAFETY: all elements up to FileNameLength have been initialized
+        let name: &[u16] =
+            &*(std::ptr::from_ref::<[MaybeUninit<u16>]>(name)
+                as *const [u16]);
+        // This should never fail for a valid msys terminal because they use ASCII names.
+        String::from_utf16(name).ok()
     }
 }
 

@@ -4487,6 +4487,7 @@ dependencies = [
  "chrono",
  "clap",
  "flate2",
+ "parking_lot",
  "tar 0.4.46",
  "tempfile",
  "thiserror",
@@ -4603,7 +4604,6 @@ dependencies = [
  "embed-resource",
  "fluent",
  "uucore",
- "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -4697,7 +4697,6 @@ dependencies = [
  "embed-resource",
  "fluent",
  "uucore",
- "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -4715,6 +4714,7 @@ dependencies = [
 name = "uucore"
 version = "26.12.9"
 dependencies = [
+ "anyhow",
  "ariadne",
  "base64-simd",
  "bigdecimal",

@@ -21,6 +21,9 @@ mod features; // feature-gated code modules
 mod macros; // crate macros (macro_rules-type; exported to `crate::...`)
 mod mods; // core cross-platform modules
 
+#[cfg(windows)]
+pub mod bindings; // hand-written Win32 bindings used on every supported target
+
 pub use uucore_procs::*;
 
 // * cross-platform modules

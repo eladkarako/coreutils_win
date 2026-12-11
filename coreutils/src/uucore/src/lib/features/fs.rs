@@ -20,13 +20,13 @@ use std::os::windows::io::AsRawHandle;
 use std::path::{Component, Path, PathBuf, MAIN_SEPARATOR};
 
 use std::{env, fs};
-use windows_sys::Win32::Foundation::MAX_PATH;
-use windows_sys::Win32::Storage::FileSystem::{
-    GetDiskFreeSpaceW, GetFileInformationByHandle,
-    GetVolumePathNameW, BY_HANDLE_FILE_INFORMATION,
+
+use crate::bindings::{
+    BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS,
+    FILE_FLAG_OPEN_REPARSE_POINT, FSCTL_SET_SPARSE, MAX_PATH,
+    cvt_bool, device_io_control, get_disk_free_space_w,
+    get_file_information_by_handle, get_volume_path_name_w,
 };
-use windows_sys::Win32::System::Ioctl::FSCTL_SET_SPARSE;
-use windows_sys::Win32::System::IO::DeviceIoControl;
 
 /// Maximum number of symlinks followed while resolving a single path.
 ///
@@ -42,16 +42,15 @@ impl FileInformation {
     /// Get information from a currently open file
     pub fn from_file(file: &impl AsRawHandle) -> IOResult<Self> {
         let mut info = BY_HANDLE_FILE_INFORMATION::default();
-        // SAFETY: `info` is a valid pointer to be populated by GetFileInformationByHandle.
-        if unsafe {
-            GetFileInformationByHandle(
-                file.as_raw_handle(),
+        // SAFETY: `info` is a valid pointer to be populated by
+        // `GetFileInformationByHandle`; the handle is open for the call.
+        let ok = unsafe {
+            get_file_information_by_handle(
+                file.as_raw_handle().cast(),
                 &raw mut info,
             )
-        } == 0
-        {
-            return Err(Error::last_os_error());
-        }
+        };
+        cvt_bool(ok)?;
         Ok(Self(info))
     }
 
@@ -69,10 +68,9 @@ impl FileInformation {
             let mut open_options = OpenOptions::new();
             let mut custom_flags = 0;
             if !dereference {
-                custom_flags |=
-                    windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
+                custom_flags |= FILE_FLAG_OPEN_REPARSE_POINT;
             }
-            custom_flags |= windows_sys::Win32::Storage::FileSystem::FILE_FLAG_BACKUP_SEMANTICS;
+            custom_flags |= FILE_FLAG_BACKUP_SEMANTICS;
             open_options.custom_flags(custom_flags);
             let file = open_options
                 .read(true)
@@ -846,15 +844,13 @@ pub fn volume_path_name(path: &Path) -> IOResult<PathBuf> {
     // SAFETY: `wide` is a valid null-terminated wide string, and `root` is a
     // valid output buffer of `root.len()` u16s.
     let ok = unsafe {
-        GetVolumePathNameW(
+        get_volume_path_name_w(
             wide.as_ptr(),
             root.as_mut_ptr(),
             root.len() as u32,
         )
     };
-    if ok == 0 {
-        return Err(Error::last_os_error());
-    }
+    cvt_bool(ok)?;
     let len = root
         .iter()
         .position(|&c| c == 0)
@@ -885,7 +881,7 @@ pub fn disk_free_space(root: &Path) -> IOResult<DiskFreeSpace> {
     // SAFETY: `wide` is a valid null-terminated wide string; the four
     // out-params are valid `u32` pointers.
     let ok = unsafe {
-        GetDiskFreeSpaceW(
+        get_disk_free_space_w(
             wide.as_ptr(),
             &raw mut info.sectors_per_cluster,
             &raw mut info.bytes_per_sector,
@@ -893,9 +889,7 @@ pub fn disk_free_space(root: &Path) -> IOResult<DiskFreeSpace> {
             &raw mut info.total_clusters,
         )
     };
-    if ok == 0 {
-        return Err(Error::last_os_error());
-    }
+    cvt_bool(ok)?;
     Ok(info)
 }
 
@@ -911,10 +905,7 @@ pub fn set_file_sparse(file: &fs::File) -> IOResult<()> {
     // `FSCTL_SET_SPARSE` takes no input or output buffer, so the buffer pointers
     // are null with zero lengths; `bytes_returned` is a valid out-parameter.
     let ok = unsafe {
-        DeviceIoControl(
-            // `as_raw_handle()` yields the std `*mut c_void`; `.cast()` reinterprets
-            // it as the windows-sys `HANDLE` without an identity `as` pointer cast
-            // (which clippy::ptr_as_ptr flags).
+        device_io_control(
             file.as_raw_handle().cast(),
             FSCTL_SET_SPARSE,
             std::ptr::null(),
@@ -925,10 +916,7 @@ pub fn set_file_sparse(file: &fs::File) -> IOResult<()> {
             std::ptr::null_mut(),
         )
     };
-    if ok == 0 {
-        return Err(Error::last_os_error());
-    }
-    Ok(())
+    cvt_bool(ok)
 }
 
 /// Extracts the filename component from the given `file` path and returns it as an `Option<&str>`.
@@ -1294,7 +1282,8 @@ mod tests {
     #[test]
     fn test_set_file_sparse() {
         use std::os::windows::fs::MetadataExt;
-        use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_SPARSE_FILE;
+
+        use crate::bindings::FILE_ATTRIBUTE_SPARSE_FILE;
 
         let file = tempfile::NamedTempFile::new().unwrap();
         set_file_sparse(file.as_file()).unwrap();

@@ -92,33 +92,19 @@ mod sys {
     use std::os::windows::ffi::OsStringExt;
     use std::{io, ptr};
 
+    use crate::bindings::{
+        DRIVE_REMOTE, ERROR_MORE_DATA, ERROR_NO_MORE_FILES, HANDLE,
+        INVALID_HANDLE_VALUE, MAX_PATH, NO_ERROR, SEM_FAILCRITICALERRORS,
+        cvt_bool, find_first_volume_w, find_next_volume_w,
+        find_volume_close, get_disk_free_space_ex_w,
+        get_disk_free_space_w, get_drive_type_w, get_logical_drives,
+        get_volume_information_w,
+        get_volume_path_names_for_volume_name_w, set_thread_error_mode,
+        w_net_get_connection_w,
+    };
     use crate::wide::{FromWide, ToWide};
-    use windows_sys::core::BOOL;
-    use windows_sys::Win32::Foundation::{
-        ERROR_MORE_DATA, ERROR_NO_MORE_FILES, HANDLE,
-        INVALID_HANDLE_VALUE, MAX_PATH, NO_ERROR,
-    };
-    use windows_sys::Win32::NetworkManagement::WNet::WNetGetConnectionW;
-    use windows_sys::Win32::Storage::FileSystem::{
-        FindFirstVolumeW, FindNextVolumeW, FindVolumeClose,
-        GetDiskFreeSpaceExW, GetDiskFreeSpaceW, GetDriveTypeW,
-        GetLogicalDrives, GetVolumeInformationW,
-        GetVolumePathNamesForVolumeNameW,
-    };
-    use windows_sys::Win32::System::Diagnostics::Debug::{
-        SetThreadErrorMode, SEM_FAILCRITICALERRORS,
-    };
-    use windows_sys::Win32::System::WindowsProgramming::DRIVE_REMOTE;
 
     const BUF_LEN: usize = MAX_PATH as usize + 1;
-
-    fn cvt(result: BOOL) -> io::Result<()> {
-        if result == 0 {
-            Err(io::Error::last_os_error())
-        } else {
-            Ok(())
-        }
-    }
 
     /// Keeps the "no disk in drive" dialog away while probing drives without
     /// media; the previous mode is restored on drop.
@@ -129,7 +115,7 @@ mod sys {
             let mut previous = 0;
             // SAFETY: `previous` is a valid out-pointer.
             unsafe {
-                SetThreadErrorMode(
+                set_thread_error_mode(
                     SEM_FAILCRITICALERRORS,
                     &raw mut previous,
                 )
@@ -141,7 +127,7 @@ mod sys {
     impl Drop for ErrorMode {
         fn drop(&mut self) {
             // SAFETY: a null out-pointer is allowed.
-            unsafe { SetThreadErrorMode(self.0, ptr::null_mut()) };
+            unsafe { set_thread_error_mode(self.0, ptr::null_mut()) };
         }
     }
 
@@ -150,7 +136,7 @@ mod sys {
     impl Drop for FindVolume {
         fn drop(&mut self) {
             // SAFETY: the handle came from `FindFirstVolumeW` and is closed once.
-            unsafe { FindVolumeClose(self.0) };
+            unsafe { find_volume_close(self.0) };
         }
     }
 
@@ -159,7 +145,7 @@ mod sys {
         let mut name = [0u16; BUF_LEN];
         // SAFETY: `name` is a valid buffer of `name.len()` units.
         let handle = unsafe {
-            FindFirstVolumeW(name.as_mut_ptr(), name.len() as u32)
+            find_first_volume_w(name.as_mut_ptr(), name.len() as u32)
         };
         if handle == INVALID_HANDLE_VALUE {
             return Err(io::Error::last_os_error());
@@ -169,7 +155,7 @@ mod sys {
         loop {
             // SAFETY: `handle` is open; `name` is a valid buffer of `name.len()` units.
             if unsafe {
-                FindNextVolumeW(
+                find_next_volume_w(
                     handle.0,
                     name.as_mut_ptr(),
                     name.len() as u32,
@@ -201,7 +187,7 @@ mod sys {
             // SAFETY: `volume` is NUL-terminated; `paths` is a valid buffer of
             // `paths.len()` units and `len` a valid out-pointer.
             let ok = unsafe {
-                GetVolumePathNamesForVolumeNameW(
+                get_volume_path_names_for_volume_name_w(
                     volume.as_ptr(),
                     paths.as_mut_ptr(),
                     paths.len() as u32,
@@ -226,7 +212,7 @@ mod sys {
     /// The root of every drive letter in use, `A:\` to `Z:\`.
     pub fn logical_drives() -> impl Iterator<Item=OsString> {
         // SAFETY: no preconditions.
-        let mask = unsafe { GetLogicalDrives() };
+        let mask = unsafe { get_logical_drives() };
         (b'A'..=b'Z')
             .filter(move |letter| mask & (1 << (letter - b'A')) != 0)
             .map(|letter| {
@@ -247,8 +233,8 @@ mod sys {
         let mut fs_type = [0u16; BUF_LEN];
         // SAFETY: `root` is NUL-terminated; `serial` and `fs_type` are valid
         // out-buffers and the remaining out-pointers may be null.
-        cvt(unsafe {
-            GetVolumeInformationW(
+        cvt_bool(unsafe {
+            get_volume_information_w(
                 root.as_ptr(),
                 ptr::null_mut(),
                 0,
@@ -268,7 +254,7 @@ mod sys {
     pub fn is_remote_drive(root: &OsStr) -> bool {
         let root = root.to_wide_null();
         // SAFETY: `root` is NUL-terminated.
-        unsafe { GetDriveTypeW(root.as_ptr()) == DRIVE_REMOTE }
+        unsafe { get_drive_type_w(root.as_ptr()) == DRIVE_REMOTE }
     }
 
     /// The UNC name a drive letter is mapped to, `\\server\share`.
@@ -284,7 +270,7 @@ mod sys {
         let mut len = remote.len() as u32;
         // SAFETY: `local` is NUL-terminated; `remote` is a valid buffer of `len` units.
         let status = unsafe {
-            WNetGetConnectionW(
+            w_net_get_connection_w(
                 local.as_ptr(),
                 remote.as_mut_ptr(),
                 &raw mut len,
@@ -308,8 +294,8 @@ mod sys {
             available: 0,
         };
         // SAFETY: `root` is NUL-terminated; the three out-pointers are valid.
-        cvt(unsafe {
-            GetDiskFreeSpaceExW(
+        cvt_bool(unsafe {
+            get_disk_free_space_ex_w(
                 root.as_ptr(),
                 &raw mut space.available,
                 &raw mut space.total,
@@ -326,8 +312,8 @@ mod sys {
         let mut bytes_per_sector = 0;
         // SAFETY: `root` is NUL-terminated; the two out-pointers are valid and
         // the remaining ones may be null.
-        cvt(unsafe {
-            GetDiskFreeSpaceW(
+        cvt_bool(unsafe {
+            get_disk_free_space_w(
                 root.as_ptr(),
                 &raw mut sectors_per_cluster,
                 &raw mut bytes_per_sector,

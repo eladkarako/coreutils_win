@@ -10,7 +10,10 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 #[cfg(test)]
-use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::sync::OnceLock;
+
+#[cfg(test)]
+use parking_lot::{Mutex, MutexGuard};
 
 pub mod create;
 
@@ -44,7 +47,7 @@ pub(crate) struct TestDirGuard {
 #[cfg(test)]
 impl TestDirGuard {
     pub(crate) fn enter(path: &Path) -> Self {
-        let guard = test_cwd_lock().lock().unwrap();
+        let guard = test_cwd_lock().lock();
         let old_dir = std::env::current_dir().unwrap();
         std::env::set_current_dir(path).unwrap();
         Self {
