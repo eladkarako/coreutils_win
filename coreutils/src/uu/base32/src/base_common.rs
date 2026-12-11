@@ -247,7 +247,7 @@ pub fn handle_input<R: BufRead>(
 
             match (result, output.flush()) {
                 (res, Ok(())) => res,
-                (Ok(_), Err(err)) => Err(err.into()),
+                (Ok(()), Err(err)) => Err(err.into()),
                 (Err(original), Err(_)) => Err(original),
             }
         }
@@ -263,7 +263,7 @@ pub fn handle_input<R: BufRead>(
     // keeps already-decoded bytes visible before reporting the error.
     match (result, stdout_lock.flush()) {
         (res, Ok(())) => res,
-        (Ok(_), Err(err)) => Err(err.into()),
+        (Ok(()), Err(err)) => Err(err.into()),
         (Err(original), Err(_)) => Err(original),
     }
 }

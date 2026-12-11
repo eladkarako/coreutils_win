@@ -150,7 +150,7 @@ impl<'a> StyleManager<'a> {
             .get(&indicator)
             .cloned()
         {
-            debug_assert!(!raw.is_empty());
+            debug_assert_ne!(raw, "");
             style_code
                 .push_str(self.reset(!self.initial_reset_is_done));
             style_code.push_str(ANSI_CSI);

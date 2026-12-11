@@ -203,7 +203,7 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
 
     let patterns_or_files: Vec<_> = matches
         .get_many::<OsString>("patterns_or_files")
-        .map_or(Default::default(), |v| v.collect());
+        .map_or(Default::default(), Iterator::collect);
     let extended_regexp = matches.get_flag("extended_regexp");
     let fixed_strings = matches.get_flag("fixed_strings");
     let basic_regexp = matches.get_flag("basic_regexp");
@@ -570,10 +570,10 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     });
 
     if file_args.is_empty() {
-        if directory_mode != DirectoryMode::Recurse {
-            _ = searcher.process_stdin(&mut lb);
-        } else {
+        if directory_mode == DirectoryMode::Recurse {
             _ = searcher.process_implicit_cwd(&mut lb);
+        } else {
+            _ = searcher.process_stdin(&mut lb);
         }
     } else {
         for f in file_args {

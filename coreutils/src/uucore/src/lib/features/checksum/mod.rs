@@ -537,14 +537,12 @@ impl SizedAlgoKind {
             Self::Shake128(len_opt) => Box::new(
                 len_opt
                     .map(HashLength::as_bits)
-                    .map(Shake128::with_output_bits)
-                    .unwrap_or_default(),
+                    .map_or_default(Shake128::with_output_bits),
             ),
             Self::Shake256(len_opt) => Box::new(
                 len_opt
                     .map(HashLength::as_bits)
-                    .map(Shake256::with_output_bits)
-                    .unwrap_or_default(),
+                    .map_or_default(Shake256::with_output_bits),
             ),
         }
     }
@@ -844,7 +842,7 @@ pub fn unescape_filename(
     filename: &[u8]
 ) -> (Vec<u8>, &'static str) {
     let mut unescaped = Vec::with_capacity(filename.len());
-    let mut byte_iter = filename.iter().peekable();
+    let mut byte_iter = filename.iter();
     while let Some(byte) = byte_iter.next() {
         if *byte == b'\\' {
             match byte_iter.next() {

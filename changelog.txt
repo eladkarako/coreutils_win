@@ -51,6 +51,23 @@ reviewed and committed on its own:
     the tree
 22. platform code: drop the glibc nl_langinfo path in date and delete the Unix
     libstdbuf cdylib, so only the Windows implementations remain
+23. workspace: replace the 108-line member list with the coreutils/src/uu/*
+    glob, delete the per-project README, LICENSE, .gitignore and maintainer
+    configuration files, and keep the root README and LICENSE as the single
+    copies
+24. docs: fold every README section into a collapsible details block and give
+    each of the seven projects its own summary, with third-party attribution
+    moved to a root THIRD-PARTY-NOTICES.txt
+25. quality: enable clippy pedantic and nursery with a documented allow-list,
+    remove rustfmt.toml, clippy.toml, deny.toml, pre-commit, codecov,
+    markdownlint, codespell, editorconfig, renovate, dist-workspace and
+    nextest configuration, and fix the remaining findings
+26. concurrency: construct tar's test lock as a const parking_lot static and
+    replace the last test-only std mutex with a single-threaded counter
+27. lint: clear the pedantic and nursery findings that were behaviour-neutral,
+    including Eq derives, unit-pattern matches, dead boolean operands, unused
+    peekable adapters, the pointer cast in the Win32 bindings and the
+    mem::take form of the fmt line-break drain
 
 Each commit keeps the tree buildable at that point; the final state is gated by
 cargo check, cargo check --all-targets, cargo clippy -D warnings and a release

@@ -604,7 +604,7 @@ pub(crate) fn copy_directory(
                                 source: entry
                                     .source_absolute
                                     .clone(),
-                                dest: entry.local_to_target.clone(),
+                                dest: entry.local_to_target,
                                 was_created: created,
                             },
                         );

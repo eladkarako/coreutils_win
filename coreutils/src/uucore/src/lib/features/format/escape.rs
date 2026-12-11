@@ -150,7 +150,7 @@ fn parse_unicode(
 }
 
 /// Represents an invalid escape sequence.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum EscapeError {
     InvalidCharacters(Vec<u8>),
     MissingHexadecimalNumber,

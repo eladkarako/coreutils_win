@@ -528,7 +528,7 @@ fn nl(
                 }
             };
 
-            if let NumberingStyle::All = current_numbering_style {
+            if matches!(current_numbering_style, NumberingStyle::All) {
                 if line.is_empty() {
                     stats.consecutive_empty_lines += 1;
                 } else {

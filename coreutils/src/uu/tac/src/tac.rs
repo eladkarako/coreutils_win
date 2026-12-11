@@ -449,7 +449,7 @@ fn buffer_stdin() -> std::io::Result<StdinData> {
         // caller-provided file; see #9748).
         let mmap = unsafe { Mmap::map(&tmp)? };
         return Ok(StdinData::Mmap(mmap));
-    };
+    }
     // Fall back to reading directly into memory (e.g., bad TMPDIR)
     let mut buf = Vec::new();
     stdin().read_to_end(&mut buf)?;

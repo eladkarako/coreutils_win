@@ -772,9 +772,7 @@ impl Record {
 
         let mut ofs = SmallVec::<[u8; 16]>::new_const();
         symbols.ofs.write_string(&mut ofs);
-        let val_size = new
-            .map(Value::string_size_hint)
-            .unwrap_or_default();
+        let val_size = new.map_or_default(Value::string_size_hint);
         let mut buf = Vec::with_capacity(
             self.raw.len() + val_size + ofs.len(),
         );
@@ -823,7 +821,7 @@ impl SplitMode {
             fs if let Some(c) = exactly_one_char(fs) => {
                 Self::FsSingleChar(c)
             }
-            b"" if let ExecMode::Posix = mode => Self::FsPosixEmpty,
+            b"" if mode == ExecMode::Posix => Self::FsPosixEmpty,
             b"" => Self::FsFieldPerChar,
             _ => Self::FsRegex,
         }

@@ -129,7 +129,7 @@ impl SupportsFastDecodeAndEncode for Base64SimdWrapper {
                         &remaining[..segment_len],
                         output,
                     )
-                        .map_err(|_| {
+                        .map_err(|()| {
                             USimpleError::new(
                                 1,
                                 translate!(
@@ -150,7 +150,7 @@ impl SupportsFastDecodeAndEncode for Base64SimdWrapper {
                             self.decode_unpadded(remaining, output)
                         };
 
-                    decoded.map_err(|_| {
+                    decoded.map_err(|()| {
                         USimpleError::new(
                             1,
                             translate!(
@@ -166,7 +166,7 @@ impl SupportsFastDecodeAndEncode for Base64SimdWrapper {
             Ok(())
         } else {
             self.decode_unpadded(input, output)
-                .map_err(|_| {
+                .map_err(|()| {
                     USimpleError::new(
                         1,
                         translate!("encoding-error-invalid-input"),

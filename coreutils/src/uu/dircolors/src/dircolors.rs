@@ -126,7 +126,7 @@ fn generate_ls_colors(
         let (prefix, suffix) = get_colors_format_strings(fmt);
         return format!("{prefix}{suffix}");
     }
-    if let OutputFmt::Display = fmt {
+    if fmt == OutputFmt::Display {
         let mut display_parts = vec![];
         let type_output = generate_type_output(fmt);
         display_parts.push(type_output);
@@ -257,7 +257,7 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
                 };
                 // Windows detects a directory as error of open instead of read
                 let file = File::open(path).map_err(|e| {
-                    if true && path.is_dir() {
+                    if path.is_dir() {
                         USimpleError::new(
                             1,
                             translate!("dircolors-error-read-directory", "path" => path.maybe_quote()),

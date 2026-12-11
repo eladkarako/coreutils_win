@@ -43,7 +43,7 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
             .filter_map(Result::ok)
             .filter(|entry| entry.path().is_dir())
             .collect();
-        dirs.sort_by_key(|entry| entry.file_name());
+        dirs.sort_by_key(fs::DirEntry::file_name);
         for entry in dirs {
             let Some(name) = entry
                 .file_name()

@@ -56,12 +56,11 @@ impl From<ArgMatches> for Config {
                 ),
             net_paths: value
                 .get_one::<String>("netpaths")
-                .map(|s| {
+                .map_or_default(|s| {
                     s.split_whitespace()
                      .map(ToOwned::to_owned)
                      .collect()
-                })
-                .unwrap_or_default(),
+                }),
             prune_paths: value
                 .get_one::<String>("prunepaths")
                 .map_or_else(
@@ -196,7 +195,7 @@ impl<'a> Frcoder<'a> {
 
     fn generate_header(&self) -> Vec<u8> {
         match self.ty {
-            DbFormat::Locate02 => "\0LOCATE02\0".as_bytes().to_vec(),
+            DbFormat::Locate02 => b"\0LOCATE02\0".to_vec(),
         }
     }
 }

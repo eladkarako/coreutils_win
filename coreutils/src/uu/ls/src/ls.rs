@@ -902,8 +902,7 @@ impl<'a> PathData<'a> {
             PathDataDisplayName::Custom(
                 dir_entry
                     .as_ref()
-                    .map(DirEntry::file_name)
-                    .unwrap_or_default()
+                    .map_or_default(DirEntry::file_name)
                     .into(),
             )
         };
@@ -1600,7 +1599,7 @@ fn enter_directory<O: LsOutput>(
                     Err(err) => {
                         output.flush()?;
                         show!(LsError::IOErrorContext(
-                            child_path.clone(),
+                            child_path,
                             err,
                             child_command_line,
                         ));

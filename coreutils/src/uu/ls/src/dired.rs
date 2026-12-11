@@ -41,7 +41,7 @@ use std::io::{BufWriter, Stdout, Write};
 use uucore::error::UResult;
 
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BytePosition {
     pub start: usize,
     pub end: usize,
@@ -49,7 +49,7 @@ pub struct BytePosition {
 
 /// Where the file name sits inside the item that displays it. `--dired`
 /// reports the name alone: no color escapes, no `-F` indicator.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct NameSpan {
     /// Offset of the name, i.e. the color escape sequence preceding it, if any.
     pub offset: usize,
@@ -71,7 +71,7 @@ impl NameSpan {
 }
 
 /// Represents the output structure for DIRED, containing positions for both DIRED and SUBDIRED.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DiredOutput {
     pub dired_positions: Vec<BytePosition>,
     pub subdired_positions: Vec<BytePosition>,

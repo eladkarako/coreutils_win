@@ -131,7 +131,7 @@ const SE_DEBUG_NAME_UNITS: [u16; 17] = [
 ];
 /// Win32 `SE_DEBUG_NAME`.
 pub const SE_DEBUG_NAME: *const u16 =
-    &SE_DEBUG_NAME_UNITS as *const [u16; 17] as *const u16;
+    (&SE_DEBUG_NAME_UNITS as *const [u16; 17]).cast::<u16>();
 
 #[link(name = "kernel32")]
 unsafe extern "system" {

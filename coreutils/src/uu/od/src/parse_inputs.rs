@@ -24,12 +24,11 @@ pub trait CommandLineOpts {
 impl CommandLineOpts for ArgMatches {
     fn inputs(&self) -> Vec<&OsStr> {
         self.get_many::<OsString>(options::FILENAME)
-            .map(|values| {
+            .map_or_default(|values| {
                 values
                     .map(OsString::as_os_str)
                     .collect()
             })
-            .unwrap_or_default()
     }
 
     fn opts_present(

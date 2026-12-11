@@ -286,13 +286,13 @@ impl<'a> LineReader<'a> {
     pub fn get_line(&mut self) -> io::Result<Option<IOChunk<'a>>> {
         match self {
             LineReader::ReadInput(cursor) => {
-                if let Some((line, _has_newline)) =
+                if let Some((line, has_newline)) =
                     cursor.get_line()?
                 {
                     let chunk = IOChunk::from_content(
                         IOChunkContent::new_owned(
                             line,
-                            _has_newline,
+                            has_newline,
                         ),
                     );
                     Ok(Some(chunk))

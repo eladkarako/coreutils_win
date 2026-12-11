@@ -10,9 +10,6 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 #[cfg(test)]
-use std::sync::OnceLock;
-
-#[cfg(test)]
 use parking_lot::{Mutex, MutexGuard};
 
 pub mod create;
@@ -34,8 +31,10 @@ pub(crate) fn warn_removed_prefix(
 
 #[cfg(test)]
 pub(crate) fn test_cwd_lock() -> &'static Mutex<()> {
-    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
-    LOCK.get_or_init(|| Mutex::new(()))
+    // parking_lot's `Mutex::new` is a const fn, so the lock can live directly
+    // in a static without an initialization cell.
+    static LOCK: Mutex<()> = Mutex::new(());
+    &LOCK
 }
 
 #[cfg(test)]

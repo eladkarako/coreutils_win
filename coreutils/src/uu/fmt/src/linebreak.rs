@@ -443,7 +443,7 @@ fn find_kp_breakpoints<
             new_linebreaks.push(lb);
         }
 
-        for lb in new_linebreaks.drain(..) {
+        for lb in mem::take(&mut new_linebreaks) {
             next_active_breaks.push(linebreaks.len());
             linebreaks.push(lb);
         }
@@ -477,7 +477,7 @@ fn build_best_path<'a>(
     active
         .iter()
         .min_by_key(|&&a| paths[a].demerits)
-        .map(|&(mut best_idx)| {
+        .map_or_default(|&(mut best_idx)| {
             let mut breakwords = vec![];
             // now, chase the pointers back through the break list, recording
             // the words at which we should break
@@ -493,7 +493,6 @@ fn build_best_path<'a>(
                 }
             }
         })
-        .unwrap_or_default()
 }
 
 // badness = BAD_MULT * abs(r) ^ 3

@@ -229,7 +229,7 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
             match line {
                 Ok(line) => {
                     // Ignore CR on Windows if present; disabled everywhere else for GNU compatibility.
-                    let le = if true && line.last() == Some(&CR) {
+                    let le = if line.last() == Some(&CR) {
                         line.len() - 1
                     } else {
                         line.len()

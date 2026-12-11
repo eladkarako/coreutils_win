@@ -622,7 +622,7 @@ fn unexpand_buf(
     let mut byte = 0; // offset into the buffer
 
     // We can only fast forward if we don't need to calculate col/scol
-    if let Some(b'\n') = buf.last() {
+    if matches!(buf.last(), Some(b'\n')) {
         // Fast path: count consecutive leading spaces/tabs at the start of the
         // line. Leading whitespace is ASCII, so this is independent of UTF-8
         // mode; the rest of the line is copied verbatim in default mode. It does
@@ -836,7 +836,7 @@ fn unexpand_input(
                 tab_config,
                 print_state,
             )?;
-            if let Some(b'\n') = line.last() {
+            if matches!(line.last(), Some(b'\n')) {
                 print_state.new_line();
             }
         }

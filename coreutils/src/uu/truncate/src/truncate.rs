@@ -301,7 +301,7 @@ fn reference_file_size(
     path: &Path,
     metadata: &Metadata,
 ) -> io::Result<u64> {
-    if metadata.is_file() || (true && metadata.is_dir()) {
+    if metadata.is_file() || metadata.is_dir() {
         return Ok(metadata.len());
     }
 

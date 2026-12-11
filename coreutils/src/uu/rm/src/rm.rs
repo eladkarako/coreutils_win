@@ -141,7 +141,7 @@ fn remove_dir_with_feedback(
     options: &Options,
 ) -> bool {
     match fs::remove_dir(path) {
-        Ok(_) => {
+        Ok(()) => {
             report_verbose_write_error(verbose_removed_directory(
                 path, options,
             ));
@@ -263,8 +263,7 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
 
     let files: Vec<_> = matches
         .get_many::<OsString>(ARG_FILES)
-        .map(|v| v.map(OsString::as_os_str).collect())
-        .unwrap_or_default();
+        .map_or_default(|v| v.map(OsString::as_os_str).collect());
 
     let force_flag = matches.get_flag(OPT_FORCE);
 
@@ -761,7 +760,7 @@ fn remove_dir_recursive(
             .is_some_and(|s| s.len() > 1000)
         {
             match fs::remove_dir_all(path) {
-                Ok(_) => return false,
+                Ok(()) => return false,
                 Err(e) => {
                     let e = e.map_err_context(
                         || translate!("rm-error-cannot-remove", "file" => path.quote()),
@@ -827,7 +826,7 @@ fn remove_dir_recursive(
                 // show another error message as we return from each level
                 // of the recursion.
             }
-            Ok(_) => report_verbose_write_error(
+            Ok(()) => report_verbose_write_error(
                 verbose_removed_directory(path, options),
             ),
         }
@@ -963,7 +962,7 @@ fn remove_file(
 
         // Fallback when safe traversal is unavailable.
         match fs::remove_file(path) {
-            Ok(_) => {
+            Ok(()) => {
                 report_verbose_write_error(verbose_removed_file(
                     path, options,
                 ));
@@ -1102,7 +1101,7 @@ fn path_is_current_or_parent_directory(path: &Path) -> bool {
 }
 
 fn is_separator(b: u8) -> bool {
-    b == MAIN_SEPARATOR as u8 || true && b == b'/'
+    b == MAIN_SEPARATOR as u8 || b == b'/'
 }
 
 #[cfg(test)]

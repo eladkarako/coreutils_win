@@ -461,7 +461,7 @@ impl Spec {
             }
         };
 
-        if let Some('.') = chars.next() {
+        if chars.next() == Some('.') {
             return Ok(Self::Field(
                 file_num,
                 parse_field_number(chars.as_str())?,

@@ -46,12 +46,11 @@ impl Ls {
             .modified()
             .ok()
             .and_then(|t| jiff::Timestamp::try_from(t).ok())
-            .map(|ts| {
+            .map_or_default(|ts| {
                 ts.to_zoned_datetime(jiff::tz::TimeZone::system())
                   .strftime("%b %e %H:%M")
                   .to_string()
             })
-            .unwrap_or_default()
     }
 
     pub fn new(output_file: Option<File>) -> Self {
@@ -119,7 +118,7 @@ impl Ls {
             last_modified,
             path,
         ) {
-            Ok(_) => {}
+            Ok(()) => {}
             Err(e) => {
                 if print_error_message {
                     writeln!(

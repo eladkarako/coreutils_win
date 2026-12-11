@@ -178,7 +178,7 @@ impl Spec {
 
         let width = eat_asterisk_or_number(rest, &mut index);
 
-        let precision = if let Some(b'.') = rest.get(index) {
+        let precision = if rest.get(index) == Some(&b'.') {
             index += 1;
             Some(
                 eat_asterisk_or_number(rest, &mut index)
@@ -336,7 +336,7 @@ impl Spec {
             let new_length = rest.get(*index).and_then(|c| {
                 Some(match c {
                     b'h' => {
-                        if let Some(b'h') = rest.get(*index + 1) {
+                        if rest.get(*index + 1) == Some(&b'h') {
                             *index += 1;
                             Length::Char
                         } else {
@@ -344,7 +344,7 @@ impl Spec {
                         }
                     }
                     b'l' => {
-                        if let Some(b'l') = rest.get(*index + 1) {
+                        if rest.get(*index + 1) == Some(&b'l') {
                             *index += 1;
                             Length::LongLong
                         } else {
@@ -674,7 +674,7 @@ fn eat_argument_position(
 ) -> Option<ArgumentLocation> {
     let original_index = *index;
     if let Some(pos) = eat_number(rest, index) {
-        if let Some(&b'$') = rest.get(*index) {
+        if rest.get(*index) == Some(&b'$') {
             *index += 1;
             Some(ArgumentLocation::Position(NonZero::new(pos)?))
         } else {
@@ -691,7 +691,7 @@ fn eat_asterisk_or_number(
     rest: &mut &[u8],
     index: &mut usize,
 ) -> Option<CanAsterisk<usize>> {
-    if let Some(b'*') = rest.get(*index) {
+    if rest.get(*index) == Some(&b'*') {
         *index += 1;
         // Check for a positional specifier (*m$)
         Some(CanAsterisk::Asterisk(eat_argument_position(

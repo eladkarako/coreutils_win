@@ -1040,14 +1040,15 @@ fn test_version_help_dev_full() {
 fn test_cat_eintr_handling() {
     // Test that cat properly handles EINTR (ErrorKind::Interrupted) during I/O operations
     // This verifies the signal interruption retry logic added in the EINTR handling fix
+    use std::cell::Cell;
     use std::io::{Error, ErrorKind, Read};
-    use std::sync::{Arc, Mutex};
+    use std::rc::Rc;
 
     // Create a mock reader that simulates EINTR interruptions
     struct InterruptedReader {
         data: Vec<u8>,
         position: usize,
-        interrupt_count: Arc<Mutex<usize>>,
+        interrupt_count: Rc<Cell<usize>>,
     }
 
     impl Read for InterruptedReader {
@@ -1057,9 +1058,8 @@ fn test_cat_eintr_handling() {
         ) -> std::io::Result<usize> {
             // Simulate interruption on first read attempt
             if self.position < self.data.len() {
-                let mut count = self.interrupt_count.lock().unwrap();
-                if *count == 0 {
-                    *count += 1;
+                if self.interrupt_count.get() == 0 {
+                    self.interrupt_count.set(1);
                     return Err(Error::new(
                         ErrorKind::Interrupted,
                         "Simulated signal interruption",
@@ -1083,7 +1083,7 @@ fn test_cat_eintr_handling() {
     }
 
     let test_data = b"Hello, World!\n";
-    let interrupt_count = Arc::new(Mutex::new(0));
+    let interrupt_count = Rc::new(Cell::new(0));
     let reader = InterruptedReader {
         data: test_data.to_vec(),
         position: 0,
@@ -1096,7 +1096,7 @@ fn test_cat_eintr_handling() {
     assert!(result.is_ok());
 
     // Verify that the interruption was encountered and handled
-    assert_eq!(*interrupt_count.lock().unwrap(), 1);
+    assert_eq!(interrupt_count.get(), 1);
 }
 
 #[test]

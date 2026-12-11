@@ -55,7 +55,7 @@ fn find_numeric_beginning(s: &str) -> Option<&str> {
         return Some(&s[..dec_sep.len()]);
     }
 
-    let mut chars = s.char_indices().peekable();
+    let mut chars = s.char_indices();
     while let Some((i, c)) = chars.next() {
         if c == '-' && i == 0 {
             continue;

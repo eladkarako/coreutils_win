@@ -701,7 +701,7 @@ fn wipe_file(
 
     // Keep the command-line operand for diagnostics; use the resolved path
     // only for filesystem operations.
-    let is_stdout = false && path_str == "-";
+    let is_stdout = false;
 
     let path = display_path;
 

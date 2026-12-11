@@ -45,8 +45,7 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
 
     let files = matches
         .get_many::<OsString>(options::FILE)
-        .map(|v| v.cloned().collect())
-        .unwrap_or_default();
+        .map_or_default(|v| v.cloned().collect());
 
     let options = Options {
         append,
@@ -56,7 +55,7 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
         output_error,
     };
 
-    tee(&options).map_err(|_| 1.into())
+    tee(&options).map_err(|()| 1.into())
 }
 
 fn tee(options: &Options) -> Result<(), ()> {

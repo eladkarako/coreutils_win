@@ -159,7 +159,7 @@ impl<'a> AwkRt<'a> {
         match self.drive(code)? {
             // Like gawk, BEGINFILE may skip a file that didn't open; if it doesn't, that's fatal.
             CtrlSig::NextFile => Ok(true),
-            CtrlSig::End => open_res.map(|_| false),
+            CtrlSig::End => open_res.map(|()| false),
             CtrlSig::Exit(code) => {
                 self.end_event_loop(code).map(|_| false)
             }

@@ -1275,8 +1275,7 @@ fn build_options(
         .map_or_else(
             || {
                 merge_files_print
-                    .map(|_k| column_separator.clone())
-                    .unwrap_or_default()
+                    .map_or_default(|_k| column_separator.clone())
             },
             |i| i.column_separator.clone(),
         );

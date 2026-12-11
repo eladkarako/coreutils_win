@@ -260,7 +260,7 @@ pub(crate) fn copy_on_write(
 ) -> CopyResult<CopyDebug> {
     if reflink_mode == ReflinkMode::Always {
         return Err(translate!("cp-error-reflink-not-supported")
-            .to_string()
+            
             .into());
     }
 

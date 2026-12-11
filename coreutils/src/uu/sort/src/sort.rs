@@ -2457,8 +2457,7 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     {
         let files0_from: PathBuf = matches
             .get_one::<OsString>(options::FILES0_FROM)
-            .map(Into::into)
-            .unwrap_or_default();
+            .map_or_default(Into::into);
 
         // Cannot combine FILES with FILES0_FROM
         if let Some(s) = matches.get_one::<OsString>(options::FILES)
@@ -2505,8 +2504,7 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     } else {
         matches
             .get_many::<OsString>(options::FILES)
-            .map(|v| v.map(ToOwned::to_owned).collect())
-            .unwrap_or_default()
+            .map_or_default(|v| v.map(ToOwned::to_owned).collect())
     };
 
     let mode_flags = ModeFlags::from_matches(&matches);
@@ -2648,8 +2646,7 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
 
     let check_modes: Vec<&str> = matches
         .get_many::<String>(options::check::CHECK)
-        .map(|modes| modes.map(String::as_str).collect())
-        .unwrap_or_default();
+        .map_or_default(|modes| modes.map(String::as_str).collect());
     let check_silent = matches
         .get_flag(options::check::CHECK_SILENT)
         || check_modes.iter().any(|m| {
@@ -3513,7 +3510,7 @@ fn get_leading_gen(
     leading_whitespace_len..inp.len()
 }
 
-#[derive(Clone, PartialEq, PartialOrd, Debug)]
+#[derive(Clone, PartialEq, Eq, PartialOrd, Debug)]
 pub enum GeneralBigDecimalParseResult {
     Invalid,
     MinusNan,

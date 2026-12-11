@@ -120,8 +120,7 @@ pub fn diff(
     let ifdef_name = params
         .ifdef_name
         .as_deref()
-        .map(OsStr::as_encoded_bytes)
-        .unwrap_or(b"");
+        .map_or(&b""[..], OsStr::as_encoded_bytes);
     let mut output = Vec::new();
 
     let mut expected_lines: Vec<&[u8]> = expected
@@ -162,10 +161,7 @@ pub fn diff(
                     line_number_expected > expected_lines_count;
                 let act_missing_nl =
                     line_number_actual > actual_lines_count;
-                if exp_missing_nl != act_missing_nl {
-                    current_expected.push(line1);
-                    current_actual.push(line2);
-                } else {
+                if exp_missing_nl == act_missing_nl {
                     differs |= flush_hunk(
                         &mut output,
                         &mut current_expected,
@@ -180,6 +176,9 @@ pub fn diff(
                         params.expand_tabs,
                         params.tabsize,
                     );
+                } else {
+                    current_expected.push(line1);
+                    current_actual.push(line2);
                 }
                 line_number_expected += 1;
                 line_number_actual += 1;

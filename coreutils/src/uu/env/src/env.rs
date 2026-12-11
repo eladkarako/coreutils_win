@@ -52,7 +52,7 @@ use uucore::quoting_style::{
 use uucore::translate;
 use uucore::{format_usage, show_warning};
 
-#[derive(Debug, PartialEq, thiserror::Error)]
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum EnvError {
     #[error("{}", translate!("env-error-missing-closing-quote", "position" => .0, "quote" => .1)
     )]
@@ -143,7 +143,7 @@ fn parse_name_value_opt<'a>(
         Ok(false)
     } else {
         // no, it's a program-like opt
-        parse_program_opt(opts, opt).map(|_| true)
+        parse_program_opt(opts, opt).map(|()| true)
     }
 }
 

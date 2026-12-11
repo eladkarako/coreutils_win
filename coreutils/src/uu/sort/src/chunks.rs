@@ -321,11 +321,7 @@ fn parse_lines<'a>(
     assert!(line_data.num_infos.is_empty());
     assert!(line_data.parsed_floats.is_empty());
     assert!(line_data.line_num_floats.is_empty());
-    assert!(
-        line_data
-            .collation_key_buffer
-            .is_empty()
-    );
+    assert!(line_data.collation_key_buffer.is_empty());
     assert!(line_data.collation_key_ends.is_empty());
     token_buffer.clear();
     let mut estimated = (*line_count_hint).max(1);

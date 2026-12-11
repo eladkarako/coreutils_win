@@ -323,10 +323,10 @@ fn is_included(
     opt: &Options,
 ) -> bool {
     // Don't show remote filesystems if `--local` has been given.
-    !(mi.remote && opt.show_local_fs) &&
+    (!mi.remote || !opt.show_local_fs) &&
 
         // Don't show pseudo filesystems unless `--all` has been given.
-        !(mi.dummy && !opt.show_all_fs) &&
+        (!mi.dummy || opt.show_all_fs) &&
 
         // Don't show filesystems if they have been explicitly excluded.
         !opt.exclude.as_ref().is_some_and(|e| e.contains(&mi.fs_type)) &&

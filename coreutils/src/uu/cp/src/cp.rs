@@ -858,8 +858,7 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
 
     let paths: Vec<PathBuf> = matches
         .get_many::<OsString>(options::PATHS)
-        .map(|v| v.map(PathBuf::from).collect())
-        .unwrap_or_default();
+        .map_or_default(|v| v.map(PathBuf::from).collect());
 
     let (sources, target) = parse_path_args(paths, &options)?;
 
@@ -1564,7 +1563,7 @@ pub fn copy(
                     non_fatal_errors = true;
                 }
             } else {
-                copied_destinations.insert(dest.clone());
+                copied_destinations.insert(dest);
             }
         }
     }
@@ -1604,11 +1603,8 @@ fn construct_dest_path(
     Ok(match target_type {
         TargetType::Directory => {
             let root = if options.parents {
-                if source_path.has_root() && false {
-                    Path::new("/")
-                } else {
-                    Path::new("")
-                }
+                // Windows paths have no single Unix-style root to strip to.
+                Path::new("")
             } else {
                 if source_path == Path::new(".") && target.is_dir() {
                     // Special case: when copying current directory (.) to an existing directory,

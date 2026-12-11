@@ -128,10 +128,10 @@ impl<'a> Matcher<'a> {
                 any_seen
             };
 
-        if raw_matched != self.config.invert_match {
-            Some(positions)
-        } else {
+        if raw_matched == self.config.invert_match {
             None
+        } else {
+            Some(positions)
         }
     }
 
@@ -245,7 +245,7 @@ impl<'a> MatchIter<'a> {
     }
 }
 
-impl<'a> Iterator for MatchIter<'a> {
+impl Iterator for MatchIter<'_> {
     type Item = (usize, usize);
 
     fn next(&mut self) -> Option<Self::Item> {
@@ -624,8 +624,7 @@ impl OnigRegex {
             num_of_elements: 5,
             pattern_enc: encoding,
             target_enc: encoding,
-            syntax: syntax as *const Syntax as *mut Syntax
-                as *mut onig_sys::OnigSyntaxType,
+            syntax: std::ptr::from_ref::<Syntax>(syntax).cast_mut().cast::<onig_sys::OnigSyntaxType>(),
             option: options.bits(),
             case_fold_flag,
         };
@@ -636,17 +635,17 @@ impl OnigRegex {
         // encoding plus a syntax value borrowed from the safe wrapper.
         let result = unsafe {
             onig_sys::onig_new_deluxe(
-                &mut raw,
+                &raw mut raw,
                 pattern.as_ptr(),
                 pattern.as_ptr().add(pattern.len()),
-                &mut compile_info,
-                &mut error,
+                &raw mut compile_info,
+                &raw mut error,
             )
         };
         if result == onig_sys::ONIG_NORMAL as i32 {
             Ok(Self { raw })
         } else {
-            Err(OnigError::new(result, &error))
+            Err(OnigError::new(result, &raw const error))
         }
     }
 
@@ -730,7 +729,7 @@ fn region_ptr(
     region: Option<&mut Region>
 ) -> *mut onig_sys::OnigRegion {
     region.map_or(null_mut(), |r| {
-        r as *mut Region as *mut onig_sys::OnigRegion
+        std::ptr::from_mut::<Region>(r).cast::<onig_sys::OnigRegion>()
     })
 }
 

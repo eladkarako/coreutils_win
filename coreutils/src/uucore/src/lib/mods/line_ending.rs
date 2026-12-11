@@ -18,7 +18,7 @@ use std::fmt::Display;
 /// The [`Display`] implementation writes the character corresponding to the
 /// variant to the formatter.
 #[repr(u8)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LineEnding {
     /// Newline character (`\n`)
     #[default]

@@ -16,7 +16,7 @@ use std::path::PathBuf;
 use uucore::display::Quotable;
 use uucore::error::{FromIo, UResult};
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Eq)]
 /// The specification of a script: through a string or a file
 pub enum ScriptValue {
     StringVal(String),

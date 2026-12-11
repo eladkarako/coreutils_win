@@ -176,7 +176,7 @@ pub fn comparison_lines_inclusive<'a>(
         .collect()
 }
 
-impl<'a> std::ops::Deref for ComparisonLine<'a> {
+impl std::ops::Deref for ComparisonLine<'_> {
     type Target = [u8];
 
     fn deref(&self) -> &Self::Target {
@@ -184,7 +184,7 @@ impl<'a> std::ops::Deref for ComparisonLine<'a> {
     }
 }
 
-impl<'a> PartialEq for ComparisonLine<'a> {
+impl PartialEq for ComparisonLine<'_> {
     fn eq(
         &self,
         other: &Self,

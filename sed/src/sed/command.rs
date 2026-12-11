@@ -100,7 +100,7 @@ pub enum CharacterMode {
     Utf8, // Interpret data as UTF-8 characters (UTF-8 locale).
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 /// A space mirroring IOChunk without mmap-backed storage.
 pub struct ByteSpace {
     pub content: Vec<u8>, // Line content without newline
@@ -211,8 +211,7 @@ impl ReplacementTemplate {
                 ReplacementPart::WholeMatch => {
                     result.extend_from_slice(
                         caps.get(0)?
-                            .map(|m| m.as_bytes())
-                            .unwrap_or_default(),
+                            .map_or_default(|m| m.as_bytes()),
                     );
                 }
 
@@ -220,8 +219,7 @@ impl ReplacementTemplate {
                     let i: usize = (*n).try_into().unwrap();
                     result.extend_from_slice(
                         caps.get(i)?
-                            .map(|m| m.as_bytes())
-                            .unwrap_or_default(),
+                            .map_or_default(|m| m.as_bytes()),
                     );
                 }
             }

@@ -748,7 +748,7 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
                 let _ = stdout.flush();
 
                 show!(DateError::InvalidDate {
-                    date: input.clone()
+                    date: input
                 });
             }
         }
@@ -1369,7 +1369,7 @@ fn expand_extended_composites(
     plus_extended_year: bool,
 ) -> String {
     let mut output = String::with_capacity(format_string.len());
-    let mut chars = format_string.chars().peekable();
+    let mut chars = format_string.chars();
 
     while let Some(ch) = chars.next() {
         if ch != '%' {

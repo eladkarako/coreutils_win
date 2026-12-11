@@ -56,19 +56,16 @@ impl<'a> Iterator for CharIter<'a> {
             char = str::from_utf8(view)
         }
 
-        match char {
-            Ok(c) => {
-                self.current = self
-                    .current
-                    .get(view.len()..)
-                    .unwrap_or(&self.current[0..0]);
-                Some((view, UnicodeWidthStr::width(c)))
-            }
-            Err(_) => {
-                // We did not find an utf-8 char within the next 4 bytes, return the single byte.
-                self.current = &self.current[1..];
-                Some((&view[..1], 1))
-            }
+        if let Ok(c) = char {
+            self.current = self
+                .current
+                .get(view.len()..)
+                .unwrap_or(&self.current[0..0]);
+            Some((view, UnicodeWidthStr::width(c)))
+        } else {
+            // We did not find an utf-8 char within the next 4 bytes, return the single byte.
+            self.current = &self.current[1..];
+            Some((&view[..1], 1))
         }
     }
 }

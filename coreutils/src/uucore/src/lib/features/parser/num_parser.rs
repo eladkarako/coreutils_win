@@ -129,7 +129,7 @@ impl Base {
 }
 
 /// Type returned if a number could not be parsed in its entirety
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum ExtendedParserError<T> {
     /// The input as a whole makes no sense
     NotNumeric,

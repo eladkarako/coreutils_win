@@ -20,7 +20,7 @@ use uucore::{
 
 /// Sub-strategy of the [`Strategy::Number`]
 /// Splitting a file into a specific number of chunks.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum NumberType {
     /// Split into a specific number of chunks by byte.
     Bytes(u64),
@@ -59,7 +59,7 @@ impl NumberType {
 }
 
 /// An error due to an invalid parameter to the `-n` command-line option.
-#[derive(Debug, PartialEq, thiserror::Error)]
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum NumberTypeError {
     /// The number of chunks was invalid.
     ///

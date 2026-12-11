@@ -59,7 +59,7 @@ pub fn get_locale_calendar_type(locale: &Locale) -> CalendarType {
 }
 
 /// Calendar types supported for locale-aware formatting
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CalendarType {
     /// Gregorian calendar (used by most locales)
     Gregorian,

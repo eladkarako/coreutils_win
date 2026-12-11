@@ -13,7 +13,7 @@ use crate::utils::{
     TimestampStyle,
 };
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum DiffLine {
     Context(Vec<u8>),
     Expected(Vec<u8>),
@@ -154,9 +154,8 @@ fn make_diff(
                 }
 
                 while let Some(line) = context_queue.pop_front() {
-                    debug_assert!(
-                        mismatch.lines.last()
-                            != Some(&DiffLine::MissingNL)
+                    debug_assert_ne!(
+                        mismatch.lines.last(), Some(&DiffLine::MissingNL)
                     );
                     mismatch
                         .lines
@@ -197,9 +196,8 @@ fn make_diff(
                     }
                     while let Some(line) = context_queue.pop_front()
                     {
-                        debug_assert!(
-                            mismatch.lines.last()
-                                != Some(&DiffLine::MissingNL)
+                        debug_assert_ne!(
+                            mismatch.lines.last(), Some(&DiffLine::MissingNL)
                         );
                         mismatch
                             .lines
@@ -224,9 +222,8 @@ fn make_diff(
                     }
                     while let Some(line) = context_queue.pop_front()
                     {
-                        debug_assert!(
-                            mismatch.lines.last()
-                                != Some(&DiffLine::MissingNL)
+                        debug_assert_ne!(
+                            mismatch.lines.last(), Some(&DiffLine::MissingNL)
                         );
                         mismatch
                             .lines

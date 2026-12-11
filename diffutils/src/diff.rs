@@ -285,10 +285,10 @@ pub fn compare_files(
             print_files_differ("Files", params);
         }
     } else if params.format != Format::SideBySide {
-        let header = if !differs {
-            &[][..]
-        } else {
+        let header = if differs {
             header.unwrap_or_default()
+        } else {
+            &[][..]
         };
         let colored = output_palette(params).map(|palette| {
             colorize(&result, params.format, &palette)
@@ -338,17 +338,15 @@ pub fn compare_files(
             return Outcome::Trouble;
         }
     }
-    if !differs {
-        if dropped_hunk {
-            // Every hunk was dropped by --ignore-matching-lines, but the
-            // files still differ, so report differences (exit status 1).
-            Outcome::Different
-        } else {
-            maybe_report_identical_files();
-            Outcome::Identical
-        }
-    } else {
+    if differs {
         Outcome::Different
+    } else if dropped_hunk {
+        // Every hunk was dropped by --ignore-matching-lines, but the
+        // files still differ, so report differences (exit status 1).
+        Outcome::Different
+    } else {
+        maybe_report_identical_files();
+        Outcome::Identical
     }
 }
 

@@ -1,98 +1,7 @@
 [workspace]
 resolver = "3"
 members = [
-    "coreutils/src/uu/arch",
-    "coreutils/src/uu/b2sum",
-    "coreutils/src/uu/base32",
-    "coreutils/src/uu/base64",
-    "coreutils/src/uu/basename",
-    "coreutils/src/uu/basenc",
-    "coreutils/src/uu/cat",
-    "coreutils/src/uu/checksum_common",
-    "coreutils/src/uu/cksum",
-    "coreutils/src/uu/comm",
-    "coreutils/src/uu/cp",
-    "coreutils/src/uu/csplit",
-    "coreutils/src/uu/cut",
-    "coreutils/src/uu/date",
-    "coreutils/src/uu/dd",
-    "coreutils/src/uu/df",
-    "coreutils/src/uu/dir",
-    "coreutils/src/uu/dircolors",
-    "coreutils/src/uu/dirname",
-    "coreutils/src/uu/du",
-    "coreutils/src/uu/echo",
-    "coreutils/src/uu/env",
-    "coreutils/src/uu/expand",
-    "coreutils/src/uu/expr",
-    "coreutils/src/uu/factor",
-    "coreutils/src/uu/false",
-    "coreutils/src/uu/fmt",
-    "coreutils/src/uu/fold",
-    "coreutils/src/uu/head",
-    "coreutils/src/uu/hostid",
-    "coreutils/src/uu/hostname",
-    "coreutils/src/uu/join",
-    "coreutils/src/uu/kill",
-    "coreutils/src/uu/link",
-    "coreutils/src/uu/ln",
-    "coreutils/src/uu/ls",
-    "coreutils/src/uu/md5sum",
-    "coreutils/src/uu/mkdir",
-    "coreutils/src/uu/mktemp",
-    "coreutils/src/uu/more",
-    "coreutils/src/uu/mv",
-    "coreutils/src/uu/nice",
-    "coreutils/src/uu/nl",
-    "coreutils/src/uu/nohup",
-    "coreutils/src/uu/nproc",
-    "coreutils/src/uu/numfmt",
-    "coreutils/src/uu/od",
-    "coreutils/src/uu/paste",
-    "coreutils/src/uu/pathchk",
-    "coreutils/src/uu/pr",
-    "coreutils/src/uu/printenv",
-    "coreutils/src/uu/printf",
-    "coreutils/src/uu/ptx",
-    "coreutils/src/uu/pwd",
-    "coreutils/src/uu/readlink",
-    "coreutils/src/uu/realpath",
-    "coreutils/src/uu/rm",
-    "coreutils/src/uu/rmdir",
-    "coreutils/src/uu/seq",
-    "coreutils/src/uu/sha1sum",
-    "coreutils/src/uu/sha224sum",
-    "coreutils/src/uu/sha256sum",
-    "coreutils/src/uu/sha384sum",
-    "coreutils/src/uu/sha512sum",
-    "coreutils/src/uu/shred",
-    "coreutils/src/uu/shuf",
-    "coreutils/src/uu/sleep",
-    "coreutils/src/uu/sort",
-    "coreutils/src/uu/split",
-    "coreutils/src/uu/stdbuf",
-    "coreutils/src/uu/sum",
-    "coreutils/src/uu/sync",
-    "coreutils/src/uu/tac",
-    "coreutils/src/uu/tail",
-    "coreutils/src/uu/tee",
-    "coreutils/src/uu/test",
-    "coreutils/src/uu/timeout",
-    "coreutils/src/uu/touch",
-    "coreutils/src/uu/tr",
-    "coreutils/src/uu/true",
-    "coreutils/src/uu/truncate",
-    "coreutils/src/uu/tsort",
-    "coreutils/src/uu/tty",
-    "coreutils/src/uu/uname",
-    "coreutils/src/uu/unexpand",
-    "coreutils/src/uu/uniq",
-    "coreutils/src/uu/unlink",
-    "coreutils/src/uu/uptime",
-    "coreutils/src/uu/vdir",
-    "coreutils/src/uu/wc",
-    "coreutils/src/uu/whoami",
-    "coreutils/src/uu/yes",
+    "coreutils/src/uu/*",
     "coreutils/src/uucore",
     "coreutils/src/uucore_procs",
     "coreutils/tests/uutests",
@@ -264,19 +173,94 @@ tar_crate = { package = "tar", version = "0.4" }
 zstd = "0.14.5"
 
 # The lint policy for every crate in the workspace. Each member opts in with
-# `[lints]\nworkspace = true`, so a single table governs the whole tree.
+# `[lints] workspace = true`, so a single table governs the whole tree.
 [workspace.lints.rust]
-# Edition 2024 already warns about this, but stating it keeps the rule visible
-# and protects crates that are ever built with an older edition.
 unsafe_op_in_unsafe_fn = "warn"
-# Prefer the shortest path that resolves unambiguously; this catches imports
-# that became redundant after a refactor.
 unused_qualifications = "warn"
 
 [workspace.lints.clippy]
-# Deny the complete default lint group (correctness, suspicious, style,
-# complexity, and performance) so `cargo clippy` can gate CI with `-- -D warnings`.
+# Deny the default group and additionally surface the pedantic and nursery
+# groups, so `cargo clippy -- -D warnings` is a real quality gate.
 all = { level = "deny", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+nursery = { level = "warn", priority = -1 }
+
+# Documentation-shape lints: enabling them would mean adding hundreds of
+# `# Errors`/`# Panics` sections and `#[must_use]` attributes to inherited
+# upstream APIs, which is a documentation project rather than a cleanup.
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+must_use_candidate = "allow"
+return_self_not_must_use = "allow"
+missing_const_for_fn = "allow"
+doc_markdown = "allow"
+too_long_first_doc_paragraph = "allow"
+
+# Style lints that fight the established upstream formatting.
+format_push_string = "allow"
+use_self = "allow"
+option_if_let_else = "allow"
+semicolon_if_nothing_returned = "allow"
+similar_names = "allow"
+uninlined_format_args = "allow"
+unreadable_literal = "allow"
+items_after_statements = "allow"
+default_trait_access = "allow"
+trivially_copy_pass_by_ref = "allow"
+struct_excessive_bools = "allow"
+inline_always = "allow"
+too_many_lines = "allow"
+
+# Casts are pervasive in the inherited numeric, encoding and Win32 code.
+# Converting every one to a checked `try_from` would be a large behavioural
+# rewrite, so the cast family stays allowed.
+cast_possible_truncation = "allow"
+cast_possible_wrap = "allow"
+cast_sign_loss = "allow"
+cast_precision_loss = "allow"
+cast_lossless = "allow"
+
+# Visibility, ownership and control-flow shaping that the inherited module
+# layout triggers; fixing these would churn large amounts of working code.
+redundant_pub_crate = "allow"
+needless_pass_by_value = "allow"
+needless_pass_by_ref_mut = "allow"
+unused_self = "allow"
+branches_sharing_code = "allow"
+significant_drop_tightening = "allow"
+
+# `or_fun_call` mostly fires in cold CLI-parsing paths, and `assert_is_empty`
+# rewrites readable `is_empty()` checks into unreadable `assert_eq!(x, [])`
+# forms on typed collections.
+or_fun_call = "allow"
+assert_is_empty = "allow"
+
+# Fixed-size stack buffers are deliberate in the I/O paths (cat, head, tee,
+# tr, wc, shred and tail). `fallible_impl_from` would replace upstream `From`
+# implementations that already carry the failure mode.
+large_stack_arrays = "allow"
+large_stack_frames = "allow"
+fallible_impl_from = "allow"
+
+# Collapsing identical match arms hides the intent of enumerating every case.
+match_same_arms = "allow"
+
+# Expression-shape suggestions that would rewrite working, tested control flow
+# across inherited code without changing behaviour.
+useless_let_if_seq = "allow"
+single_option_map = "allow"
+unnecessary_struct_initialization = "allow"
+tuple_array_conversions = "allow"
+unnecessary_wraps = "allow"
+ref_option = "allow"
+
+# Progress-bar templates are string literals consumed by `indicatif`, not by a
+# formatting macro, so the braces are intentional.
+literal_string_with_formatting_args = "allow"
+
+# `mul_add` is not a drop-in replacement in the awk numeric paths, where the
+# exact sequence of floating-point operations is observable.
+suboptimal_flops = "allow"
 
 [profile.release]
 codegen-units = 1

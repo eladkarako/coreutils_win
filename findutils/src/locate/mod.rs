@@ -331,24 +331,22 @@ impl TryFrom<ArgMatches> for ParsedInfo {
                 .get_many::<Id>("mode")
                 .unwrap_or_default()
                 .next_back()
-                .map(|s| match s.as_str() {
+                .map_or_default(|s| match s.as_str() {
                     "count" => Mode::Count,
                     "statistics" => Mode::Statistics,
                     // the "mode" group only contains the "count" and "statistics" args
                     _ => unreachable!(),
-                })
-                .unwrap_or_default(),
+                }),
             existing: value
                 .get_many::<Id>("exist")
                 .unwrap_or_default()
                 .next_back()
-                .map(|s| match s.as_str() {
+                .map_or_default(|s| match s.as_str() {
                     "existing" => ExistenceMode::Present,
                     "non-existing" => ExistenceMode::NotPresent,
                     // the "exist" group only contains the "existing" and "non-existing" args
                     s => unreachable!("{s}"),
-                })
-                .unwrap_or_default(),
+                }),
             follow_symlinks: value.get_flag("follow")
                 || !value.get_flag("nofollow"),
             ignore_case: value.get_flag("ignore-case"),
@@ -364,8 +362,7 @@ impl TryFrom<ArgMatches> for ParsedInfo {
         // `patterns` is required unless --statistics is given
         let patterns: Vec<String> = value
             .get_many::<String>("patterns")
-            .map(|v| v.cloned().collect())
-            .unwrap_or_default();
+            .map_or_default(|v| v.cloned().collect());
         let patterns = if let Some(ty) =
             value.get_flag("regex").then(|| {
                 value
@@ -615,7 +612,7 @@ impl DbReader {
 
     fn check_db(reader: &mut BufReader<File>) -> Option<DbFormat> {
         let mut buf = [0];
-        let Ok(_) = reader.read_exact(&mut buf) else {
+        let Ok(()) = reader.read_exact(&mut buf) else {
             return None;
         };
         let mut buf = Vec::new();

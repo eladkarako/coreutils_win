@@ -13,7 +13,7 @@ use crate::utils::{
     FunctionLineFinder, TimestampStyle,
 };
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum DiffLine {
     Context(Vec<u8>),
     Change(Vec<u8>),

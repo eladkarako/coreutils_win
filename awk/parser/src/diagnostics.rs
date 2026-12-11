@@ -152,7 +152,7 @@ impl DiagnosticStore {
     }
 }
 
-#[derive(Debug, Error, Clone, PartialEq)]
+#[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum ParsingError {
     #[error(transparent)]
     LexingError(#[from] LexingError),

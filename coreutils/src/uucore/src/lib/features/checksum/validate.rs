@@ -1279,7 +1279,7 @@ pub fn perform_checksum_validation<'a, I>(
         ) {
             Err(UError(e)) => return Err(e),
             Err(Failed | CantOpenChecksumFile) => failed = true,
-            Ok(_) => (),
+            Ok(()) => (),
         }
     }
 

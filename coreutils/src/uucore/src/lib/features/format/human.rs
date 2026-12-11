@@ -11,7 +11,7 @@
 
 use unit_prefix::NumberPrefix;
 
-#[derive(Copy, Clone, PartialEq)]
+#[derive(Copy, Clone, PartialEq, Eq)]
 pub enum SizeFormat {
     Bytes,
     Binary,  // Powers of 1024, --human-readable, -h

@@ -910,8 +910,7 @@ fn get_size_format_flag_arg_index_if_present(
     matches: &ArgMatches,
     arg: &str,
 ) -> Option<usize> {
-    if let Some(clap::parser::ValueSource::CommandLine) =
-        matches.value_source(arg)
+    if matches.value_source(arg) == Some(clap::parser::ValueSource::CommandLine)
     {
         matches
             .indices_of(arg)

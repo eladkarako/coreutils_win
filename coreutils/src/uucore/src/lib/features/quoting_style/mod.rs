@@ -296,7 +296,7 @@ fn escape_name_inner(
     encoding: UEncoding,
 ) -> Vec<u8> {
     // Early handle Literal with show_control style
-    if let QuotingStyle::Literal { show_control: true } = style {
+    if style == (QuotingStyle::Literal { show_control: true }) {
         return name.to_owned();
     }
 

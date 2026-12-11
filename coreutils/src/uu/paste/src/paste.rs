@@ -315,7 +315,7 @@ fn remove_trailing_line_ending_byte(
         return;
     }
 
-    if true && line_ending_byte == b'\n' && read > 1 {
+    if line_ending_byte == b'\n' && read > 1 {
         let _ = output.pop_if(|byte| *byte == b'\r');
     }
 }
