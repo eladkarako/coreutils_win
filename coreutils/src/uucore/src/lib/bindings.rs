@@ -62,7 +62,9 @@ pub const INVALID_HANDLE_VALUE: HANDLE = -1isize as HANDLE;
 pub const ERROR_SUCCESS: u32 = 0;
 pub const NO_ERROR: u32 = 0;
 pub const ERROR_INVALID_FUNCTION: u32 = 1;
+pub const ERROR_PATH_NOT_FOUND: u32 = 3;
 pub const ERROR_ACCESS_DENIED: u32 = 5;
+pub const ERROR_NOT_ENOUGH_MEMORY: u32 = 8;
 pub const ERROR_NO_MORE_FILES: u32 = 18;
 pub const ERROR_NOT_SUPPORTED: u32 = 50;
 pub const ERROR_INVALID_PARAMETER: u32 = 87;
@@ -71,12 +73,39 @@ pub const ERROR_MORE_DATA: u32 = 234;
 pub const FILE_ATTRIBUTE_SPARSE_FILE: u32 = 0x0000_0200;
 pub const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
 pub const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+pub const FILE_FLAG_SEQUENTIAL_SCAN: u32 = 0x0800_0000;
 pub const FSCTL_SET_SPARSE: u32 = 0x0009_00c4;
+
+/// Access right requested when probing whether a file can be deleted.
+pub const DELETE: u32 = 0x0001_0000;
+pub const FILE_SHARE_READ: u32 = 1;
+pub const FILE_SHARE_WRITE: u32 = 2;
 
 pub const SEM_FAILCRITICALERRORS: u32 = 0x0001;
 pub const DRIVE_REMOTE: u32 = 4;
+pub const DRIVE_FIXED: u32 = 3;
+
+pub const DETACHED_PROCESS: u32 = 0x0000_0008;
+
+pub const ABOVE_NORMAL_PRIORITY_CLASS: u32 = 0x0000_8000;
+pub const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
+pub const HIGH_PRIORITY_CLASS: u32 = 0x0000_0080;
+pub const IDLE_PRIORITY_CLASS: u32 = 0x0000_0040;
+pub const NORMAL_PRIORITY_CLASS: u32 = 0x0000_0020;
+pub const REALTIME_PRIORITY_CLASS: u32 = 0x0000_0100;
+
+pub const PROCESS_SYNCHRONIZE: u32 = 0x0010_0000;
+pub const WAIT_OBJECT_0: u32 = 0;
+pub const WAIT_FAILED: u32 = 0xFFFF_FFFF;
 
 pub const FILE_NAME_INFO_CLASS: i32 = 2;
+pub const FILE_STANDARD_INFO_CLASS: i32 = 1;
+pub const FILE_ID_INFO_CLASS: i32 = 18;
+
+/// `GetFinalPathNameByHandleW` flags.
+pub const FILE_NAME_NORMALIZED: u32 = 0;
+pub const FILE_NAME_OPENED: u32 = 8;
+pub const VOLUME_NAME_NT: u32 = 2;
 
 pub const CP_UTF8: u32 = 65_001;
 pub const MUI_LANGUAGE_NAME: u32 = 0x0000_0008;
@@ -117,6 +146,44 @@ pub struct WTS_SESSION_INFOW {
     pub SessionId: DWORD,
     pub pWinStationName: LPWSTR,
     pub State: DWORD,
+}
+
+/// Win32 `SYSTEMTIME`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SYSTEMTIME {
+    pub wYear: u16,
+    pub wMonth: u16,
+    pub wDayOfWeek: u16,
+    pub wDay: u16,
+    pub wHour: u16,
+    pub wMinute: u16,
+    pub wSecond: u16,
+    pub wMilliseconds: u16,
+}
+
+/// Win32 `FILE_ID_128`: sixteen raw identifier bytes.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FILE_ID_128(pub [u8; 16]);
+
+/// Win32 `FILE_ID_INFO`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FILE_ID_INFO {
+    pub VolumeSerialNumber: u64,
+    pub FileId: FILE_ID_128,
+}
+
+/// Win32 `FILE_STANDARD_INFO`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FILE_STANDARD_INFO {
+    pub AllocationSize: i64,
+    pub EndOfFile: i64,
+    pub NumberOfLinks: DWORD,
+    pub DeletePending: u8,
+    pub Directory: u8,
 }
 
 #[link(name = "kernel32")]
@@ -211,6 +278,30 @@ unsafe extern "system" {
 
     #[link_name = "SetThreadErrorMode"]
     pub fn set_thread_error_mode(new_mode: DWORD, old_mode: *mut DWORD) -> BOOL;
+
+    #[link_name = "GetFinalPathNameByHandleW"]
+    pub fn get_final_path_name_by_handle_w(
+        file: HANDLE,
+        path: LPWSTR,
+        path_length: DWORD,
+        flags: DWORD,
+    ) -> DWORD;
+
+    #[link_name = "OpenProcess"]
+    pub fn open_process(
+        desired_access: DWORD,
+        inherit_handle: BOOL,
+        process_id: DWORD,
+    ) -> HANDLE;
+
+    #[link_name = "WaitForSingleObject"]
+    pub fn wait_for_single_object(handle: HANDLE, milliseconds: DWORD) -> DWORD;
+
+    #[link_name = "CloseHandle"]
+    pub fn close_handle(handle: HANDLE) -> BOOL;
+
+    #[link_name = "SetSystemTime"]
+    pub fn set_system_time(system_time: *const SYSTEMTIME) -> BOOL;
 }
 
 #[link(name = "mpr")]

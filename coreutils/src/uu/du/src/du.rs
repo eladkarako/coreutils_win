@@ -42,11 +42,10 @@ use uucore::time::{
     format, format_system_time, FormatSystemTimeFallback,
 };
 use uucore::{format_usage, show, show_error, show_warning};
-use windows_sys::Win32::Foundation::HANDLE;
-use windows_sys::Win32::Storage::FileSystem::{
-    FileIdInfo, FileStandardInfo, GetFileInformationByHandleEx,
+use uucore::bindings::{
     FILE_FLAG_BACKUP_SEMANTICS, FILE_ID_128, FILE_ID_INFO,
-    FILE_STANDARD_INFO,
+    FILE_ID_INFO_CLASS, FILE_STANDARD_INFO, FILE_STANDARD_INFO_CLASS,
+    get_file_information_by_handle_ex,
 };
 
 mod options {
@@ -239,9 +238,9 @@ fn get_blocks(
         let file_info_ptr: *mut FILE_STANDARD_INFO =
             &raw mut file_info;
 
-        let success = GetFileInformationByHandleEx(
-            file.as_raw_handle() as HANDLE,
-            FileStandardInfo,
+        let success = get_file_information_by_handle_ex(
+            file.as_raw_handle().cast(),
+            FILE_STANDARD_INFO_CLASS,
             file_info_ptr.cast(),
             size_of::<FILE_STANDARD_INFO>() as u32,
         );
@@ -268,9 +267,9 @@ fn get_file_info(
         let mut file_info: FILE_ID_INFO = core::mem::zeroed();
         let file_info_ptr: *mut FILE_ID_INFO = &raw mut file_info;
 
-        let success = GetFileInformationByHandleEx(
-            file.as_raw_handle() as HANDLE,
-            FileIdInfo,
+        let success = get_file_information_by_handle_ex(
+            file.as_raw_handle().cast(),
+            FILE_ID_INFO_CLASS,
             file_info_ptr.cast(),
             size_of::<FILE_ID_INFO>() as u32,
         );

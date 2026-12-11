@@ -73,7 +73,7 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
         }
         {
             use std::os::windows::fs::OpenOptionsExt;
-            use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_SEQUENTIAL_SCAN;
+            use uucore::bindings::FILE_FLAG_SEQUENTIAL_SCAN;
             // advise the OS we will access the data sequentially if possible (windows)
             options = File::options()
                 .custom_flags(FILE_FLAG_SEQUENTIAL_SCAN)

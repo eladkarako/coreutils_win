@@ -9,12 +9,10 @@ use std::io::stdout;
 use std::os::windows::prelude::AsRawHandle;
 use std::path::PathBuf;
 
-use windows_sys::Win32::Foundation::{
+use uucore::bindings::{
     ERROR_INVALID_PARAMETER, ERROR_NOT_ENOUGH_MEMORY,
-    ERROR_PATH_NOT_FOUND, HANDLE, MAX_PATH,
-};
-use windows_sys::Win32::Storage::FileSystem::{
-    GetFinalPathNameByHandleW, FILE_NAME_OPENED,
+    ERROR_PATH_NOT_FOUND, FILE_NAME_OPENED, MAX_PATH,
+    get_final_path_name_by_handle_w,
 };
 
 use uucore::translate;
@@ -24,7 +22,7 @@ use crate::error::TouchError;
 /// Returns a [`PathBuf`] to stdout, using `GetFinalPathNameByHandleW` to
 /// attempt to get the path from the stdout handle.
 pub fn pathbuf_from_stdout() -> Result<PathBuf, TouchError> {
-    let handle = stdout().lock().as_raw_handle() as HANDLE;
+    let handle = stdout().lock().as_raw_handle().cast();
     let mut file_path_buffer: [u16; MAX_PATH as usize] =
         [0; MAX_PATH as usize];
 
@@ -37,7 +35,7 @@ pub fn pathbuf_from_stdout() -> Result<PathBuf, TouchError> {
     // compile time. MAX_PATH is a small number (260) so we can cast it
     // to a u32.
     let ret = unsafe {
-        GetFinalPathNameByHandleW(
+        get_final_path_name_by_handle_w(
             handle,
             file_path_buffer.as_mut_ptr(),
             file_path_buffer.len() as u32,

@@ -28,7 +28,7 @@ data-encoding = { workspace = true, optional = true }
 data-encoding-macro = { workspace = true, optional = true }
 dunce = { workspace = true, optional = true }
 glob = { workspace = true, optional = true }
-itertools = { workspace = true, optional = true }
+
 libc = { workspace = true, optional = true }
 jiff = { workspace = true, optional = true, features = [
     "tzdb-bundle-platform",
@@ -98,23 +98,6 @@ temp-env = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
 wild = { workspace = true }
-windows-sys = { workspace = true, optional = true, default-features = false, features = [
-    "Wdk_System_SystemInformation",
-    "Win32_Security",
-    "Win32_Storage_FileSystem",
-    "Win32_Foundation",
-    "Win32_Globalization",
-    "Win32_NetworkManagement_WNet",
-    "Win32_System_Console",
-    "Win32_System_Diagnostics_Debug",
-    "Win32_System_IO",
-    "Win32_System_Ioctl",
-    "Win32_System_JobObjects",
-    "Win32_System_RemoteDesktop",
-    "Win32_System_SystemInformation",
-    "Win32_System_Threading",
-    "Win32_System_WindowsProgramming",
-] }
 
 [target.'cfg(target_env = "msvc")'.dependencies]
 openssl = { workspace = true, features = ["aws-lc"], optional = true }
@@ -136,14 +119,13 @@ encoding = [
 ]
 extendedbigdecimal = ["bigdecimal", "num-traits"]
 fast-inc = []
-fs = ["dunce", "windows-sys"]
-fsext = ["windows-sys", "wide"]
+fs = ["dunce"]
+fsext = ["wide"]
 hardware = []
 lines = []
 format = [
     "bigdecimal",
     "extendedbigdecimal",
-    "itertools",
     "parser-num",
     "num-traits",
     "quoting-style",
@@ -151,7 +133,7 @@ format = [
 ]
 i18n-all = ["i18n-charmap", "i18n-collator", "i18n-decimal", "i18n-datetime"]
 i18n-charmap = ["i18n-common"]
-i18n-common = ["icu_locale", "windows-sys"]
+i18n-common = ["icu_locale"]
 i18n-collator = ["i18n-common", "icu_collator"]
 i18n-decimal = ["i18n-common", "icu_decimal", "icu_provider"]
 i18n-datetime = [
@@ -167,7 +149,7 @@ parser-num = ["extendedbigdecimal", "num-traits"]
 parser-size = ["parser-num"]
 parser-glob = ["glob"]
 parser = ["parser-num", "parser-size", "parser-glob"]
-process = ["windows-sys"]
+process = []
 quoting-style = ["i18n-common"]
 ranges = []
 ringbuffer = []
@@ -200,8 +182,8 @@ version-cmp = []
 wide = []
 zeroed-alloc = ["dep:zerocopy"]
 time = ["jiff"]
-uptime = ["jiff", "windows-sys"]
-benchmark = ["itertools", "tempfile"]
+uptime = ["jiff"]
+benchmark = ["tempfile"]
 
 [lints]
 workspace = true

@@ -41,9 +41,7 @@ use uucore::quoting_style::{escape_bytes, QuotingStyle};
 use uucore::translate;
 use uucore::translate_text;
 use uucore::{format_usage, show, show_if_err};
-use windows_sys::Win32::{
-    Foundation::SYSTEMTIME, System::SystemInformation::SetSystemTime,
-};
+use uucore::bindings::{SYSTEMTIME, set_system_time};
 
 use uucore::parser::shortcut_value_parser::ShortcutValueParser;
 
@@ -2737,7 +2735,7 @@ fn set_system_datetime(date: ZonedDateTime) -> UResult<()> {
             % 1000) as u16,
     };
 
-    let result = unsafe { SetSystemTime(&raw const system_time) };
+    let result = unsafe { set_system_time(&raw const system_time) };
 
     if result == 0 {
         Err(std::io::Error::last_os_error().map_err_context(|| {

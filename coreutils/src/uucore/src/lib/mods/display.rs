@@ -83,7 +83,7 @@ pub trait OsWrite: io::Write {
         {
             // It's possible to write a better OsWrite impl for Windows consoles (e.g. Stdout)
             // as those are fundamentally 16-bit. If the OS string is invalid then it can be
-            // encoded to 16-bit and written using raw windows_sys calls. But this is quite involved
+            // encoded to 16-bit and written using raw Win32 calls. But this is quite involved
             // (see `sys/pal/windows/stdio.rs` in the stdlib) and the value-add is small.
             //
             // There's no way to write invalid OS strings to Windows files, as those are 8-bit.

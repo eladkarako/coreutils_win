@@ -8,9 +8,9 @@ use std::io::{self, Error, IsTerminal as _};
 use std::os::windows::io::{AsHandle as _, OwnedHandle};
 use std::os::windows::process::CommandExt as _;
 use std::process::{Command, Stdio};
+use uucore::bindings::DETACHED_PROCESS;
 use uucore::error::{UError, UResult};
 use uucore::translate;
-use windows_sys::Win32::System::Threading::DETACHED_PROCESS;
 
 use crate::find_stdout;
 

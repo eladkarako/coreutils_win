@@ -24,17 +24,14 @@ static ARG_FILES: &str = "files";
 mod platform {
     use std::fs::OpenOptions;
     use std::path::Path;
+    use uucore::bindings::{
+        DRIVE_FIXED, ERROR_NO_MORE_FILES, HANDLE,
+        INVALID_HANDLE_VALUE, MAX_PATH, find_first_volume_w,
+        find_next_volume_w, find_volume_close, get_drive_type_w,
+    };
     use uucore::error::{UResult, USimpleError};
     use uucore::translate;
     use uucore::wide::{FromWide, ToWide};
-    use windows_sys::Win32::Foundation::{
-        ERROR_NO_MORE_FILES, HANDLE, INVALID_HANDLE_VALUE, MAX_PATH,
-    };
-    use windows_sys::Win32::Storage::FileSystem::{
-        FindFirstVolumeW, FindNextVolumeW, FindVolumeClose,
-        GetDriveTypeW,
-    };
-    use windows_sys::Win32::System::WindowsProgramming::DRIVE_FIXED;
 
     fn get_last_error() -> u32 {
         std::io::Error::last_os_error()
@@ -45,7 +42,7 @@ mod platform {
     fn flush_volume(name: &str) -> UResult<()> {
         let name_wide = name.to_wide_null();
         // SAFETY: `name` is a valid `str`, so `name_wide` is valid null-terminated UTF-16
-        if unsafe { GetDriveTypeW(name_wide.as_ptr()) }
+        if unsafe { get_drive_type_w(name_wide.as_ptr()) }
             != DRIVE_FIXED
         {
             return Ok(());
@@ -74,7 +71,7 @@ mod platform {
             [0; MAX_PATH as usize];
         // SAFETY: `name` was just constructed and in scope, `len()` is its length by definition
         let handle = unsafe {
-            FindFirstVolumeW(name.as_mut_ptr(), name.len() as u32)
+            find_first_volume_w(name.as_mut_ptr(), name.len() as u32)
         };
         if handle == INVALID_HANDLE_VALUE {
             return Err(USimpleError::new(
@@ -95,7 +92,7 @@ mod platform {
             // SAFETY: `next_volume_handle` was returned by `find_first_volume`,
             // `name` was just constructed and in scope, `len()` is its length by definition
             if unsafe {
-                FindNextVolumeW(
+                find_next_volume_w(
                     next_volume_handle,
                     name.as_mut_ptr(),
                     name.len() as u32,
@@ -106,7 +103,7 @@ mod platform {
                     ERROR_NO_MORE_FILES => {
                         // SAFETY: `next_volume_handle` was returned by `find_first_volume`
                         unsafe {
-                            FindVolumeClose(next_volume_handle)
+                            find_volume_close(next_volume_handle)
                         };
                         Ok(volumes)
                     }

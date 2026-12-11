@@ -93,7 +93,6 @@ members = [
     "coreutils/src/uu/wc",
     "coreutils/src/uu/whoami",
     "coreutils/src/uu/yes",
-    "coreutils/src/uu/stdbuf/src/libstdbuf",
     "coreutils/src/uucore",
     "coreutils/src/uucore_procs",
     "coreutils/tests/uutests",
@@ -208,7 +207,6 @@ unit-prefix = "0.5"
 uutils_term_grid = "0.8"
 walkdir = "3.1"
 wild = "2.2.1"
-windows-sys = { version = ">=0.60, <0.102", default-features = false }
 z85 = "3.0.7"
 zerocopy = { version = "0.8.66", default-features = false }
 

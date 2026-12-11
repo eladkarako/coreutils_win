@@ -22,9 +22,6 @@ clap = { workspace = true }
 fluent = { workspace = true }
 uucore = { workspace = true }
 
-[target.'cfg(windows)'.dependencies]
-windows-sys = { workspace = true, features = ["Win32_System_Threading"] }
-
 [[bin]]
 name = "nice"
 path = "src/main.rs"

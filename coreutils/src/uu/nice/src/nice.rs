@@ -11,7 +11,7 @@ use std::io::{stdout, ErrorKind, Write};
 
 use std::os::windows::process::CommandExt as _;
 use std::process;
-use windows_sys::Win32::System::Threading::{
+use uucore::bindings::{
     ABOVE_NORMAL_PRIORITY_CLASS, BELOW_NORMAL_PRIORITY_CLASS,
     HIGH_PRIORITY_CLASS, IDLE_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS,
     REALTIME_PRIORITY_CLASS,

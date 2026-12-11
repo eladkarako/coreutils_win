@@ -7,10 +7,10 @@ use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt;
 use std::os::windows::io::AsRawHandle;
 use std::path::PathBuf;
-use uucore::fs::FileInformation;
-use windows_sys::Win32::Storage::FileSystem::{
-    GetFinalPathNameByHandleW, FILE_NAME_NORMALIZED, VOLUME_NAME_NT,
+use uucore::bindings::{
+    FILE_NAME_NORMALIZED, VOLUME_NAME_NT, get_final_path_name_by_handle_w,
 };
+use uucore::fs::FileInformation;
 
 /// An unsafe overwrite occurs when the same file is used as both stdin and stdout
 /// and the stdout file is not empty.
@@ -33,8 +33,8 @@ fn get_file_path_from_handle<F: AsRawHandle>(
     // SAFETY: We should check how many bytes was written to `path_buf`
     // and only read that many bytes from it.
     let len = unsafe {
-        GetFinalPathNameByHandleW(
-            handle,
+        get_final_path_name_by_handle_w(
+            handle.cast(),
             path_buf.as_mut_ptr(),
             path_buf.len() as u32,
             FILE_NAME_NORMALIZED | VOLUME_NAME_NT,

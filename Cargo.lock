@@ -930,7 +930,6 @@ name = "diffutils"
 version = "26.12.9"
 dependencies = [
  "codspeed-divan-compat",
- "ctor",
  "diff",
  "embed-resource",
  "itoa",
@@ -2986,7 +2985,6 @@ dependencies = [
  "fancy-regex",
  "hex",
  "memchr",
- "memmap2",
  "predicates",
  "pretty_assertions",
  "rand 0.10.5",
@@ -3595,10 +3593,8 @@ name = "uu_basenc"
 version = "26.12.9"
 dependencies = [
  "clap",
- "codspeed-divan-compat",
  "embed-resource",
  "fluent",
- "tempfile",
  "uu_base32",
  "uucore",
 ]
@@ -3615,7 +3611,6 @@ dependencies = [
  "tempfile",
  "thiserror",
  "uucore",
- "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -3663,7 +3658,6 @@ dependencies = [
  "thiserror",
  "uucore",
  "walkdir 3.1.0",
- "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -3709,7 +3703,6 @@ dependencies = [
  "tempfile",
  "thiserror",
  "uucore",
- "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -3786,7 +3779,6 @@ dependencies = [
  "tempfile",
  "thiserror",
  "uucore",
- "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -4068,7 +4060,6 @@ dependencies = [
  "tempfile",
  "thiserror",
  "uucore",
- "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -4079,7 +4070,6 @@ dependencies = [
  "embed-resource",
  "fluent",
  "uucore",
- "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -4105,7 +4095,6 @@ dependencies = [
  "fluent",
  "thiserror",
  "uucore",
- "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -4417,16 +4406,8 @@ dependencies = [
  "clap",
  "embed-resource",
  "fluent",
- "tempfile",
  "thiserror",
  "uucore",
-]
-
-[[package]]
-name = "uu_stdbuf_libstdbuf"
-version = "26.12.9"
-dependencies = [
- "ctor",
 ]
 
 [[package]]
@@ -4447,7 +4428,6 @@ dependencies = [
  "embed-resource",
  "fluent",
  "uucore",
- "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -4477,7 +4457,6 @@ dependencies = [
  "rstest",
  "rustc-hash",
  "uucore",
- "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -4515,7 +4494,6 @@ dependencies = [
  "tempfile",
  "thiserror",
  "uucore",
- "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -4543,7 +4521,6 @@ dependencies = [
  "tempfile",
  "thiserror",
  "uucore",
- "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -4593,7 +4570,6 @@ dependencies = [
  "rustc-hash",
  "thiserror",
  "uucore",
- "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -4736,7 +4712,6 @@ dependencies = [
  "icu_decimal",
  "icu_locale",
  "icu_provider",
- "itertools 0.15.0",
  "jiff",
  "jiff-icu",
  "libc",
@@ -4762,7 +4737,6 @@ dependencies = [
  "uucore_procs",
  "walkdir 3.1.0",
  "wild",
- "windows-sys 0.101.0",
  "xxhash-rust",
  "z85",
  "zerocopy",

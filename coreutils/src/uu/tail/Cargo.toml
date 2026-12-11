@@ -32,12 +32,6 @@ uucore = { workspace = true, features = [
 ] }
 
 
-[target.'cfg(windows)'.dependencies]
-windows-sys = { workspace = true, features = [
-    "Win32_System_Threading",
-    "Win32_Foundation",
-] }
-
 [dev-dependencies]
 rstest = { workspace = true }
 

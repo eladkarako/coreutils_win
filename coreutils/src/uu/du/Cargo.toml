@@ -32,12 +32,6 @@ uucore = { workspace = true, features = [
     "time",
 ] }
 
-[target.'cfg(windows)'.dependencies]
-windows-sys = { workspace = true, features = [
-    "Win32_Storage_FileSystem",
-    "Win32_Foundation",
-] }
-
 [[bin]]
 name = "du"
 path = "src/main.rs"

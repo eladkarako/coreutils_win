@@ -12,10 +12,8 @@ use std::path::Path;
 
 use uucore::translate;
 
-use windows_sys::Win32::Foundation::{
+use uucore::bindings::{
     ERROR_INVALID_FUNCTION, ERROR_NOT_SUPPORTED,
-};
-use windows_sys::Win32::Storage::FileSystem::{
     FILE_ATTRIBUTE_SPARSE_FILE, FILE_SHARE_READ,
 };
 

@@ -23,9 +23,6 @@ fluent = { workspace = true }
 thiserror = { workspace = true }
 uucore = { workspace = true, features = ["fs"] }
 
-[target.'cfg(windows)'.dependencies]
-windows-sys = { workspace = true, features = ["Win32_System_Threading"] }
-
 [[bin]]
 name = "nohup"
 path = "src/main.rs"

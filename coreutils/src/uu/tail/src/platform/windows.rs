@@ -4,12 +4,10 @@
 // file that was distributed with this source code.
 
 use std::cell::Cell;
-use windows_sys::core::BOOL;
-use windows_sys::Win32::Foundation::{
-    CloseHandle, HANDLE, WAIT_FAILED, WAIT_OBJECT_0,
-};
-use windows_sys::Win32::System::Threading::{
-    OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE,
+
+use uucore::bindings::{
+    FALSE, HANDLE, PROCESS_SYNCHRONIZE, WAIT_FAILED, WAIT_OBJECT_0,
+    close_handle, open_process, wait_for_single_object,
 };
 
 pub type Pid = u32;
@@ -21,10 +19,8 @@ pub struct ProcessChecker {
 
 impl ProcessChecker {
     pub fn new(process_id: Pid) -> Self {
-        #[allow(non_snake_case)]
-        let FALSE: BOOL = 0;
         let h = unsafe {
-            OpenProcess(PROCESS_SYNCHRONIZE, FALSE, process_id)
+            open_process(PROCESS_SYNCHRONIZE, FALSE, process_id)
         };
         Self {
             dead: Cell::new(h.is_null()),
@@ -35,7 +31,7 @@ impl ProcessChecker {
     pub fn is_dead(&self) -> bool {
         if !self.dead.get() {
             self.dead.set(unsafe {
-                let status = WaitForSingleObject(self.handle, 0);
+                let status = wait_for_single_object(self.handle, 0);
                 status == WAIT_OBJECT_0 || status == WAIT_FAILED
             });
         }
@@ -47,7 +43,7 @@ impl ProcessChecker {
 impl Drop for ProcessChecker {
     fn drop(&mut self) {
         unsafe {
-            CloseHandle(self.handle);
+            close_handle(self.handle);
         }
     }
 }

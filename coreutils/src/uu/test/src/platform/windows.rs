@@ -12,16 +12,15 @@ use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::{AsHandle, OwnedHandle};
 use std::path::Path;
 use std::sync::LazyLock;
+use uucore::bindings::FILE_FLAG_BACKUP_SEMANTICS;
 use uucore::fs::{infos_refer_to_same_file, FileInformation};
-use windows_sys::Win32::Foundation::ERROR_ACCESS_DENIED;
-use windows_sys::Win32::Security::{
-    SecurityImpersonation, DACL_SECURITY_INFORMATION,
-    GENERIC_MAPPING, GROUP_SECURITY_INFORMATION,
-    OWNER_SECURITY_INFORMATION, TOKEN_DUPLICATE, TOKEN_QUERY,
-};
-use windows_sys::Win32::Storage::FileSystem::{
-    FILE_ALL_ACCESS, FILE_FLAG_BACKUP_SEMANTICS,
+
+use super::bindings::{
+    DACL_SECURITY_INFORMATION, ERROR_ACCESS_DENIED, FILE_ALL_ACCESS,
     FILE_GENERIC_EXECUTE, FILE_GENERIC_READ, FILE_GENERIC_WRITE,
+    GENERIC_MAPPING, GROUP_SECURITY_INFORMATION,
+    OWNER_SECURITY_INFORMATION, SECURITY_IMPERSONATION, TOKEN_DUPLICATE,
+    TOKEN_QUERY,
 };
 
 /// Confines the unsafe security calls: results come back as [`io::Error`] and
@@ -35,22 +34,18 @@ mod sys {
     };
     use std::ptr;
     use uucore::wide::ToWide;
-    use windows_sys::Win32::Foundation::{
-        LocalFree, ERROR_SUCCESS, HANDLE,
-    };
-    use windows_sys::Win32::Security::Authorization::{
-        GetNamedSecurityInfoW, SE_FILE_OBJECT,
-    };
-    use windows_sys::Win32::Security::{
-        AccessCheck, DuplicateToken, EqualSid, GetTokenInformation,
-        MapGenericMask, TokenOwner,
-        TokenPrimaryGroup, GENERIC_MAPPING,
-        GROUP_SECURITY_INFORMATION, OBJECT_SECURITY_INFORMATION,
-        OWNER_SECURITY_INFORMATION, PRIVILEGE_SET, PSECURITY_DESCRIPTOR,
-        PSID, SECURITY_IMPERSONATION_LEVEL, TOKEN_ACCESS_MASK,
-    };
-    use windows_sys::Win32::System::Threading::{
-        GetCurrentProcess, OpenProcessToken,
+    use super::super::bindings::{
+        ERROR_SUCCESS, GENERIC_MAPPING, GROUP_SECURITY_INFORMATION,
+        HANDLE, OBJECT_SECURITY_INFORMATION,
+        OWNER_SECURITY_INFORMATION, PRIVILEGE_SET,
+        PSECURITY_DESCRIPTOR, PSID, SECURITY_IMPERSONATION_LEVEL,
+        SE_FILE_OBJECT, TOKEN_ACCESS_MASK, TOKEN_OWNER_CLASS,
+        TOKEN_PRIMARY_GROUP_CLASS,
+        access_check as raw_access_check,
+        duplicate_token as raw_duplicate_token,
+        equal_sid, get_current_process, get_named_security_info_w,
+        get_token_information, local_free, map_generic_mask,
+        open_process_token as raw_open_process_token,
     };
 
     /// A SID borrowed from the structure that owns its memory.
@@ -64,7 +59,7 @@ mod sys {
         ) -> bool {
             // SAFETY: each SID is valid for as long as its owner lives, which
             // the borrows guarantee.
-            unsafe { EqualSid(self.0, other.0) != 0 }
+            unsafe { equal_sid(self.0, other.0) != 0 }
         }
     }
 
@@ -80,7 +75,7 @@ mod sys {
         fn drop(&mut self) {
             // SAFETY: the pointer comes from GetNamedSecurityInfoW; freeing a
             // null pointer is a no-op.
-            unsafe { LocalFree(self.ptr) };
+            unsafe { local_free(self.ptr) };
         }
     }
 
@@ -119,7 +114,7 @@ mod sys {
         // SAFETY: `wide_path` is NUL-terminated and outlives the call, and each
         // out pointer is either valid or null.
         let status = unsafe {
-            GetNamedSecurityInfoW(
+            get_named_security_info_w(
                 wide_path.as_ptr(),
                 SE_FILE_OBJECT,
                 info,
@@ -144,8 +139,8 @@ mod sys {
         // SAFETY: GetCurrentProcess returns a pseudo handle that needs no
         // closing, and `handle` is a valid out pointer.
         if unsafe {
-            OpenProcessToken(
-                GetCurrentProcess(),
+            raw_open_process_token(
+                get_current_process(),
                 access,
                 &raw mut handle,
             )
@@ -164,7 +159,7 @@ mod sys {
         let mut handle: HANDLE = ptr::null_mut();
         // SAFETY: `token` is a valid handle and `handle` a valid out pointer.
         if unsafe {
-            DuplicateToken(
+            raw_duplicate_token(
                 token.as_raw_handle(),
                 level,
                 &raw mut handle,
@@ -202,8 +197,8 @@ mod sys {
         class: TokenSidClass,
     ) -> io::Result<TokenSid> {
         let class = match class {
-            TokenSidClass::Owner => TokenOwner,
-            TokenSidClass::PrimaryGroup => TokenPrimaryGroup,
+            TokenSidClass::Owner => TOKEN_OWNER_CLASS,
+            TokenSidClass::PrimaryGroup => TOKEN_PRIMARY_GROUP_CLASS,
         };
         let token = token.as_raw_handle();
 
@@ -211,7 +206,7 @@ mod sys {
         // SAFETY: a null buffer of length zero only asks for the size to
         // allocate.
         unsafe {
-            GetTokenInformation(
+            get_token_information(
                 token,
                 class,
                 ptr::null_mut(),
@@ -232,7 +227,7 @@ mod sys {
         ];
         // SAFETY: `buffer` is at least `size` bytes long, as reported above.
         let ok = unsafe {
-            GetTokenInformation(
+            get_token_information(
                 token,
                 class,
                 buffer.as_mut_ptr().cast(),
@@ -253,7 +248,7 @@ mod sys {
         mapping: &GENERIC_MAPPING,
     ) -> io::Result<bool> {
         // SAFETY: both pointers refer to live locals.
-        unsafe { MapGenericMask(&raw mut desired, mapping) };
+        unsafe { map_generic_mask(&raw mut desired, mapping) };
 
         // One entry is enough: no file right is ever granted by a privilege.
         let mut privileges = PRIVILEGE_SET::default();
@@ -263,7 +258,7 @@ mod sys {
         // SAFETY: the descriptor and token are valid, every out pointer refers
         // to a live local, and `privileges_len` is the size of `privileges`.
         let ok = unsafe {
-            AccessCheck(
+            raw_access_check(
                 descriptor.ptr,
                 token.as_raw_handle(),
                 desired,
@@ -332,7 +327,7 @@ pub fn owned_by_current_token(
 fn impersonation_token() -> io::Result<OwnedHandle> {
     let primary =
         sys::open_process_token(TOKEN_QUERY | TOKEN_DUPLICATE)?;
-    sys::duplicate_token(primary.as_handle(), SecurityImpersonation)
+    sys::duplicate_token(primary.as_handle(), SECURITY_IMPERSONATION)
 }
 
 /// `None` on volumes without ACLs (FAT, exFAT, many network shares), where the

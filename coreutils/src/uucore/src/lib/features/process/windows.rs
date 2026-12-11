@@ -29,15 +29,13 @@ use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use windows_sys::core::BOOL;
-use windows_sys::Win32::Foundation::ERROR_ACCESS_DENIED;
-use windows_sys::Win32::System::Console::{
-    CTRL_BREAK_EVENT, CTRL_CLOSE_EVENT, CTRL_C_EVENT,
-};
-use windows_sys::Win32::System::Threading::{
-    CREATE_NEW_PROCESS_GROUP, INFINITE, PROCESS_SYNCHRONIZE,
+use self::bindings::{
+    BOOL, CREATE_NEW_PROCESS_GROUP, CTRL_BREAK_EVENT, CTRL_CLOSE_EVENT,
+    CTRL_C_EVENT, ERROR_ACCESS_DENIED, INFINITE, PROCESS_SYNCHRONIZE,
     PROCESS_TERMINATE,
 };
+
+mod bindings;
 
 use super::{ChildExt, TimeoutRet};
 use crate::translate;
@@ -53,32 +51,27 @@ pub mod sys {
         OwnedHandle,
     };
 
-    use windows_sys::core::BOOL;
-    use windows_sys::Win32::Foundation::{
-        ERROR_INVALID_PARAMETER, ERROR_MORE_DATA, FALSE, HANDLE,
-        LUID, TRUE, WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT,
-    };
-    use windows_sys::Win32::Security::{
-        AdjustTokenPrivileges, LookupPrivilegeValueW,
-        LUID_AND_ATTRIBUTES, SE_DEBUG_NAME, SE_PRIVILEGE_ENABLED,
-        TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES,
-    };
-    use windows_sys::Win32::System::Console::{
-        GenerateConsoleCtrlEvent, SetConsoleCtrlHandler,
-        PHANDLER_ROUTINE,
-    };
-    use windows_sys::Win32::System::JobObjects::{
-        AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob,
-        JobObjectBasicProcessIdList,
-        QueryInformationJobObject, TerminateJobObject,
-        JOBOBJECT_BASIC_PROCESS_ID_LIST,
-    };
-    use windows_sys::Win32::System::Threading::{
-        CreateEventW, CreateWaitableTimerExW,
-        GetCurrentProcess, OpenProcess, OpenProcessToken,
-        ResetEvent, SetEvent, SetWaitableTimer, TerminateProcess,
-        WaitForMultipleObjects, WaitForSingleObject, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
-        TIMER_ALL_ACCESS,
+    use super::bindings::{
+        BOOL, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, ERROR_INVALID_PARAMETER,
+        ERROR_MORE_DATA, FALSE, HANDLE, JOB_OBJECT_BASIC_PROCESS_ID_LIST,
+        JOBOBJECT_BASIC_PROCESS_ID_LIST, LUID, LUID_AND_ATTRIBUTES,
+        PHANDLER_ROUTINE, SE_DEBUG_NAME, SE_PRIVILEGE_ENABLED,
+        TIMER_ALL_ACCESS, TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES, TRUE,
+        WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT, adjust_token_privileges,
+        assign_process_to_job_object, create_event_w, create_job_object_w,
+        create_waitable_timer_ex_w,
+        generate_console_ctrl_event as raw_generate_console_ctrl_event,
+        get_current_process,
+        is_process_in_job as raw_is_process_in_job,
+        lookup_privilege_value_w,
+        open_process as raw_open_process,
+        open_process_token, query_information_job_object,
+        reset_event as raw_reset_event,
+        set_console_ctrl_handler as raw_set_console_ctrl_handler,
+        set_event as raw_set_event, set_waitable_timer,
+        terminate_job_object as raw_terminate_job_object,
+        terminate_process as raw_terminate_process,
+        wait_for_multiple_objects, wait_for_single_object,
     };
 
     /// The outcome of a successful bounded wait.
@@ -130,7 +123,7 @@ pub mod sys {
         // SAFETY: null attributes and name are documented as valid; the
         // returned handle is owned by us.
         unsafe {
-            cvt_created_handle(CreateJobObjectW(
+            cvt_created_handle(create_job_object_w(
                 std::ptr::null(),
                 std::ptr::null(),
             ))
@@ -145,8 +138,8 @@ pub mod sys {
         // SAFETY: both handles are valid for the duration of the call by
         // construction of `BorrowedHandle`.
         cvt(unsafe {
-            AssignProcessToJobObject(
-                job.as_raw_handle() as HANDLE,
+            assign_process_to_job_object(
+                job.as_raw_handle(),
                 process.as_raw_handle(),
             )
         })
@@ -159,8 +152,8 @@ pub mod sys {
     ) -> io::Result<()> {
         // SAFETY: the job handle is valid for the duration of the call.
         cvt(unsafe {
-            TerminateJobObject(
-                job.as_raw_handle() as HANDLE,
+            raw_terminate_job_object(
+                job.as_raw_handle(),
                 exit_code,
             )
         })
@@ -196,8 +189,8 @@ pub mod sys {
         // job handle is documented as "any job", and `in_job` is an out-param
         // valid for the duration of the call.
         cvt(unsafe {
-            IsProcessInJob(
-                GetCurrentProcess(),
+            raw_is_process_in_job(
+                get_current_process(),
                 std::ptr::null_mut(),
                 &raw mut in_job,
             )
@@ -234,9 +227,9 @@ pub mod sys {
         // bytes, so it is aligned for the struct and as large as we claim; a
         // null return-length pointer is documented as valid.
         let result = unsafe {
-            QueryInformationJobObject(
+            query_information_job_object(
                 job,
-                JobObjectBasicProcessIdList,
+                JOB_OBJECT_BASIC_PROCESS_ID_LIST,
                 buffer.as_mut_ptr().cast(),
                 length,
                 std::ptr::null_mut(),
@@ -287,8 +280,8 @@ pub mod sys {
         // SAFETY: the process handle is valid for the duration of the call;
         // terminating an already-exited process fails cleanly.
         cvt(unsafe {
-            TerminateProcess(
-                process.as_raw_handle() as HANDLE,
+            raw_terminate_process(
+                process.as_raw_handle(),
                 exit_code,
             )
         })
@@ -306,7 +299,7 @@ pub mod sys {
         // SAFETY: OpenProcess returns null on failure, otherwise a fresh
         // handle owned by us — the `cvt_created_handle` contract.
         unsafe {
-            cvt_created_handle(OpenProcess(
+            cvt_created_handle(raw_open_process(
                 desired_access,
                 FALSE,
                 pid,
@@ -325,26 +318,26 @@ pub mod sys {
 
     /// Request `SeDebugPrivilege` in this process's token.
     ///
-    /// `Ok` does not mean the privilege is now enabled: `AdjustTokenPrivileges`
+    /// `Ok` does not mean the privilege is now enabled: `adjust_token_privileges`
     /// succeeds for a token that does not hold it too, reporting that only
     /// through `GetLastError`.
     pub fn enable_debug_privilege() -> io::Result<()> {
         let mut token: HANDLE = std::ptr::null_mut();
         // SAFETY: the pseudo-handle is always valid; `token` is an out-param.
         cvt(unsafe {
-            OpenProcessToken(
-                GetCurrentProcess(),
+            open_process_token(
+                get_current_process(),
                 TOKEN_ADJUST_PRIVILEGES,
                 &raw mut token,
             )
         })?;
-        // SAFETY: OpenProcessToken succeeded, so `token` is a fresh owned handle.
+        // SAFETY: open_process_token succeeded, so `token` is a fresh owned handle.
         let token = unsafe { OwnedHandle::from_raw_handle(token) };
 
         let mut luid = LUID::default();
         // SAFETY: a null system name means the local system; `luid` is an out-param.
         cvt(unsafe {
-            LookupPrivilegeValueW(
+            lookup_privilege_value_w(
                 std::ptr::null(),
                 SE_DEBUG_NAME,
                 &raw mut luid,
@@ -361,7 +354,7 @@ pub mod sys {
         // SAFETY: `privileges` outlives the call; a null previous-state pointer
         // is documented as valid.
         cvt(unsafe {
-            AdjustTokenPrivileges(
+            adjust_token_privileges(
                 token.as_raw_handle(),
                 FALSE,
                 &raw const privileges,
@@ -377,7 +370,7 @@ pub mod sys {
         // SAFETY: null attributes and name are documented as valid; the
         // returned handle is owned by us.
         unsafe {
-            cvt_created_handle(CreateEventW(
+            cvt_created_handle(create_event_w(
                 std::ptr::null(),
                 TRUE,
                 FALSE,
@@ -389,13 +382,13 @@ pub mod sys {
     /// Signal a (manual-reset or auto-reset) event.
     pub fn set_event(event: BorrowedHandle) -> io::Result<()> {
         // SAFETY: the event handle is valid for the duration of the call.
-        cvt(unsafe { SetEvent(event.as_raw_handle() as HANDLE) })
+        cvt(unsafe { raw_set_event(event.as_raw_handle()) })
     }
 
     /// Return a manual-reset event to the unsignaled state.
     pub fn reset_event(event: BorrowedHandle) -> io::Result<()> {
         // SAFETY: the event handle is valid for the duration of the call.
-        cvt(unsafe { ResetEvent(event.as_raw_handle() as HANDLE) })
+        cvt(unsafe { raw_reset_event(event.as_raw_handle()) })
     }
 
     /// Create a one-shot waitable timer with the best resolution the OS
@@ -416,7 +409,7 @@ pub mod sys {
         // SAFETY: null attributes and name are documented as valid; the
         // returned handle is owned by us.
         unsafe {
-            cvt_created_handle(CreateWaitableTimerExW(
+            cvt_created_handle(create_waitable_timer_ex_w(
                 std::ptr::null(),
                 std::ptr::null(),
                 flags,
@@ -435,8 +428,8 @@ pub mod sys {
         // SAFETY: the timer handle is valid, the due-time pointer is valid
         // for the duration of the call, and no completion routine is used.
         cvt(unsafe {
-            SetWaitableTimer(
-                timer.as_raw_handle() as HANDLE,
+            set_waitable_timer(
+                timer.as_raw_handle(),
                 &raw const due_time,
                 0,
                 None,
@@ -463,7 +456,7 @@ pub mod sys {
         // so the slice is layout-compatible with an array of `HANDLE`, and
         // every element is a valid open handle for the duration of the call.
         let result = unsafe {
-            WaitForMultipleObjects(
+            wait_for_multiple_objects(
                 count,
                 handles.as_ptr().cast(),
                 FALSE,
@@ -481,8 +474,8 @@ pub mod sys {
     ) -> io::Result<WaitOutcome> {
         // SAFETY: the handle is valid for the duration of the call.
         let result = unsafe {
-            WaitForSingleObject(
-                handle.as_raw_handle() as HANDLE,
+            wait_for_single_object(
+                handle.as_raw_handle(),
                 timeout_ms,
             )
         };
@@ -519,7 +512,7 @@ pub mod sys {
     ) -> io::Result<()> {
         // SAFETY: no pointers involved; fails cleanly without a console.
         cvt(unsafe {
-            GenerateConsoleCtrlEvent(ctrl_event, process_group_id)
+            raw_generate_console_ctrl_event(ctrl_event, process_group_id)
         })
     }
 
@@ -535,7 +528,7 @@ pub mod sys {
         handler: PHANDLER_ROUTINE
     ) -> io::Result<()> {
         // SAFETY: the handler contract is upheld by the caller.
-        cvt(unsafe { SetConsoleCtrlHandler(handler, TRUE) })
+        cvt(unsafe { raw_set_console_ctrl_handler(handler, TRUE) })
     }
 }
 
@@ -1214,7 +1207,7 @@ mod tests {
         assert_eq!(with_self_last(vec![7, 3, 7], 7), vec![3, 7]);
     }
 
-    /// Also the canary for `QueryInformationJobObject(NULL, ...)`: if the
+    /// Also the canary for `query_information_job_object(NULL, ...)`: if the
     /// null-handle query were ever denied inside a job we do not own, this
     /// fails on CI instead of `kill 0` failing in the field.
     #[test]

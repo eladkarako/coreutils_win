@@ -31,12 +31,6 @@ uucore = { workspace = true, features = [
 ] }
 walkdir = { workspace = true }
 
-[target.'cfg(windows)'.dependencies]
-windows-sys = { workspace = true, features = [
-    "Win32_Foundation",
-    "Win32_Storage_FileSystem",
-] }
-
 [[bin]]
 name = "cp"
 path = "src/main.rs"

@@ -1275,7 +1275,7 @@ fn prompt_overwrite(
 fn can_delete_file(path: &Path) -> bool {
     use std::fs::OpenOptions;
     use std::os::windows::fs::OpenOptionsExt;
-    use windows_sys::Win32::Storage::FileSystem::DELETE;
+    use uucore::bindings::DELETE;
 
     OpenOptions::new()
         .access_mode(DELETE)
