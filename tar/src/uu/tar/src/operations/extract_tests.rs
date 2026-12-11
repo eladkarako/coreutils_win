@@ -6,7 +6,7 @@
 use super::*;
 use crate::CompressionMode;
 use std::fs;
-use tar::Builder;
+use tar_crate::Builder;
 use tempfile::tempdir;
 
 #[test]
@@ -17,7 +17,7 @@ fn test_extract_archive_with_zstd() {
     let mut tar_bytes = Vec::new();
     {
         let mut builder = Builder::new(&mut tar_bytes);
-        let mut header = tar::Header::new_gnu();
+        let mut header = tar_crate::Header::new_gnu();
         header.set_mode(0o644);
         header.set_size("hello".len() as u64);
         header.set_cksum();

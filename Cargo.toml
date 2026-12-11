@@ -238,6 +238,7 @@ uucore_procs = { version = "26.12.9", path = "coreutils/src/uucore_procs" }
 uu_ls = { version = "26.12.9", path = "coreutils/src/uu/ls" }
 uu_base32 = { version = "26.12.9", path = "coreutils/src/uu/base32" }
 uu_checksum_common = { version = "26.12.9", path = "coreutils/src/uu/checksum_common" }
+uu_tar = { version = "26.12.9", path = "tar/src/uu/tar" }
 uutests = { version = "26.12.9", path = "coreutils/tests/uutests" }
 uutests_procs = { version = "26.12.9", path = "coreutils/tests/uutests_procs" }
 
@@ -258,8 +259,9 @@ chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs"] }
 predicates = "3.1.4"
 # The crates.io `tar` crate is a third-party archiver library used by uu_tar.
-# The local tar executable package is called `tarapp`, so the two never collide.
-tar = "0.4"
+# It is aliased to `tar_crate` so the local executable package can be named
+# `tar` without colliding with the registry package of the same name.
+tar_crate = { package = "tar", version = "0.4" }
 zstd = "0.14.5"
 
 # The lint policy for every crate in the workspace. Each member opts in with

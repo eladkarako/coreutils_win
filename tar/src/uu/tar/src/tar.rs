@@ -143,12 +143,8 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     let args_vec: Vec<_> = args.collect();
     let util_name = uucore::util_name();
 
-    // Skip duplicate util name if present (can be "tar" or "tarapp")
-    let args_to_parse = if args_vec.len() > 1
-        && (args_vec[1] == util_name
-        || args_vec[1] == "tar"
-        || args_vec[1] == "tarapp")
-    {
+    // Skip a duplicate util name if the test framework supplied one.
+    let args_to_parse = if args_vec.len() > 1 && args_vec[1] == util_name {
         let mut result = vec![args_vec[0].clone()];
         result.extend_from_slice(&args_vec[2..]);
         result

@@ -6,7 +6,7 @@
 use std::io::{Cursor, Read, Write};
 use std::path::{self, PathBuf};
 
-use tar_rs_crate::{
+use tar_crate::{
     Archive as TarRsArchive, Builder as TarRsBuilder,
     Header as TarRsHeader,
 };
@@ -1002,7 +1002,7 @@ fn test_extract_read_only_directory() {
     {
         let mut builder = TarRsBuilder::new(&mut tar_bytes);
         let mut header = TarRsHeader::new_gnu();
-        header.set_entry_type(tar_rs_crate::EntryType::Directory);
+        header.set_entry_type(tar_crate::EntryType::Directory);
         header.set_mode(0o555);
         header.set_size(0);
         builder
@@ -1046,7 +1046,7 @@ fn test_extract_nested_read_only_directories() {
         for dir in ["locked/", "locked/sub/"] {
             let mut header = TarRsHeader::new_gnu();
             header
-                .set_entry_type(tar_rs_crate::EntryType::Directory);
+                .set_entry_type(tar_crate::EntryType::Directory);
             header.set_mode(0o555);
             header.set_size(0);
             builder
@@ -1661,7 +1661,7 @@ fn test_list_verbose_links() {
             .unwrap();
 
         let mut header = TarRsHeader::new_gnu();
-        header.set_entry_type(tar_rs_crate::EntryType::Symlink);
+        header.set_entry_type(tar_crate::EntryType::Symlink);
         header.set_mode(0o777);
         header.set_size(0);
         builder
@@ -1669,7 +1669,7 @@ fn test_list_verbose_links() {
             .unwrap();
 
         let mut header = TarRsHeader::new_gnu();
-        header.set_entry_type(tar_rs_crate::EntryType::Link);
+        header.set_entry_type(tar_crate::EntryType::Link);
         header.set_mode(0o644);
         header.set_size(0);
         builder
@@ -1914,9 +1914,9 @@ fn test_extract_gzip_archive() {
     // Build a .tar.gz in memory: tar containing one file, then gzip-compress it
     let mut tar_bytes = Vec::new();
     {
-        let mut builder = tar_rs_crate::Builder::new(&mut tar_bytes);
+        let mut builder = tar_crate::Builder::new(&mut tar_bytes);
         let content = b"hello from gzip";
-        let mut header = tar_rs_crate::Header::new_gnu();
+        let mut header = tar_crate::Header::new_gnu();
         header.set_path("gzfile.txt").unwrap();
         header.set_size(content.len() as u64);
         header.set_mode(0o644);
@@ -1957,9 +1957,9 @@ fn test_extract_gzip_archive_with_explicit_flag() {
 
     let mut tar_bytes = Vec::new();
     {
-        let mut builder = tar_rs_crate::Builder::new(&mut tar_bytes);
+        let mut builder = tar_crate::Builder::new(&mut tar_bytes);
         let content = b"hello from explicit gzip";
-        let mut header = tar_rs_crate::Header::new_gnu();
+        let mut header = tar_crate::Header::new_gnu();
         header
             .set_path("explicit-gzfile.txt")
             .unwrap();
@@ -2013,7 +2013,7 @@ fn test_create_gzip_archive() {
     std::io::Read::read_to_end(&mut decoder, &mut decoded).unwrap();
 
     let mut archive =
-        tar_rs_crate::Archive::new(std::io::Cursor::new(decoded));
+        tar_crate::Archive::new(std::io::Cursor::new(decoded));
     let mut entries = archive.entries().unwrap();
     let mut entry = entries.next().unwrap().unwrap();
     let mut contents = String::new();
@@ -2054,9 +2054,9 @@ fn test_list_gzip_archive() {
     // Build a .tar.gz in memory
     let mut tar_bytes = Vec::new();
     {
-        let mut builder = tar_rs_crate::Builder::new(&mut tar_bytes);
+        let mut builder = tar_crate::Builder::new(&mut tar_bytes);
         let content = b"list test content";
-        let mut header = tar_rs_crate::Header::new_gnu();
+        let mut header = tar_crate::Header::new_gnu();
         header.set_path("listed.txt").unwrap();
         header.set_size(content.len() as u64);
         header.set_mode(0o644);
@@ -2091,9 +2091,9 @@ fn test_list_gzip_archive_with_explicit_flag() {
 
     let mut tar_bytes = Vec::new();
     {
-        let mut builder = tar_rs_crate::Builder::new(&mut tar_bytes);
+        let mut builder = tar_crate::Builder::new(&mut tar_bytes);
         let content = b"explicit gzip";
-        let mut header = tar_rs_crate::Header::new_gnu();
+        let mut header = tar_crate::Header::new_gnu();
         header.set_path("explicit.txt").unwrap();
         header.set_size(content.len() as u64);
         header.set_mode(0o644);

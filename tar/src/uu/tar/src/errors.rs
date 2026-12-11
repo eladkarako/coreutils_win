@@ -124,7 +124,7 @@ pub fn report_recoverable(err: &TarError) -> UResult<()> {
 }
 
 /// Ends an operation that reported recoverable errors with exit status 2, like
-/// GNU tar. The status is set right before returning `Ok`, which is how `tarapp`
+/// GNU tar. The status is set right before returning `Ok`, which is how `tar`
 /// tells these errors apart from fatal ones.
 pub fn finish_after_previous_errors() -> UResult<()> {
     report_recoverable(&TarError::PreviousErrors)?;

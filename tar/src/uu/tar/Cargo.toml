@@ -16,7 +16,7 @@ categories = ["command-line-utilities"]
 chrono = { workspace = true }
 clap = { workspace = true }
 flate2 = { workspace = true }
-tar = { workspace = true }
+tar_crate = { workspace = true }
 thiserror = { workspace = true }
 uucore = { workspace = true, features = ["fs"] }
 zstd = { workspace = true }

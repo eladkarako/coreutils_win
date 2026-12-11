@@ -10,7 +10,7 @@ use chrono::{Local, TimeZone};
 use std::io::Read;
 use std::io::{self, BufWriter, Write};
 use std::path::Path;
-use tar::Archive;
+use tar_crate::Archive;
 use uucore::error::UResult;
 use uucore::fs::display_permissions_unix;
 
@@ -56,7 +56,7 @@ pub fn list_archive(
 }
 
 fn format_verbose_entry<R: Read>(
-    entry: &tar::Entry<'_, R>,
+    entry: &tar_crate::Entry<'_, R>,
     owner_size_width: &mut usize,
 ) -> Result<String, TarError> {
     let (mode, entry_type, owner, group, size, mtime) = {
@@ -88,12 +88,12 @@ fn format_verbose_entry<R: Read>(
         .map_err(TarError::CannotReadEntryPath)?;
 
     let type_char = match entry_type {
-        tar::EntryType::Directory => 'd',
-        tar::EntryType::Symlink => 'l',
-        tar::EntryType::Link => 'h',
-        tar::EntryType::Char => 'c',
-        tar::EntryType::Block => 'b',
-        tar::EntryType::Fifo => 'p',
+        tar_crate::EntryType::Directory => 'd',
+        tar_crate::EntryType::Symlink => 'l',
+        tar_crate::EntryType::Link => 'h',
+        tar_crate::EntryType::Char => 'c',
+        tar_crate::EntryType::Block => 'b',
+        tar_crate::EntryType::Fifo => 'p',
         _ => '-',
     };
     let perm_str = display_permissions_unix(mode, false);
@@ -108,10 +108,10 @@ fn format_verbose_entry<R: Read>(
 
     let link_str =
         match (entry_type, entry.link_name().ok().flatten()) {
-            (tar::EntryType::Symlink, Some(target)) => {
+            (tar_crate::EntryType::Symlink, Some(target)) => {
                 format!(" -> {}", target.display())
             }
-            (tar::EntryType::Link, Some(target)) => {
+            (tar_crate::EntryType::Link, Some(target)) => {
                 format!(" link to {}", target.display())
             }
             _ => String::new(),

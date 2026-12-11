@@ -5,7 +5,7 @@
 
 [package]
 authors.workspace = true
-name = "tarapp"
+name = "tar"
 version.workspace = true
 license = "MIT"
 description = "tar ~ implemented as universal (cross-platform) utils, written in Rust"
@@ -24,7 +24,7 @@ build = "build.rs"
 default = ["feat_common_core"]
 
 feat_common_core = [
-    "tar",
+    "uu_tar",
 ]
 
 [dependencies]
@@ -32,16 +32,16 @@ clap = { workspace = true }
 ctor = { workspace = true }
 uucore = { workspace = true }
 
-tar = { optional = true, version = "26.12.9", package = "uu_tar", path = "src/uu/tar" }
+uu_tar = { workspace = true, optional = true }
 
 [dev-dependencies]
 chrono = { workspace = true }
-divan = { version = "6.1.0", package = "codspeed-divan-compat" }
+divan = { workspace = true }
 flate2 = { workspace = true }
-pretty_assertions = "1"
+pretty_assertions = { workspace = true }
 rand = { workspace = true }
 regex = { workspace = true }
-tar-rs-crate = { version = "0.4", package = "tar" }
+tar_crate = { workspace = true }
 tempfile = { workspace = true }
 uucore = { workspace = true, features = ["process", "signals"] }
 uutests = { workspace = true }
@@ -57,7 +57,7 @@ harness = false
 
 [[bin]]
 name = "tar"
-path = "src/bin/tarapp.rs"
+path = "src/bin/tar.rs"
 
 # The default release profile. It contains all optimizations, without
 # sacrificing debug info. With this profile (like in the standard

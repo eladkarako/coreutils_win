@@ -13,7 +13,7 @@ use std::fs;
 use std::io::{BufWriter, Write};
 use std::path::Component::{self, ParentDir, Prefix, RootDir};
 use std::path::{self, Path, PathBuf};
-use tar::Builder;
+use tar_crate::Builder;
 use uucore::error::UResult;
 
 /// Create a tar archive from the specified files

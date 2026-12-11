@@ -12,7 +12,7 @@ use std::collections::HashSet;
 use std::io::Read;
 use std::io::{self, BufWriter, Write};
 use std::path::{Component, Path, PathBuf};
-use tar::{Archive, Entry, EntryType};
+use tar_crate::{Archive, Entry, EntryType};
 use uucore::error::UResult;
 
 /// Extract files from a tar archive

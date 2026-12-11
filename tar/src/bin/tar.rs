@@ -4,7 +4,7 @@
 // file that was distributed with this source code.
 
 use std::env;
-use tar::uumain;
+use uu_tar::uumain;
 
 fn main() {
     let exit_code = uumain(env::args_os());

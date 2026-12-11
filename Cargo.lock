@@ -3262,7 +3262,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "tarapp"
+name = "tar"
 version = "26.12.9"
 dependencies = [
  "chrono",
@@ -3274,7 +3274,7 @@ dependencies = [
  "pretty_assertions",
  "rand 0.10.5",
  "regex",
- "tar",
+ "tar 0.4.46",
  "tempfile",
  "uu_tar",
  "uucore",
@@ -4487,7 +4487,7 @@ dependencies = [
  "chrono",
  "clap",
  "flate2",
- "tar",
+ "tar 0.4.46",
  "tempfile",
  "thiserror",
  "uucore",
