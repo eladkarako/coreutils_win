@@ -1375,7 +1375,7 @@ fn test_env_french() {
         .arg("--verbo")
         .env("LANG", "fr_FR")
         .fails()
-        .stderr_contains("erreur : argument inattendu");
+        .stderr_contains("error: unexpected argument");
 }
 
 #[test]

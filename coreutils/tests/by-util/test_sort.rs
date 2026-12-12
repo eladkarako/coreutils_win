@@ -2387,9 +2387,9 @@ fn test_g_float_hex() {
 
 // spell-checker:disable
 #[test]
-fn test_french_translations() {
-    // Test that French translations work for clap error messages
-    // Set LANG to French and test with an invalid argument
+fn test_interface_stays_english_with_a_french_locale() {
+    // US English is the only interface language, so a French locale must not
+    // change clap's error messages.
     let result = new_ucmd!()
         .env("LANG", "fr_FR.UTF-8")
         .env("LC_ALL", "fr_FR.UTF-8")
@@ -2397,16 +2397,17 @@ fn test_french_translations() {
         .fails();
 
     let stderr = result.stderr_str();
-    assert!(stderr.contains("erreur"));
-    assert!(stderr.contains("argument inattendu"));
-    assert!(stderr.contains("trouvé"));
+    assert!(stderr.contains("error"));
+    assert!(stderr.contains("unexpected argument"));
+    assert!(stderr.contains("found"));
+    assert!(!stderr.contains("erreur"));
 }
 
 #[test]
 fn test_argument_suggestion() {
     let test_cases = vec![
         ("en_US.UTF-8", vec!["tip", "similar", "--reverse"]),
-        ("fr_FR.UTF-8", vec!["conseil", "similaire", "--reverse"]),
+        ("fr_FR.UTF-8", vec!["tip", "similar", "--reverse"]),
     ];
 
     for (locale, expected_strings) in test_cases {
@@ -2437,9 +2438,9 @@ fn test_clap_localization_unknown_argument() {
         (
             "fr_FR.UTF-8",
             vec![
-                "erreur : argument inattendu '--unknown-option' trouvé",
-                "Utilisation:",
-                "Pour plus d'informations, essayez '--help'.",
+                "error: unexpected argument '--unknown-option' found",
+                "Usage:",
+                "For more information, try '--help'.",
             ],
         ),
     ];
@@ -2472,7 +2473,7 @@ fn test_clap_localization_help_message() {
     assert!(stdout_en.contains("Usage:"));
     assert!(stdout_en.contains("Options:"));
 
-    // Test help message in French
+    // A French locale keeps the US English help message
     let result_fr = new_ucmd!()
         .env("LANG", "fr_FR.UTF-8")
         .env("LC_ALL", "fr_FR.UTF-8")
@@ -2480,8 +2481,9 @@ fn test_clap_localization_help_message() {
         .succeeds();
 
     let stdout_fr = result_fr.stdout_str();
-    assert!(stdout_fr.contains("Utilisation:"));
+    assert!(stdout_fr.contains("Usage:"));
     assert!(stdout_fr.contains("Options:"));
+    assert!(!stdout_fr.contains("Utilisation:"));
 }
 
 #[test]
@@ -2506,7 +2508,7 @@ fn test_clap_localization_invalid_value() {
         ),
         (
             "fr_FR.UTF-8",
-            "sort: nombre invalide au début du champ: nombre invalide au début de 'invalid'",
+            "sort: invalid number at field start: invalid count at start of 'invalid'",
         ),
     ];
 
@@ -2528,7 +2530,7 @@ fn test_help_colors_enabled() {
     // Test that help messages have ANSI color codes when colors are forced
     let test_cases = vec![
         ("en_US.UTF-8", "Usage"),
-        ("fr_FR.UTF-8", "Utilisation"),
+        ("fr_FR.UTF-8", "Usage"),
     ];
 
     for (locale, usage_word) in test_cases {
@@ -2561,7 +2563,7 @@ fn test_help_colors_disabled() {
     // Test that help messages don't have ANSI color codes when colors are disabled
     let test_cases = vec![
         ("en_US.UTF-8", "Usage"),
-        ("fr_FR.UTF-8", "Utilisation"),
+        ("fr_FR.UTF-8", "Usage"),
     ];
 
     for (locale, usage_word) in test_cases {
@@ -2588,7 +2590,7 @@ fn test_error_colors_enabled() {
     // Test that error messages have ANSI color codes when colors are forced
     let test_cases = vec![
         ("en_US.UTF-8", "error", "tip"),
-        ("fr_FR.UTF-8", "erreur", "conseil"),
+        ("fr_FR.UTF-8", "error", "tip"),
     ];
 
     for (locale, error_word, tip_word) in test_cases {
@@ -2632,7 +2634,7 @@ fn test_error_colors_disabled() {
     // Test that error messages don't have ANSI color codes when colors are disabled
     let test_cases = vec![
         ("en_US.UTF-8", "error", "tip"),
-        ("fr_FR.UTF-8", "erreur", "conseil"),
+        ("fr_FR.UTF-8", "error", "tip"),
     ];
 
     for (locale, error_word, tip_word) in test_cases {
@@ -2660,7 +2662,7 @@ fn test_argument_suggestion_colors_enabled() {
     // Test that argument suggestions have colors
     let test_cases = vec![
         ("en_US.UTF-8", "tip", "--reverse"),
-        ("fr_FR.UTF-8", "conseil", "--reverse"),
+        ("fr_FR.UTF-8", "tip", "--reverse"),
     ];
 
     for (locale, _tip_word, suggestion) in test_cases {

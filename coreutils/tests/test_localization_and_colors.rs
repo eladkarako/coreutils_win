@@ -178,9 +178,9 @@ fn test_error_messages_have_colors() {
     }
 }
 
-/// Test that help messages are translated to French
+/// Test that help messages stay in US English even under a French locale
 #[test]
-fn test_help_messages_french_translation() {
+fn test_help_messages_stay_english_with_a_french_locale() {
     let utilities = get_all_enabled_utilities();
     let skip_utilities = get_utilities_to_skip();
 
@@ -188,7 +188,7 @@ fn test_help_messages_french_translation() {
         if skip_utilities.contains(utility.as_str()) {
             continue;
         }
-        println!("Testing French translation for {utility}");
+        println!("Testing the interface language for {utility}");
 
         let output = create_utility_command(utility)
             .arg("--help")
@@ -202,33 +202,37 @@ fn test_help_messages_french_translation() {
                 let stdout =
                     str::from_utf8(&result.stdout).unwrap_or("");
 
-                // Check for French translation of "Usage:" -> "Utilisation:"
-                let has_french_usage =
-                    stdout.contains("Utilisation:");
+                // US English is the only interface language; a French locale
+                // must not change the strings.
+                let has_english_usage = stdout.contains("Usage:");
 
-                if !has_french_usage {
+                if !has_english_usage || stdout.contains("Utilisation:") {
                     println!(
-                        "Help output for {utility} (French):\n{stdout}"
+                        "Help output for {utility} under a French locale:\n{stdout}"
                     );
                 }
 
                 assert!(
-                    has_french_usage,
-                    "Utility '{utility}' help message should be translated to French (contain 'Utilisation:')"
+                    has_english_usage,
+                    "Utility '{utility}' help message should stay in US English (contain 'Usage:')"
+                );
+                assert!(
+                    !stdout.contains("Utilisation:"),
+                    "Utility '{utility}' help message must not be translated to French"
                 );
             }
             Err(e) => {
                 panic!(
-                    "Failed to execute {utility} --help in French: {e}"
+                    "Failed to execute {utility} --help under a French locale: {e}"
                 );
             }
         }
     }
 }
 
-/// Test that error messages are translated to French
+/// Test that error messages stay in US English even under a French locale
 #[test]
-fn test_error_messages_french_translation() {
+fn test_error_messages_stay_english_with_a_french_locale() {
     let utilities = get_all_enabled_utilities();
     let skip_utilities = get_utilities_to_skip();
 
@@ -236,7 +240,7 @@ fn test_error_messages_french_translation() {
         if skip_utilities.contains(utility.as_str()) {
             continue;
         }
-        println!("Testing French error translation for {utility}");
+        println!("Testing the error language for {utility}");
 
         let mut cmd = create_utility_command(utility);
 
@@ -252,32 +256,35 @@ fn test_error_messages_french_translation() {
                 let stderr =
                     str::from_utf8(&result.stderr).unwrap_or("");
 
-                // Check for French translation of "error" -> "erreur"
-                let has_french_error = stderr.contains("erreur");
+                let has_english_error = stderr.contains("error");
 
-                if !has_french_error {
+                if !has_english_error || stderr.contains("erreur") {
                     println!(
-                        "Error output for {utility} (French):\n{stderr}"
+                        "Error output for {utility} under a French locale:\n{stderr}"
                     );
                 }
 
                 assert!(
-                    has_french_error,
-                    "Utility '{utility}' error message should be translated to French (contain 'erreur')"
+                    has_english_error,
+                    "Utility '{utility}' error message should stay in US English (contain 'error')"
+                );
+                assert!(
+                    !stderr.contains("erreur"),
+                    "Utility '{utility}' error message must not be translated to French"
                 );
             }
             Err(e) => {
                 panic!(
-                    "Failed to execute {utility} with invalid option in French: {e}"
+                    "Failed to execute {utility} with an invalid option under a French locale: {e}"
                 );
             }
         }
     }
 }
 
-/// Test that colors work with French translations
+/// Test that colors keep working while the interface stays in US English
 #[test]
-fn test_french_colored_error_messages() {
+fn test_french_locale_colored_error_messages() {
     let utilities = get_all_enabled_utilities();
     let skip_utilities = get_utilities_to_skip();
 
@@ -285,7 +292,7 @@ fn test_french_colored_error_messages() {
         if skip_utilities.contains(utility.as_str()) {
             continue;
         }
-        println!("Testing French colored errors for {utility}");
+        println!("Testing colored errors for {utility}");
 
         let mut cmd = create_utility_command(utility);
 
@@ -301,31 +308,31 @@ fn test_french_colored_error_messages() {
                 let stderr =
                     str::from_utf8(&result.stderr).unwrap_or("");
 
-                // Check for red colored French error text and yellow invalid option
-                let has_red_erreur = stderr
-                    .contains("\x1b[31merreur")
+                // Check for red colored English error text and yellow invalid option
+                let has_red_error = stderr
+                    .contains("\x1b[31merror")
                     && stderr.contains("\x1b[0m");
                 let has_yellow_option =
                     stderr.contains("\x1b[33m--invalid-option-that-should-not-exist\x1b[0m");
 
-                if !has_red_erreur || !has_yellow_option {
+                if !has_red_error || !has_yellow_option {
                     println!(
-                        "French error output for {utility}:\n{stderr}"
+                        "Colored error output for {utility}:\n{stderr}"
                     );
                 }
 
                 assert!(
-                    has_red_erreur,
-                    "Utility '{utility}' should show red colored 'erreur' in French error messages"
+                    has_red_error,
+                    "Utility '{utility}' should show red colored 'error' in error messages"
                 );
                 assert!(
                     has_yellow_option,
-                    "Utility '{utility}' should show yellow colored invalid options in French error messages"
+                    "Utility '{utility}' should show yellow colored invalid options in error messages"
                 );
             }
             Err(e) => {
                 panic!(
-                    "Failed to execute {utility} with invalid option in French: {e}"
+                    "Failed to execute {utility} with an invalid option under a French locale: {e}"
                 );
             }
         }

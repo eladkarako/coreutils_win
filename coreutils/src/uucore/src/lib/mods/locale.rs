@@ -95,7 +95,6 @@ fn build_errors_bundle() -> Option<FluentBundle<FluentResource>> {
 
 thread_local! {
     static LOCALIZER: RefCell<Option<Localizer>> = const { RefCell::new(None) };
-    static LOCALIZED_UTIL: RefCell<Option<String>> = const { RefCell::new(None) };
     static ERRORS_BUNDLE: OnceLock<Option<FluentBundle<FluentResource>>> =
         const { OnceLock::new() };
 }
@@ -232,18 +231,18 @@ pub fn is_integer_literal(s: &str) -> bool {
 /// Initializes the embedded US-English interface strings for a utility.
 ///
 /// All strings live in the executable; no locale directory or environment
-/// variable is consulted.
+/// variable is consulted. The first utility to initialize owns the thread's
+/// strings: a later call must not replace them, because clap sets up help
+/// templates from the executable name, which need not match the utility (a
+/// renamed binary, for example) and only carries the shared messages.
 pub fn setup_localization(p: &str) -> Result<(), LocalizationError> {
-    if LOCALIZED_UTIL.with_borrow(|util| util.as_deref() == Some(p))
-    {
+    if LOCALIZER.with_borrow(Option::is_some) {
         return Ok(());
     }
 
     let bundle = create_english_bundle(p)?;
     LOCALIZER
         .with_borrow_mut(|slot| *slot = Some(Localizer { bundle }));
-    LOCALIZED_UTIL
-        .with_borrow_mut(|util| *util = Some(p.to_string()));
     Ok(())
 }
 

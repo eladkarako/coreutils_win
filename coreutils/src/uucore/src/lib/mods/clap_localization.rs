@@ -851,19 +851,38 @@ mod tests {
     }
 
     #[test]
-    fn test_french_localization() {
+    fn test_interface_stays_english_in_a_french_environment() {
         use crate::locale::{get_message, setup_localization};
 
-        temp_env::with_var("LANG", Some("fr_FR.UTF-8"), || {
-            if setup_localization("test").is_ok() {
-                assert_eq!(get_message("common-error"), "erreur");
-                assert_eq!(
-                    get_message("common-usage"),
-                    "Utilisation"
-                );
-                assert_eq!(get_message("common-tip"), "conseil");
-            }
-        });
+        temp_env::with_vars(
+            [
+                ("LANG", Some("fr_FR.UTF-8")),
+                ("LC_ALL", Some("fr_FR.UTF-8")),
+            ],
+            || {
+                setup_localization("test").unwrap();
+                assert_eq!(get_message("common-error"), "error");
+                assert_eq!(get_message("common-usage"), "Usage");
+                assert_eq!(get_message("common-tip"), "tip");
+            },
+        );
+    }
+
+    #[test]
+    fn test_first_utility_keeps_its_own_messages() {
+        use crate::locale::{get_message, setup_localization};
+
+        // A later call, such as one made for a help template built from the
+        // executable name, must not replace the utility's own messages.
+        setup_localization("ls").unwrap();
+        let about = get_message("ls-about");
+        let total = get_message("ls-total");
+        assert_ne!(about, "ls-about");
+        assert_ne!(total, "ls-total");
+
+        setup_localization("ls_renamed").unwrap();
+        assert_eq!(get_message("ls-about"), about);
+        assert_eq!(get_message("ls-total"), total);
     }
 }
 // spell-checker:enable

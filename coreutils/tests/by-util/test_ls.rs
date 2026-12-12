@@ -136,8 +136,8 @@ fn test_localized_possible_values() {
         (
             "fr_FR.UTF-8",
             vec![
-                "erreur : valeur invalide 'invalid_test_value' pour '--color",
-                "[valeurs possibles:",
+                "error: invalid value 'invalid_test_value' for '--color",
+                "[possible values:",
             ],
         ),
     ];

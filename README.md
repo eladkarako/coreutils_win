@@ -178,7 +178,10 @@ renovate, deny, clippy, rustfmt and dist configuration file, plus the
 - **Static C runtime.** `+crt-static` for the MSVC targets; no Visual C++
   redistributable is required.
 - **Self-contained interface strings.** US-English Fluent resources are
-  embedded; there is no runtime locale-file lookup or non-English resource.
+  embedded; there is no runtime locale-file lookup, no environment-driven
+  language switch and no non-English resource. The first utility to initialize
+  owns the thread's strings, so a renamed executable keeps its own messages
+  instead of falling back to raw message identifiers.
 - **Shared Windows resources.** Icon, application manifest and version
   information are embedded into every executable.
 - **One version everywhere.** `version.txt` is the only source of the release
