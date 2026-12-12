@@ -12,10 +12,9 @@ use std::io::{self, BufRead, BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use uucore::display::Quotable;
 use uucore::encoding::{
-    for_base_common::{BASE32, BASE32HEX, HEXUPPER_PERMISSIVE}, Base32Wrapper, Base58Wrapper, Base64SimdWrapper,
-    EncodingWrapper, Format, SupportsFastDecodeAndEncode,
-    Z85Wrapper, BASE2LSBF,
-    BASE2MSBF,
+    Base32Wrapper, Base58Wrapper, Base64Wrapper, EncodingWrapper, Format,
+    SupportsFastDecodeAndEncode, Z85Wrapper, BASE2LSBF, BASE2MSBF, BASE32,
+    BASE32HEX, HEXUPPER_PERMISSIVE,
 };
 use uucore::error::{
     strip_errno, FromIo, UResult, USimpleError, UUsageError,
@@ -340,7 +339,7 @@ pub fn get_supports_fast_decode_and_encode(
                 &alphabet[..alphabet.len() - 1]
             };
             let use_padding = !decode || has_padding;
-            Box::from(Base64SimdWrapper::new(
+            Box::from(Base64Wrapper::new(
                 use_padding,
                 BASE64_VALID_DECODING_MULTIPLE,
                 BASE64_UNPADDED_MULTIPLE,
@@ -610,11 +609,18 @@ pub mod fast_encode {
         supports_fast_decode_and_encode: &dyn SupportsFastDecodeAndEncode,
         wrap: Option<usize>,
     ) -> UResult<()> {
-        const ENCODE_IN_CHUNKS_OF_SIZE_MULTIPLE: usize = 1_024;
+        use rayon::prelude::*;
 
+        // Aim for roughly 256 KiB of input per chunk: large enough that
+        // rayon's per-task cost disappears, small enough that a batch stays
+        // cache friendly. Rounding down to a whole number of blocks keeps
+        // every chunk independently encodable.
+        const ENCODE_CHUNK_BYTES: usize = 256 * 1024;
+        const MAX_BATCH_BYTES: usize = 8 * 1024 * 1024;
+
+        let quantum = supports_fast_decode_and_encode.unpadded_multiple();
         let encode_in_chunks_of_size =
-            supports_fast_decode_and_encode.unpadded_multiple()
-                * ENCODE_IN_CHUNKS_OF_SIZE_MULTIPLE;
+            (ENCODE_CHUNK_BYTES / quantum).max(1) * quantum;
 
         assert!(encode_in_chunks_of_size > 0);
 
@@ -631,86 +637,100 @@ pub mod fast_encode {
             }),
         };
 
-        // Buffers
         let mut encoded_buffer = VecDeque::<u8>::new();
-        let mut leftover_buffer =
-            Vec::<u8>::with_capacity(encode_in_chunks_of_size);
 
-        while let read_buffer = input.fill_buf().map_err(|e| {
-            USimpleError::new(1, super::format_read_error(&e))
-        })? && !read_buffer.is_empty()
-        {
-            let mut consumed = 0;
+        // Base58 reports an effectively unlimited chunk size because the
+        // whole input is one number. Such encodings cannot be split across
+        // workers, so read the stream once and encode it in a single pass.
+        if encode_in_chunks_of_size > MAX_BATCH_BYTES {
+            let mut all = Vec::new();
+            input.read_to_end(&mut all).map_err(|err| {
+                USimpleError::new(1, super::format_read_error(&err))
+            })?;
 
-            if !leftover_buffer.is_empty() {
-                let needed =
-                    encode_in_chunks_of_size - leftover_buffer.len();
-                let take = needed.min(read_buffer.len());
-                leftover_buffer
-                    .extend_from_slice(&read_buffer[..take]);
-                consumed += take;
+            supports_fast_decode_and_encode.encode_to_vec_deque(
+                &all,
+                &mut encoded_buffer,
+            )?;
 
-                if leftover_buffer.len() == encode_in_chunks_of_size
-                {
-                    encode_in_chunks_to_buffer(
-                        supports_fast_decode_and_encode,
-                        leftover_buffer.as_slice(),
-                        &mut encoded_buffer,
-                    )?;
-                    leftover_buffer.clear();
+            write_to_output(
+                &mut line_wrapping,
+                &mut encoded_buffer,
+                output,
+                true,
+                wrap == Some(0),
+            )?;
 
-                    write_to_output(
-                        &mut line_wrapping,
-                        &mut encoded_buffer,
-                        output,
-                        false,
-                        wrap == Some(0),
-                    )?;
+            return Ok(());
+        }
+
+        // Read a batch of whole chunks, encode them on the rayon pool, then
+        // write them through the single wrapping state in input order. The
+        // batching is what exposes the independent chunks to rayon; a read
+        // that is smaller than one chunk keeps its bytes for the next pass.
+        let mut batch =
+            vec![0u8; encode_batch_size(encode_in_chunks_of_size)];
+        let mut filled = 0;
+        let mut eof = false;
+
+        loop {
+            while !eof && filled < batch.len() {
+                match input.read(&mut batch[filled..]) {
+                    Ok(0) => eof = true,
+                    Ok(n) => filled += n,
+                    Err(err)
+                        if err.kind() == io::ErrorKind::Interrupted =>
+                    {
+                    }
+                    Err(err) => {
+                        return Err(USimpleError::new(
+                            1,
+                            super::format_read_error(&err),
+                        ));
+                    }
                 }
             }
 
-            let remaining = &read_buffer[consumed..];
-            let full_chunk_bytes = (remaining.len()
-                / encode_in_chunks_of_size)
+            let whole = (filled / encode_in_chunks_of_size)
                 * encode_in_chunks_of_size;
+            if whole > 0 {
+                let encoded: Vec<UResult<Vec<u8>>> = batch[..whole]
+                    .par_chunks_exact(encode_in_chunks_of_size)
+                    .map(|chunk| {
+                        let mut encoded = VecDeque::new();
+                        encode_in_chunks_to_buffer(
+                            supports_fast_decode_and_encode,
+                            chunk,
+                            &mut encoded,
+                        )?;
+                        Ok(encoded.into())
+                    })
+                    .collect();
 
-            if full_chunk_bytes > 0 {
-                for chunk in remaining[..full_chunk_bytes]
-                    .chunks_exact(encode_in_chunks_of_size)
-                {
-                    encode_in_chunks_to_buffer(
-                        supports_fast_decode_and_encode,
-                        chunk,
-                        &mut encoded_buffer,
-                    )?;
-                    write_to_output(
-                        &mut line_wrapping,
-                        &mut encoded_buffer,
-                        output,
-                        false,
-                        wrap == Some(0),
-                    )?;
+                for encoded in encoded {
+                    encoded_buffer.extend(encoded?);
                 }
-                consumed += full_chunk_bytes;
+
+                write_to_output(
+                    &mut line_wrapping,
+                    &mut encoded_buffer,
+                    output,
+                    false,
+                    wrap == Some(0),
+                )?;
+
+                batch.copy_within(whole..filled, 0);
+                filled -= whole;
             }
 
-            if consumed < read_buffer.len() {
-                leftover_buffer
-                    .extend_from_slice(&read_buffer[consumed..]);
-                consumed = read_buffer.len();
+            if eof {
+                break;
             }
-
-            input.consume(consumed);
-
-            // `leftover_buffer` should never exceed one partial chunk.
-            debug_assert!(
-                leftover_buffer.len() < encode_in_chunks_of_size
-            );
         }
 
         // Encode any remaining bytes and flush
         supports_fast_decode_and_encode.encode_to_vec_deque(
-            &leftover_buffer,
+            &batch[..filled],
             &mut encoded_buffer,
         )?;
 
@@ -723,6 +743,24 @@ pub mod fast_encode {
         )?;
 
         Ok(())
+    }
+
+    /// Number of bytes to read before one parallel encode batch.
+    ///
+    /// A handful of chunks per available worker keeps the pool busy while the
+    /// main thread writes the previous batch. The cap stops a very wide
+    /// machine from holding more than a few megabytes of encoded output at
+    /// once.
+    fn encode_batch_size(encode_in_chunks_of_size: usize) -> usize {
+        const MAX_BATCH_BYTES: usize = 8 * 1024 * 1024;
+
+        let parallel = std::thread::available_parallelism()
+            .map_or(1, NonZeroUsize::get);
+        let chunks = parallel.saturating_mul(2).clamp(2, 32);
+        let max_chunks =
+            (MAX_BATCH_BYTES / encode_in_chunks_of_size).max(1);
+
+        encode_in_chunks_of_size * chunks.min(max_chunks)
     }
 }
 
@@ -744,6 +782,53 @@ pub mod fast_decode {
         }
 
         table
+    }
+
+    /// Number of symbols buffered before one parallel decode batch.
+    ///
+    /// About 128 KiB of symbols: the byte scan is sequential, but the actual
+    /// decoding is spread over the rayon pool and the decoded output stays
+    /// small enough to hand to `write_all` in one call.
+    fn decode_batch_size(valid_multiple: usize) -> usize {
+        const DECODE_CHUNK_SYMBOLS: usize = 128 * 1024;
+
+        let blocks = (DECODE_CHUNK_SYMBOLS / valid_multiple).max(1);
+        blocks * valid_multiple
+    }
+
+    /// Append the symbols in `read_buffer` to `buffer`.
+    ///
+    /// Line breaks are dropped, and when `ignore_garbage` is set so is
+    /// anything outside the alphabet. The return value is false when a byte
+    /// outside the alphabet was found and garbage is not ignored; `buffer`
+    /// then keeps every symbol that preceded it.
+    fn filter_symbols(
+        read_buffer: &[u8],
+        buffer: &mut Vec<u8>,
+        alphabet_table: &[bool; 256],
+        ignore_garbage: bool,
+    ) -> bool {
+        let start = buffer.len();
+        buffer.extend_from_slice(read_buffer);
+
+        let mut write = start;
+        for read in start..buffer.len() {
+            let byte = buffer[read];
+            if byte == b'\n' || byte == b'\r' {
+                continue;
+            }
+
+            if alphabet_table[usize::from(byte)] {
+                buffer[write] = byte;
+                write += 1;
+            } else if !ignore_garbage {
+                buffer.truncate(write);
+                return false;
+            }
+        }
+
+        buffer.truncate(write);
+        true
     }
 
     fn decode_in_chunks_to_buffer(
@@ -776,6 +861,8 @@ pub mod fast_decode {
         decoded_buffer: &mut Vec<u8>,
         output: &mut dyn Write,
     ) -> UResult<()> {
+        use rayon::prelude::*;
+
         // While at least one full decode block is buffered, keep draining
         // it and never yield more than block_limit per chunk.
         while buffer.len() >= valid_multiple {
@@ -786,13 +873,40 @@ pub mod fast_decode {
                 break;
             }
 
-            decode_in_chunks_to_buffer(
-                supports_fast_decode_and_encode,
-                &buffer[..aligned_take],
-                decoded_buffer,
-            )?;
+            // Cut the complete blocks into one piece per worker and decode
+            // them on the rayon pool. The pieces are written in input order,
+            // so the result is byte-for-byte the same as the serial path.
+            let workers = std::thread::available_parallelism()
+                .map_or(1, std::num::NonZeroUsize::get);
+            let blocks = aligned_take / valid_multiple;
+            let pieces = workers.min(blocks);
 
-            write_to_output(decoded_buffer, output)?;
+            if pieces > 1 {
+                let piece =
+                    blocks.div_ceil(pieces) * valid_multiple;
+                let decoded: Vec<UResult<Vec<u8>>> = buffer
+                    [..aligned_take]
+                    .par_chunks(piece)
+                    .map(|chunk| {
+                        let mut decoded = Vec::new();
+                        supports_fast_decode_and_encode
+                            .decode_into_vec(chunk, &mut decoded)?;
+                        Ok(decoded)
+                    })
+                    .collect();
+
+                for decoded in decoded {
+                    output.write_all(&decoded?)?;
+                }
+            } else {
+                decode_in_chunks_to_buffer(
+                    supports_fast_decode_and_encode,
+                    &buffer[..aligned_take],
+                    decoded_buffer,
+                )?;
+
+                write_to_output(decoded_buffer, output)?;
+            }
 
             buffer.drain(..aligned_take);
         }
@@ -807,14 +921,12 @@ pub mod fast_decode {
         supports_fast_decode_and_encode: &dyn SupportsFastDecodeAndEncode,
         ignore_garbage: bool,
     ) -> UResult<()> {
-        const DECODE_IN_CHUNKS_OF_SIZE_MULTIPLE: usize = 1_024;
-
         let alphabet = supports_fast_decode_and_encode.alphabet();
         let alphabet_table = alphabet_lookup(alphabet);
         let valid_multiple = supports_fast_decode_and_encode
             .valid_decoding_multiple();
         let decode_in_chunks_of_size =
-            valid_multiple * DECODE_IN_CHUNKS_OF_SIZE_MULTIPLE;
+            decode_batch_size(valid_multiple);
 
         assert!(decode_in_chunks_of_size > 0);
         assert!(valid_multiple > 0);
@@ -833,16 +945,25 @@ pub mod fast_decode {
             supports_fast_decode_and_encode
                 .supports_partial_decode();
 
-        for &byte in &input {
-            if byte == b'\n' || byte == b'\r' {
-                continue;
-            }
-
-            if alphabet_table[usize::from(byte)] {
-                buffer.push(byte);
-            } else if ignore_garbage {
-                continue;
-            } else {
+        // Filter in bounded slices so the symbol buffer never holds more than
+        // one batch of the input.
+        for chunk in input.chunks(super::DEFAULT_BUF_SIZE) {
+            if !filter_symbols(
+                chunk,
+                &mut buffer,
+                &alphabet_table,
+                ignore_garbage,
+            ) {
+                if supports_partial_decode {
+                    flush_ready_chunks(
+                        &mut buffer,
+                        decode_in_chunks_of_size,
+                        valid_multiple,
+                        supports_fast_decode_and_encode,
+                        &mut decoded_buffer,
+                        output,
+                    )?;
+                }
                 return Err(USimpleError::new(
                     1,
                     translate!("base-common-invalid-input"),
@@ -851,7 +972,9 @@ pub mod fast_decode {
 
             // Encodings without partial decode (base58) are one big number, so
             // they are decoded in one go after the loop, never in chunks.
-            if supports_partial_decode {
+            if supports_partial_decode
+                && buffer.len() >= decode_in_chunks_of_size
+            {
                 flush_ready_chunks(
                     &mut buffer,
                     decode_in_chunks_of_size,
@@ -910,14 +1033,12 @@ pub mod fast_decode {
         supports_fast_decode_and_encode: &dyn SupportsFastDecodeAndEncode,
         ignore_garbage: bool,
     ) -> UResult<()> {
-        const DECODE_IN_CHUNKS_OF_SIZE_MULTIPLE: usize = 1_024;
-
         let alphabet = supports_fast_decode_and_encode.alphabet();
         let alphabet_table = alphabet_lookup(alphabet);
         let valid_multiple = supports_fast_decode_and_encode
             .valid_decoding_multiple();
         let decode_in_chunks_of_size =
-            valid_multiple * DECODE_IN_CHUNKS_OF_SIZE_MULTIPLE;
+            decode_batch_size(valid_multiple);
 
         assert!(decode_in_chunks_of_size > 0);
         assert!(valid_multiple > 0);
@@ -934,48 +1055,17 @@ pub mod fast_decode {
             USimpleError::new(1, super::format_read_error(&e))
         })? && let read_len @ 1.. = read_buffer.len()
         {
-            for &byte in read_buffer {
-                if byte == b'\n' || byte == b'\r' {
-                    continue;
-                }
+            let corrupt = !filter_symbols(
+                read_buffer,
+                &mut buffer,
+                &alphabet_table,
+                ignore_garbage,
+            );
 
-                if alphabet_table[usize::from(byte)] {
-                    buffer.push(byte);
-                } else if ignore_garbage {
-                    continue;
-                } else {
-                    if supports_partial_decode {
-                        flush_ready_chunks(
-                            &mut buffer,
-                            decode_in_chunks_of_size,
-                            valid_multiple,
-                            supports_fast_decode_and_encode,
-                            &mut decoded_buffer,
-                            output,
-                        )?;
-                    } else {
-                        while buffer.len()
-                            >= decode_in_chunks_of_size
-                        {
-                            decode_in_chunks_to_buffer(
-                                supports_fast_decode_and_encode,
-                                &buffer[..decode_in_chunks_of_size],
-                                &mut decoded_buffer,
-                            )?;
-                            write_to_output(
-                                &mut decoded_buffer,
-                                output,
-                            )?;
-                            buffer.drain(..decode_in_chunks_of_size);
-                        }
-                    }
-                    return Err(USimpleError::new(
-                        1,
-                        translate!("base-common-invalid-input"),
-                    ));
-                }
-
-                if supports_partial_decode {
+            if supports_partial_decode {
+                // GNU keeps the successfully decoded prefix visible even when
+                // the stream turns out to be invalid later on.
+                if buffer.len() >= decode_in_chunks_of_size || corrupt {
                     flush_ready_chunks(
                         &mut buffer,
                         decode_in_chunks_of_size,
@@ -984,15 +1074,24 @@ pub mod fast_decode {
                         &mut decoded_buffer,
                         output,
                     )?;
-                } else if buffer.len() == decode_in_chunks_of_size {
+                }
+            } else {
+                while buffer.len() >= decode_in_chunks_of_size {
                     decode_in_chunks_to_buffer(
                         supports_fast_decode_and_encode,
-                        &buffer,
+                        &buffer[..decode_in_chunks_of_size],
                         &mut decoded_buffer,
                     )?;
                     write_to_output(&mut decoded_buffer, output)?;
-                    buffer.clear();
+                    buffer.drain(..decode_in_chunks_of_size);
                 }
+            }
+
+            if corrupt {
+                return Err(USimpleError::new(
+                    1,
+                    translate!("base-common-invalid-input"),
+                ));
             }
 
             input.consume(read_len);

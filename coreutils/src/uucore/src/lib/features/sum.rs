@@ -15,7 +15,7 @@
 
 use std::io::{self, Write};
 
-use data_encoding::BASE64;
+use crate::features::codec::BASE64;
 
 use memchr::memmem;
 
@@ -57,7 +57,7 @@ impl DigestOutput {
 
     pub fn to_base64(&self) -> UResult<String> {
         match self {
-            Self::Vec(buf) => Ok(BASE64.encode(buf)),
+            Self::Vec(buf) => Ok(BASE64.encode_to_string(buf, true)),
             _ => Err(USimpleError::new(
                 1,
                 "Legacy output cannot be encoded",

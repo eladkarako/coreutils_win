@@ -269,6 +269,16 @@ Safe helpers keep the unsafe surface small:
   merges and writes them in operand order. A two-line bounded channel per worker
   keeps memory flat, and standard input stays on the main thread because several
   operands may share it.
+- **Base-N codec.** Base32, base64, base16, base2, base58 and z85 share one
+  in-tree codec in `uucore`, so `data-encoding`, `data-encoding-macro`, `z85`
+  and `base64-simd` are gone. Each base is described by its alphabet, symbol
+  width, bit order and padding character; decoding uses a 256-entry reverse
+  table built at compile time, and full blocks take a specialised path that
+  skips the padding scan for every block but the last.
+- **Parallel base encoders.** `base32`, `base64` and `basenc` encode and decode
+  whole blocks on the `rayon` pool in order-preserving batches (about 256 KiB
+  per encode chunk, 128 KiB per decode batch), while the main thread keeps the
+  single line-wrapping and write state.
 - **Producer/consumer paths.** `du`, `dd`, `sort` external sorting and `tail`
   follow mode keep their dedicated threads and channels; these are long-lived
   pipelines rather than independent work that `rayon` can schedule safely.

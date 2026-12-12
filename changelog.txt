@@ -83,6 +83,10 @@ reviewed and committed on its own:
     count in place of the naive byte loop
 32. parallelism: prefetch paste(1) file operands on scoped worker threads so
     their reads overlap the merge and write loop
+33. encoding: replace the data-encoding, data-encoding-macro, z85 and
+    base64-simd dependencies with one in-tree, table-driven codec in uucore
+    whose reverse lookup tables are built at compile time, and run the base32
+    and base64 encode and decode batches on the rayon pool
 
 Each commit keeps the tree buildable at that point; the final state is gated by
 cargo check, cargo check --all-targets, cargo clippy -D warnings and a release

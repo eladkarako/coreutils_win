@@ -44,7 +44,6 @@ anyhow = "1.0"
 # is what catches it; keep the bound tight enough that only patch releases
 # arrive without one running.
 ariadne = "0.6.0"
-base64-simd = "0.8"
 bigdecimal = "0.4"
 bstr = { version = "1.14.0", default-features = false, features = ["std"] }
 bytecount = "0.6.9"
@@ -52,8 +51,6 @@ clap = { version = "4.6", features = ["wrap_help", "cargo", "color"] }
 crossterm = { version = "0.29.0", default-features = false }
 ctor = "1.0.14"
 ctrlc = { version = "3.5.4", features = ["termination"] }
-data-encoding = "2.11"
-data-encoding-macro = "0.1.21"
 divan = { package = "codspeed-divan-compat", version = "6.1" }
 dunce = "1.0.5"
 embed-resource = "3.0.12"
@@ -114,7 +111,6 @@ unit-prefix = "0.5"
 uutils_term_grid = "0.8"
 walkdir = "3.1"
 wild = "2.2.1"
-z85 = "3.0.7"
 zerocopy = { version = "0.8.66", default-features = false }
 
 hex = "0.4.3"

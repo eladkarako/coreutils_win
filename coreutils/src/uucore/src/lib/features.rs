@@ -18,6 +18,8 @@ pub mod buf_copy;
 
 pub mod char_width;
 
+pub mod codec;
+
 #[cfg(feature = "checksum")]
 pub mod checksum;
 

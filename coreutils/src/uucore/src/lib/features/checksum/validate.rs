@@ -677,9 +677,12 @@ fn get_raw_expected_digest(
     // with INVALID padding to still be decoded. This is enforced by
     // `test_untagged_base64_matching_tag` in `test_cksum.rs`
 
-    base64_simd::forgiving_decode_to_vec(checksum.as_bytes())
+    let mut raw = Vec::new();
+    crate::features::codec::BASE64
+        .decode_forgiving(checksum.as_bytes(), &mut raw)
         .ok()
-        .filter(|raw| checks_hint(raw.len()))
+        .filter(|()| checks_hint(raw.len()))
+        .map(|()| raw)
 }
 
 /// Returns a reader that reads from the specified file, or from stdin if `filename_to_check` is "-".

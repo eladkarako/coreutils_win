@@ -22,10 +22,7 @@ path = "src/lib/lib.rs"
 anyhow = { workspace = true }
 walkdir = { workspace = true, optional = true }
 ariadne = { workspace = true, optional = true }
-base64-simd = { workspace = true, optional = true }
 clap = { workspace = true }
-data-encoding = { workspace = true, optional = true }
-data-encoding-macro = { workspace = true, optional = true }
 dunce = { workspace = true, optional = true }
 glob = { workspace = true, optional = true }
 
@@ -44,7 +41,6 @@ rustc-hash = { workspace = true }
 unicode-width = { workspace = true }
 unit-prefix = { workspace = true, optional = true }
 uucore_procs = { workspace = true }
-z85 = { workspace = true, optional = true }
 zerocopy = { workspace = true, optional = true, features = ["alloc"] }
 
 # Benchmark dependencies (optional)
@@ -109,14 +105,8 @@ default = ["signals"]
 backup-control = ["fs"]
 colors = []
 diagnostics = ["dep:ariadne"]
-checksum = ["base64-simd", "quoting-style", "signals", "sum", "dep:rayon"]
-encoding = [
-    "data-encoding",
-    "data-encoding-macro",
-    "z85",
-    "base64-simd",
-    "num-bigint",
-]
+checksum = ["quoting-style", "signals", "sum", "dep:rayon"]
+encoding = ["num-bigint"]
 extendedbigdecimal = ["bigdecimal", "num-traits"]
 fast-inc = []
 fs = ["dunce"]
@@ -169,7 +159,6 @@ sum = [
     "sm3",
     "xxhash-rust",
     "crc-fast",
-    "data-encoding",
     "zeroed-alloc",
 ]
 # Use OpenSSL (libcrypto) for md5/sha1/sha2-family digests instead of the

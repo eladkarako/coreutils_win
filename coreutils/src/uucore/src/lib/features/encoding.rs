@@ -9,32 +9,29 @@
 
 use crate::error::{UResult, USimpleError};
 use crate::translate;
-use base64_simd;
-use data_encoding::Encoding;
-use data_encoding_macro::new_encoding;
 use num_bigint::BigUint;
 use std::collections::VecDeque;
 
-// SIMD base64 wrapper
-pub struct Base64SimdWrapper {
+pub use crate::features::codec::{
+    Encoding, BASE2LSBF, BASE2MSBF, BASE32, BASE32HEX, BASE64, BASE64URL,
+    HEXUPPER, HEXUPPER_PERMISSIVE,
+};
+
+/// Base64 packing on top of the shared table-driven codec.
+pub struct Base64Wrapper {
     pub alphabet: &'static [u8],
     pub use_padding: bool,
     pub unpadded_multiple: usize,
     pub valid_decoding_multiple: usize,
 }
 
-impl Base64SimdWrapper {
-    fn engine(
-        &self,
-        padded: bool,
-    ) -> base64_simd::Base64 {
-        // The URL safe alphabet is the only one with '-' in it.
-        let url_safe = self.alphabet.contains(&b'-');
-        match (url_safe, padded) {
-            (false, true) => base64_simd::STANDARD,
-            (false, false) => base64_simd::STANDARD_NO_PAD,
-            (true, true) => base64_simd::URL_SAFE,
-            (true, false) => base64_simd::URL_SAFE_NO_PAD,
+impl Base64Wrapper {
+    fn encoding(&self) -> &'static Encoding {
+        // The URL-safe alphabet is the only one with '-' in it.
+        if self.alphabet.contains(&b'-') {
+            &BASE64URL
+        } else {
+            &BASE64
         }
     }
 
@@ -43,12 +40,8 @@ impl Base64SimdWrapper {
         input: &[u8],
         output: &mut Vec<u8>,
     ) -> Result<(), ()> {
-        let decoded_bytes = self
-            .engine(true)
-            .decode_to_vec(input)
-            .map_err(|_| ())?;
-        output.extend_from_slice(&decoded_bytes);
-        Ok(())
+        self.encoding()
+            .decode_append(input, output, true)
     }
 
     fn decode_unpadded(
@@ -56,12 +49,8 @@ impl Base64SimdWrapper {
         input: &[u8],
         output: &mut Vec<u8>,
     ) -> Result<(), ()> {
-        let decoded_bytes = self
-            .engine(false)
-            .decode_to_vec(input)
-            .map_err(|_| ())?;
-        output.extend_from_slice(&decoded_bytes);
-        Ok(())
+        self.encoding()
+            .decode_append(input, output, false)
     }
 
     pub fn new(
@@ -83,7 +72,7 @@ impl Base64SimdWrapper {
     }
 }
 
-impl SupportsFastDecodeAndEncode for Base64SimdWrapper {
+impl SupportsFastDecodeAndEncode for Base64Wrapper {
     fn alphabet(&self) -> &'static [u8] {
         self.alphabet
     }
@@ -188,10 +177,10 @@ impl SupportsFastDecodeAndEncode for Base64SimdWrapper {
         output: &mut VecDeque<u8>,
     ) -> UResult<()> {
         let encoded = self
-            .engine(self.use_padding)
-            .encode_to_string(input);
+            .encoding()
+            .encode_to_vec(input, self.use_padding);
 
-        output.extend(encoded.as_bytes());
+        output.extend(encoded);
 
         Ok(())
     }
@@ -203,15 +192,6 @@ impl SupportsFastDecodeAndEncode for Base64SimdWrapper {
     fn valid_decoding_multiple(&self) -> usize {
         self.valid_decoding_multiple
     }
-}
-
-// Re-export for the faster decoding/encoding logic
-pub mod for_base_common {
-    pub use data_encoding::*;
-}
-
-pub mod for_cksum {
-    pub use data_encoding::BASE64;
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -226,16 +206,6 @@ pub enum Format {
     Z85,
     Base58,
 }
-
-pub const BASE2LSBF: Encoding = new_encoding! {
-    symbols: "01",
-    bit_order: LeastSignificantFirst,
-};
-
-pub const BASE2MSBF: Encoding = new_encoding! {
-    symbols: "01",
-    bit_order: MostSignificantFirst,
-};
 
 pub struct Z85Wrapper {}
 
@@ -275,7 +245,7 @@ pub struct PadResult {
     pub had_invalid_tail: bool,
 }
 
-pub trait SupportsFastDecodeAndEncode {
+pub trait SupportsFastDecodeAndEncode: Send + Sync {
     /// Returns the list of characters used by this encoding
     fn alphabet(&self) -> &'static [u8];
 
@@ -351,10 +321,17 @@ fn base58_digits_to_number(digits: &[u8]) -> BigUint {
         + base58_digits_to_number(low)
 }
 
+/// The base58 alphabet.
+const BASE58_ALPHABET: &[u8] =
+    b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+
+/// Symbol to digit lookup, built once at compile time.
+const BASE58_VALUES: [u8; 256] =
+    crate::features::codec::reverse_table(BASE58_ALPHABET);
+
 impl SupportsFastDecodeAndEncode for Base58Wrapper {
     fn alphabet(&self) -> &'static [u8] {
-        // Base58 alphabet
-        b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+        BASE58_ALPHABET
     }
 
     fn decode_into_vec(
@@ -379,22 +356,18 @@ impl SupportsFastDecodeAndEncode for Base58Wrapper {
             return Ok(());
         }
 
-        let alphabet = self.alphabet();
         let digits = input_trimmed
             .iter()
-            .map(|byte| {
-                alphabet
-                    .iter()
-                    .position(|b| b == byte)
-                    .map(|digit| digit as u8)
-                    .ok_or_else(|| {
-                        USimpleError::new(
-                            1,
-                            translate!(
-                                "encoding-error-invalid-input"
-                            ),
-                        )
-                    })
+            .map(|&byte| {
+                let digit = BASE58_VALUES[usize::from(byte)];
+                if digit == crate::features::codec::INVALID {
+                    Err(USimpleError::new(
+                        1,
+                        translate!("encoding-error-invalid-input"),
+                    ))
+                } else {
+                    Ok(digit)
+                }
             })
             .collect::<UResult<Vec<u8>>>()?;
 
@@ -458,10 +431,54 @@ impl SupportsFastDecodeAndEncode for Base58Wrapper {
     }
 }
 
+/// The Z85 alphabet from the ZeroMQ specification.
+const Z85_ALPHABET: &[u8] =
+    b"0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.-:+=^!/*?&<>()[]{}@%$#";
+
+/// Symbol to digit lookup, built once at compile time.
+const Z85_VALUES: [u8; 256] =
+    crate::features::codec::reverse_table(Z85_ALPHABET);
+
+impl Z85Wrapper {
+    /// Decode one five-symbol group into four bytes.
+    fn decode_group(input: &[u8]) -> Result<u32, ()> {
+        let mut value = 0u64;
+        for &byte in input {
+            let digit = Z85_VALUES[usize::from(byte)];
+            if digit == crate::features::codec::INVALID {
+                return Err(());
+            }
+            value = value * 85 + u64::from(digit);
+            if value > u64::from(u32::MAX) {
+                return Err(());
+            }
+        }
+
+        u32::try_from(value).map_err(|_| ())
+    }
+
+    /// Decode a padded tail group: the leading `#` symbols mark how many of
+    /// the four bytes are missing, and the remaining value must fit.
+    fn decode_tail(input: &[u8]) -> Result<Vec<u8>, ()> {
+        let missing = input.iter().take_while(|&&b| b == b'#').count();
+        if missing > 3 {
+            return Err(());
+        }
+
+        let bytes = Self::decode_group(&input[missing..])?.to_be_bytes();
+        let limit = 1u64 << (8 * (4 - missing));
+        let value = u64::from(u32::from_be_bytes(bytes));
+        if value >= limit {
+            return Err(());
+        }
+
+        Ok(bytes[missing..].to_vec())
+    }
+}
+
 impl SupportsFastDecodeAndEncode for Z85Wrapper {
     fn alphabet(&self) -> &'static [u8] {
-        // Z85 alphabet
-        b"0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.-:+=^!/*?&<>()[]{}@%$#"
+        Z85_ALPHABET
     }
 
     fn decode_into_vec(
@@ -469,20 +486,44 @@ impl SupportsFastDecodeAndEncode for Z85Wrapper {
         input: &[u8],
         output: &mut Vec<u8>,
     ) -> UResult<()> {
-        if input.first() == Some(&b'#') {
+        if input.first() == Some(&b'#') || !input.len().is_multiple_of(5) {
             return Err(USimpleError::new(
                 1,
                 translate!("encoding-error-invalid-input"),
             ));
         }
 
-        let decode_result = z85::decode(input).map_err(|_de| {
-            USimpleError::new(
-                1,
-                translate!("encoding-error-invalid-input"),
-            )
-        })?;
-        output.extend_from_slice(&decode_result);
+        let has_tail =
+            input.len() >= 5 && input[input.len() - 5] == b'#';
+        let groups = if has_tail {
+            &input[..input.len() - 5]
+        } else {
+            input
+        };
+
+        let mut decoded = Vec::with_capacity(input.len() / 5 * 4);
+        for group in groups.as_chunks::<5>().0 {
+            let value = Self::decode_group(group).map_err(|()| {
+                USimpleError::new(
+                    1,
+                    translate!("encoding-error-invalid-input"),
+                )
+            })?;
+            decoded.extend_from_slice(&value.to_be_bytes());
+        }
+
+        if has_tail {
+            let tail = Self::decode_tail(&input[input.len() - 5..])
+                .map_err(|()| {
+                    USimpleError::new(
+                        1,
+                        translate!("encoding-error-invalid-input"),
+                    )
+                })?;
+            decoded.extend(tail);
+        }
+
+        output.extend_from_slice(&decoded);
 
         Ok(())
     }
@@ -496,8 +537,7 @@ impl SupportsFastDecodeAndEncode for Z85Wrapper {
         input: &[u8],
         output: &mut VecDeque<u8>,
     ) -> UResult<()> {
-        // According to the spec we should not accept inputs whose len is not a multiple of 4.
-        // However, the z85 crate implements a padded encoding and accepts such inputs. We have to manually check for them.
+        // The Z85 specification only defines whole four-byte groups.
         if !input.len().is_multiple_of(4) {
             return Err(USimpleError::new(
                 1,
@@ -507,9 +547,15 @@ impl SupportsFastDecodeAndEncode for Z85Wrapper {
             ));
         }
 
-        let string = z85::encode(input);
-
-        output.extend(string.as_bytes());
+        for group in input.as_chunks::<4>().0 {
+            let mut value = u32::from_be_bytes(*group);
+            let mut encoded = [0u8; 5];
+            for slot in encoded.iter_mut().rev() {
+                *slot = Z85_ALPHABET[(value % 85) as usize];
+                value /= 85;
+            }
+            output.extend(encoded);
+        }
 
         Ok(())
     }
@@ -524,66 +570,48 @@ impl SupportsFastDecodeAndEncode for EncodingWrapper {
         self.alphabet
     }
 
-    // Adapted from `decode` in the "data-encoding" crate
     fn decode_into_vec(
         &self,
         input: &[u8],
         output: &mut Vec<u8>,
     ) -> UResult<()> {
-        let decode_len_result = self
-            .encoding
-            .decode_len(input.len())
-            .map_err(|_de| {
-                USimpleError::new(
-                    1,
-                    translate!("encoding-error-invalid-input"),
-                )
-            })?;
-
         let output_len = output.len();
 
-        output.resize(output_len + decode_len_result, 0);
+        let result = self.encoding.decode_append(
+            input,
+            output,
+            self.encoding.has_padding(),
+        );
 
-        let us = self
-            .encoding
-            .decode_mut(input, &mut (output[output_len..]))
-            .map_err(|_de| {
-                USimpleError::new(
-                    1,
-                    translate!("encoding-error-invalid-input"),
-                )
-            })?;
-        // See:
-        // https://docs.rs/data-encoding/latest/data_encoding/struct.Encoding.html#method.decode_mut
-        // "Returns the length of the decoded output. This length may be smaller than the output length if the input contained padding or ignored characters. The output bytes after the returned length are not initialized and should not be read."
-        output.truncate(output_len + us);
+        if result.is_err() {
+            output.truncate(output_len);
+        }
 
-        Ok(())
+        result.map_err(|()| {
+            USimpleError::new(1, translate!("encoding-error-invalid-input"))
+        })
     }
 
     fn valid_decoding_multiple(&self) -> usize {
         self.valid_decoding_multiple
     }
 
-    // Adapted from `encode_append` in the "data-encoding" crate
     fn encode_to_vec_deque(
         &self,
         input: &[u8],
         output: &mut VecDeque<u8>,
     ) -> UResult<()> {
-        let output_len = output.len();
-
-        output.resize(
-            output_len + self.encoding.encode_len(input.len()),
-            0,
+        let mut encoded = Vec::with_capacity(
+            self.encoding.encode_len(input.len(), true),
         );
 
-        let make_contiguous_result = output.make_contiguous();
-
-        self.encoding.encode_mut(
+        self.encoding.encode_append(
             input,
-            &mut (make_contiguous_result[output_len..]),
+            &mut encoded,
+            self.encoding.has_padding(),
         );
+
+        output.extend(encoded);
 
         Ok(())
     }
