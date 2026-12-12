@@ -81,6 +81,8 @@ reviewed and committed on its own:
     constructor and a Box::type_id fix, panic reasons on the awk, sed, dd and
     factor tests, ignored-test reasons, single-item iterators and a native
     count in place of the naive byte loop
+32. parallelism: prefetch paste(1) file operands on scoped worker threads so
+    their reads overlap the merge and write loop
 
 Each commit keeps the tree buildable at that point; the final state is gated by
 cargo check, cargo check --all-targets, cargo clippy -D warnings and a release
@@ -294,6 +296,7 @@ wc counts ordinary file operands in parallel when at least two are given, then a
 moved the wc counting logic into a report_count helper so the sequential and parallel paths share the same arithmetic
 factor parses and factors every command-line number on the rayon pool and then emits the buffered lines in argument order, so output matches the serial run byte for byte
 cat pipelines the unbuffered copy path for regular files: a scoped reader thread fills the next 64 KiB chunk while the main thread writes and flushes the previous one, with two recycled buffers; standard input keeps the serial loop so a broken pipe cannot strand a blocked reader
+paste reads regular file operands on scoped worker threads (at most twice the available parallelism) and merges their lines in operand order on the main thread, with a two-line bounded channel per worker; standard input stays on the main thread because it can be shared by several operands
 rayon is an optional dependency behind the uucore checksum feature, so utilities that do not hash files do not compile it
 
 Utility name normalization

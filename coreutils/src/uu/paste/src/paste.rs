@@ -8,12 +8,14 @@ use std::cell::{OnceCell, RefCell};
 use std::ffi::OsString;
 use std::fs::File;
 use std::io::{
-    stdin, stdout, BufRead, BufReader, Read, Stdin, Write,
+    self, stdin, stdout, BufRead, BufReader, Read, Stdin, Write,
 };
 use std::iter::Cycle;
 use std::path::Path;
 use std::rc::Rc;
 use std::slice::Iter;
+use std::sync::mpsc::{self, Receiver, SyncSender};
+use std::thread;
 use uucore::display::Quotable;
 use uucore::error::{FromIo, UResult, USimpleError};
 use uucore::format_usage;
@@ -110,11 +112,11 @@ fn paste(
 
     let stdin_once_cell = OnceCell::<Rc<RefCell<Stdin>>>::new();
 
-    let mut input_source_vec = Vec::with_capacity(filenames.len());
+    let mut opened = Vec::with_capacity(filenames.len());
 
     for filename in filenames {
-        let input_source = if filename == "-" {
-            InputSource::StandardInput(
+        let input = if filename == "-" {
+            OpenedInput::StandardInput(
                 stdin_once_cell
                     .get_or_init(|| Rc::new(RefCell::new(stdin())))
                     .clone(),
@@ -124,33 +126,144 @@ fn paste(
             let file = File::open(path).map_err_context(|| {
                 path.maybe_quote().to_string()
             })?;
-            InputSource::File(BufReader::new(file), filename)
+            OpenedInput::File(BufReader::new(file), filename)
         };
 
-        input_source_vec.push(input_source);
+        opened.push(input);
     }
 
     let line_ending_byte = u8::from(line_ending);
-    let input_source_vec_len = input_source_vec.len();
     let mut stdout = stdout().lock();
 
-    if !serial && input_source_vec_len == 1 {
+    if !serial && opened.len() == 1 {
         // With a single input source (no -s), `paste` output is identical to input,
         // except that a missing final line ending must be added.
         // Stream directly to avoid unbounded line buffering on inputs like /dev/zero.
         return write_single_input_source(
             &mut stdout,
-            input_source_vec.pop().expect(
-                "input_source_vec_len was checked to be exactly one",
-            ),
+            opened
+                .pop()
+                .expect("opened was checked to have one element")
+                .into_input_source(),
             line_ending_byte,
         );
     }
 
+    // Regular files are read on scoped worker threads so that their reads
+    // overlap with the merging and writing done by this thread. Standard input
+    // stays here: it may be shared by several operands and is serial anyway.
+    let prefetch_limit = prefetch_worker_limit(opened.len());
+
+    thread::scope(|scope| {
+        let mut input_source_vec = Vec::with_capacity(opened.len());
+        let mut prefetching = 0;
+
+        for opened_input in opened {
+            match opened_input {
+                OpenedInput::StandardInput(stdin) => {
+                    input_source_vec
+                        .push(InputSource::StandardInput(stdin));
+                }
+                OpenedInput::File(reader, name) => {
+                    if prefetching < prefetch_limit {
+                        prefetching += 1;
+                        let (sender, receiver) =
+                            mpsc::sync_channel(PREFETCH_DEPTH);
+                        scope.spawn(move || {
+                            prefetch_lines(
+                                reader,
+                                line_ending_byte,
+                                sender,
+                            );
+                        });
+                        input_source_vec.push(
+                            InputSource::Prefetched(receiver, name),
+                        );
+                    } else {
+                        input_source_vec.push(InputSource::File(
+                            reader, name,
+                        ));
+                    }
+                }
+            }
+        }
+
+        paste_sources(
+            &mut stdout,
+            input_source_vec,
+            serial,
+            line_ending_byte,
+            &unescaped_and_encoded_delimiters,
+        )
+    })
+}
+
+/// Number of lines a prefetch worker may read ahead of the merge loop.
+const PREFETCH_DEPTH: usize = 2;
+
+/// Number of regular files whose lines are read ahead on worker threads.
+///
+/// Each worker keeps only a couple of lines buffered, so this uses the
+/// available cores for I/O without turning a large operand list into an
+/// unbounded number of threads.
+fn prefetch_worker_limit(operands: usize) -> usize {
+    let parallel = thread::available_parallelism()
+        .map_or(1, std::num::NonZeroUsize::get);
+    parallel.saturating_mul(2).min(operands)
+}
+
+/// One opened operand, before it is turned into an [`InputSource`].
+enum OpenedInput {
+    File(BufReader<File>, OsString),
+    StandardInput(Rc<RefCell<Stdin>>),
+}
+
+impl OpenedInput {
+    fn into_input_source(self) -> InputSource {
+        match self {
+            Self::File(reader, name) => InputSource::File(reader, name),
+            Self::StandardInput(stdin) => {
+                InputSource::StandardInput(stdin)
+            }
+        }
+    }
+}
+
+/// Read `reader` line by line and hand the lines to `sender`.
+fn prefetch_lines(
+    mut reader: BufReader<File>,
+    line_ending_byte: u8,
+    sender: SyncSender<io::Result<Vec<u8>>>,
+) {
+    loop {
+        let mut line = Vec::new();
+        match reader.read_until(line_ending_byte, &mut line) {
+            Ok(0) => return,
+            Ok(_) => {
+                if sender.send(Ok(line)).is_err() {
+                    return;
+                }
+            }
+            Err(err) => {
+                let _ = sender.send(Err(err));
+                return;
+            }
+        }
+    }
+}
+
+fn paste_sources(
+    stdout: &mut impl Write,
+    mut input_source_vec: Vec<InputSource>,
+    serial: bool,
+    line_ending_byte: u8,
+    unescaped_and_encoded_delimiters: &[Box<[u8]>],
+) -> UResult<()> {
+    let input_source_vec_len = input_source_vec.len();
     let line_ending_byte_array_ref = &[line_ending_byte];
 
     let mut delimiter_state =
-        DelimiterState::new(&unescaped_and_encoded_delimiters);
+        DelimiterState::new(unescaped_and_encoded_delimiters);
 
     let mut output = Vec::new();
 
@@ -435,6 +548,8 @@ impl<'a> DelimiterState<'a> {
 enum InputSource {
     /// An opened file and the name it was given as, for error messages.
     File(BufReader<File>, OsString),
+    /// Lines of an opened file produced by a prefetch worker.
+    Prefetched(Receiver<io::Result<Vec<u8>>>, OsString),
     StandardInput(Rc<RefCell<Stdin>>),
 }
 
@@ -447,6 +562,11 @@ impl InputSource {
             Self::File(bu, name) => bu
                 .read(buf)
                 .map_err_context(|| name.maybe_quote().to_string())?,
+            Self::Prefetched(..) => {
+                // Only `write_single_input_source` reads raw bytes, and it runs
+                // before the operands are handed to the prefetch workers.
+                unreachable!("prefetched inputs are consumed line by line")
+            }
             Self::StandardInput(rc) => rc
                 .try_borrow()
                 .map_err(|bo| {
@@ -468,6 +588,15 @@ impl InputSource {
             Self::File(bu, name) => bu
                 .read_until(byte, buf)
                 .map_err_context(|| name.maybe_quote().to_string())?,
+            Self::Prefetched(receiver, name) => match receiver.recv() {
+                Ok(Ok(line)) => {
+                    buf.extend_from_slice(&line);
+                    line.len()
+                }
+                Ok(Err(err)) => Err(err)
+                    .map_err_context(|| name.maybe_quote().to_string())?,
+                Err(_) => 0,
+            },
             Self::StandardInput(rc) => rc
                 .try_borrow()
                 .map_err(|bo| {

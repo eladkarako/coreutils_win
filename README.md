@@ -264,6 +264,11 @@ Safe helpers keep the unsafe surface small:
   64 KiB block on a scoped reader thread while the main thread writes and flushes
   the previous one, with two recycled buffers. Standard input keeps the serial
   loop, so a broken-pipe write error cannot leave a blocked reader thread behind.
+- **`paste` prefetch.** Regular file operands are read line by line on scoped
+  worker threads (up to twice the available parallelism) while the main thread
+  merges and writes them in operand order. A two-line bounded channel per worker
+  keeps memory flat, and standard input stays on the main thread because several
+  operands may share it.
 - **Producer/consumer paths.** `du`, `dd`, `sort` external sorting and `tail`
   follow mode keep their dedicated threads and channels; these are long-lived
   pipelines rather than independent work that `rayon` can schedule safely.
