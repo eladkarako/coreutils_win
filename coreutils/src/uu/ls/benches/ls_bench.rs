@@ -17,8 +17,7 @@ fn bench_ls_with_args(
     args: &[&str],
 ) {
     let full_args = get_bench_args(
-        [OsStr::new("-R")]
-            .into_iter()
+        std::iter::once(OsStr::new("-R"))
             .chain(args.iter().map(OsStr::new))
             .chain([temp_dir.path().as_os_str()]),
     );

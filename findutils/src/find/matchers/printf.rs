@@ -915,6 +915,14 @@ mod tests {
 
     use std::os::windows::fs::{symlink_dir, symlink_file};
 
+    /// Sets the modification time of `path` with the standard library API.
+    fn set_mtime(path: &Path, seconds: i64, nanos: u32) {
+        let modified = SystemTime::UNIX_EPOCH
+            + std::time::Duration::new(seconds as u64, nanos);
+        fs::set_times(path, fs::FileTimes::new().set_modified(modified))
+            .expect("set temp file mtime");
+    }
+
     struct FailingWriter(ErrorKind);
 
     impl Write for FailingWriter {
@@ -1680,14 +1688,11 @@ mod tests {
             .at(9, 30, 21, 2_000_000)
             .to_zoned_datetime(jiff::tz::TimeZone::system())
             .unwrap();
-        filetime::set_file_mtime(
+        set_mtime(
             &file_path,
-            filetime::FileTime::from_unix_time(
-                mtime.timestamp().as_second(),
-                mtime.timestamp().subsec_nanosecond() as u32,
-            ),
-        )
-            .expect("set temp file mtime");
+            mtime.timestamp().as_second(),
+            mtime.timestamp().subsec_nanosecond() as u32,
+        );
 
         let file_info =
             get_dir_entry_for(&temp_dir_path, new_file_name);
@@ -1722,14 +1727,7 @@ mod tests {
             .at(9, 30, 21, 0)
             .to_zoned_datetime(jiff::tz::TimeZone::system())
             .unwrap();
-        filetime::set_file_mtime(
-            &file_path,
-            filetime::FileTime::from_unix_time(
-                mtime.timestamp().as_second(),
-                0,
-            ),
-        )
-            .expect("set temp file mtime");
+        set_mtime(&file_path, mtime.timestamp().as_second(), 0);
 
         let file_info =
             get_dir_entry_for(&temp_dir_path, new_file_name);
@@ -1773,14 +1771,11 @@ mod tests {
                 .at(9, 30, 21, nanos)
                 .to_zoned_datetime(jiff::tz::TimeZone::system())
                 .unwrap();
-            filetime::set_file_mtime(
+            set_mtime(
                 &file_path,
-                filetime::FileTime::from_unix_time(
-                    mtime.timestamp().as_second(),
-                    mtime.timestamp().subsec_nanosecond() as u32,
-                ),
-            )
-                .expect("set temp file mtime");
+                mtime.timestamp().as_second(),
+                mtime.timestamp().subsec_nanosecond() as u32,
+            );
 
             let file_info =
                 get_dir_entry_for(&temp_dir_path, new_file_name);

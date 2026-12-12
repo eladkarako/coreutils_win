@@ -891,6 +891,17 @@ mod tests {
 
     use super::{is_db_too_old, path_exists, DbReader, Statistics};
 
+    /// Sets the modification time of `path` with the standard library API.
+    fn set_mtime(path: &Path, seconds: i64, nanos: u32) {
+        let modified = std::time::UNIX_EPOCH
+            + std::time::Duration::new(seconds as u64, nanos);
+        std::fs::set_times(
+            path,
+            std::fs::FileTimes::new().set_modified(modified),
+        )
+        .expect("set temp file mtime");
+    }
+
     /// A writer that always fails, to emulate stdout with no space left
     /// (`> /dev/full`) or a closed pipe.
     struct FailWriter;
@@ -940,14 +951,11 @@ mod tests {
             .at(9, 30, 21, 2_000_000)
             .to_zoned_datetime(jiff::tz::TimeZone::system())
             .unwrap();
-        filetime::set_file_mtime(
+        set_mtime(
             &db,
-            filetime::FileTime::from_unix_time(
-                mtime.timestamp().as_second(),
-                mtime.timestamp().subsec_nanosecond() as u32,
-            ),
-        )
-            .unwrap();
+            mtime.timestamp().as_second(),
+            mtime.timestamp().subsec_nanosecond() as u32,
+        );
 
         let dbreader = DbReader::new(&db).unwrap();
 

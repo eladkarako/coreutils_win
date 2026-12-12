@@ -499,7 +499,7 @@ mod test_64bit_arch {
 }
 
 #[test]
-#[should_panic]
+#[should_panic(expected = "InvalidNumber")]
 fn test_neg_panic() {
     let bs_str = format!("{}", -1);
 

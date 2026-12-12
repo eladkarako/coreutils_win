@@ -217,11 +217,11 @@ mod parser {
 
     // bench the time it takes to parse the command line arguments
     #[divan::bench]
+    // `parse_params` peeks at the iterator itself, so the peekable is used.
+    #[allow(clippy::unused_peekable)]
     fn cmp_parser(bencher: Bencher) {
         let cmd = "cmd file_1.txt file_2.txt -bl n10M --ignore-initial=100KiB:1MiB";
-        let args = str_to_options(cmd)
-            .into_iter()
-            .peekable();
+        let args = str_to_options(cmd).into_iter().peekable();
         bencher
             .with_inputs(|| args.clone())
             .bench_values(|data| black_box(cmp::parse_params(data)));
@@ -237,11 +237,11 @@ mod parser {
 
     // bench the time it takes to parse the command line arguments
     #[divan::bench]
+    // `parse_params` peeks at the iterator itself, so the peekable is used.
+    #[allow(clippy::unused_peekable)]
     fn diff_parser(bencher: Bencher) {
         let cmd = "diff file_1.txt file_2.txt -s --brief --expand-tabs --width=100";
-        let args = str_to_options(cmd)
-            .into_iter()
-            .peekable();
+        let args = str_to_options(cmd).into_iter().peekable();
         bencher
             .with_inputs(|| args.clone())
             .bench_values(|data| {
@@ -411,12 +411,9 @@ mod prepare {
         let file_to = File::create(to_name)?;
         // for int division, lines will be smaller than requested bytes
         let n_lines = bytes / LINE_LENGTH as u64;
-        let change_every_n_lines = if num_differences == 0 {
-            0
-        } else {
-            let c = n_lines / num_differences;
-            if c == 0 { 1 } else { c }
-        };
+        let change_every_n_lines = n_lines
+            .checked_div(num_differences)
+            .map_or(0, |c| if c == 0 { 1 } else { c });
         // Use a larger 128KB buffer for massive files
         let mut writer_from =
             BufWriter::with_capacity(128 * 1024, file_from);

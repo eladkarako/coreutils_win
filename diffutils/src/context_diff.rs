@@ -686,7 +686,7 @@ mod tests {
                                 let _ = fa;
                                 let _ = fb;
                                 let output = PATCH_CMD
-                                    .new()
+                                    .command()
                                     .arg("-p0")
                                     .arg("--context")
                                     .stdin(
@@ -818,7 +818,7 @@ mod tests {
                                 let _ = fa;
                                 let _ = fb;
                                 let output = PATCH_CMD
-                                    .new()
+                                    .command()
                                     .arg("-p0")
                                     .arg("--context")
                                     .stdin(
@@ -954,7 +954,7 @@ mod tests {
                                 let _ = fa;
                                 let _ = fb;
                                 let output = PATCH_CMD
-                                    .new()
+                                    .command()
                                     .arg("-p0")
                                     .arg("--context")
                                     .stdin(
@@ -1086,7 +1086,7 @@ mod tests {
                                 let _ = fa;
                                 let _ = fb;
                                 let output = PATCH_CMD
-                                    .new()
+                                    .command()
                                     .arg("-p0")
                                     .arg("--context")
                                     .stdin(

@@ -3778,6 +3778,8 @@ mod tests {
     }
 
     #[test]
+    // The single-letter locals mirror the sed commands they stand for.
+    #[allow(clippy::many_single_char_names)]
     fn test_nested_blocks() {
         // a
         // {

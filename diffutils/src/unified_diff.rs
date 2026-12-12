@@ -671,7 +671,7 @@ mod tests {
                                 use crate::utils::testcmds::PATCH_CMD;
 
                                 let output = PATCH_CMD
-                                    .new()
+                                    .command()
                                     .arg("-p0")
                                     .stdin(
                                         File::open(format!(
@@ -832,7 +832,7 @@ mod tests {
                                     let _ = fa;
                                     let _ = fb;
                                     let output = PATCH_CMD
-                                        .new()
+                                        .command()
                                         .arg("-p0")
                                         .stdin(
                                             File::open(format!(
@@ -985,7 +985,7 @@ mod tests {
                                     let _ = fa;
                                     let _ = fb;
                                     let output = PATCH_CMD
-                                        .new()
+                                        .command()
                                         .arg("-p0")
                                         .stdin(
                                             File::open(format!(
@@ -1117,7 +1117,7 @@ mod tests {
                                 let _ = fa;
                                 let _ = fb;
                                 let output = PATCH_CMD
-                                    .new()
+                                    .command()
                                     .arg("-p0")
                                     .stdin(
                                         File::open(format!(
@@ -1248,7 +1248,7 @@ mod tests {
                                 let _ = fa;
                                 let _ = fb;
                                 let output = PATCH_CMD
-                                    .new()
+                                    .command()
                                     .arg("-p0")
                                     .stdin(
                                         File::open(format!(

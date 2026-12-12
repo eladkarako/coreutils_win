@@ -55,10 +55,11 @@ cargo clean                      || goto :fail
 
 ::---------------------------------------------------------------- gate the tree before spending time on release codegen.
 :: `cargo build --bins` only links executables, so a broken test, bench or library
-:: would go unnoticed. These two steps type-check every crate and every target of
-:: the workspace, and enforce the shared clippy policy on the shipped binaries.
-title clippy - workspace bins
-cargo clippy --workspace --bins -- -D warnings   || goto :fail
+:: would go unnoticed. The clippy pass now covers every target (libraries, bins,
+:: tests and benches) and enforces the shared policy with warnings as errors;
+:: `cargo check --all-targets` then confirms everything type-checks.
+title clippy - workspace, all targets
+cargo clippy --workspace --all-targets -- -D warnings   || goto :fail
 
 title check - workspace, all targets
 cargo check --workspace --all-targets            || goto :fail

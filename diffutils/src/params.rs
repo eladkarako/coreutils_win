@@ -1028,9 +1028,11 @@ mod tests {
     }
 
     #[test]
+    // `parse_params` takes a `Peekable` even though the empty case never peeks.
+    #[allow(clippy::unused_peekable)]
     fn empty() {
         assert!(
-            parse_params([].iter().cloned().peekable()).is_err()
+            parse_params(std::iter::empty::<OsString>().peekable()).is_err()
         );
     }
 

@@ -852,10 +852,7 @@ mod tests {
         }
 
         fn calc_lines(input: &[u8]) -> usize {
-            input
-                .iter()
-                .filter(|&&c| c == b'\n')
-                .count()
+            input.split(|&c| c == b'\n').count().saturating_sub(1)
         }
 
         #[rstest]

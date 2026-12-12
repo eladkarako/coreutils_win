@@ -387,7 +387,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic]
+    #[should_panic(expected = "factor-error-invalid-int")]
     fn test_incorrect_parsing() {
         parse_num(b"abcd").unwrap();
         parse_num(b"12\x00\xFF\x1D").unwrap();

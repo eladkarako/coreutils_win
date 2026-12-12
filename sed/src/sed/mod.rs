@@ -466,7 +466,7 @@ mod tests {
     // Helper function for supplying arguments
     fn get_test_matches(args: &[&str]) -> ArgMatches {
         uu_app()
-            .get_matches_from(["myapp"].iter().chain(args.iter()))
+            .get_matches_from(std::iter::once(&"myapp").chain(args.iter()))
     }
 
     #[rstest]
@@ -527,9 +527,7 @@ mod tests {
     // build_context
     fn test_matches(args: &[&str]) -> ArgMatches {
         uu_app().get_matches_from(
-            ["sed"]
-                .into_iter()
-                .chain(args.iter().copied()),
+            std::iter::once("sed").chain(args.iter().copied()),
         )
     }
 
@@ -605,8 +603,7 @@ mod tests {
         cmd.build();
         gnu_in_place_args(
             &cmd,
-            ["sed"]
-                .iter()
+            std::iter::once(&"sed")
                 .chain(args)
                 .map(OsString::from),
         )

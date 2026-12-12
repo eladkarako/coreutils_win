@@ -61,8 +61,7 @@ mod exact_searcher_tests {
     fn test_empty() {
         let matcher = ExactMatcher::new(b"a");
         let iter = Searcher::new(&matcher, b"");
-        let items: Vec<(usize, usize)> = iter.collect();
-        assert!(items.is_empty());
+        assert_eq!(iter.count(), 0);
     }
 
     fn test_multibyte(
@@ -145,8 +144,7 @@ mod whitespace_searcher_tests {
     fn test_empty() {
         let matcher = WhitespaceMatcher {};
         let iter = Searcher::new(&matcher, b"");
-        let items: Vec<(usize, usize)> = iter.collect();
-        assert!(items.is_empty());
+        assert_eq!(iter.count(), 0);
     }
 
     fn test_multispace(

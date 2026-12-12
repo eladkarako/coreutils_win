@@ -126,7 +126,7 @@ fn restart_reuses_a_finished_task() {
 }
 
 #[test]
-#[should_panic]
+#[should_panic(expected = "a suspended task must be polled with its completion")]
 fn suspended_task_needs_its_completion() {
     with_vm(r#"BEGIN { print "x" }"#, |intrp, bc| {
         let mut t = intrp.spawn(bc.begin_code());
@@ -136,7 +136,7 @@ fn suspended_task_needs_its_completion() {
 }
 
 #[test]
-#[should_panic]
+#[should_panic(expected = "completion delivered to a task that is not suspended")]
 fn completion_for_a_running_task_is_rejected() {
     with_vm(r#"BEGIN { print "x" }"#, |intrp, bc| {
         let mut t: Task = intrp.spawn(bc.begin_code());

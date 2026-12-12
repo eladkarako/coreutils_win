@@ -92,7 +92,7 @@ fn lexer_test_newlines_non_posix() {
 }
 
 #[test]
-#[should_panic]
+#[should_panic(expected = "UnavailableOnPosix")]
 fn lexer_test_newlines_posix() {
     let mixed = " \t \n \t\n\n \\\n \t";
     let mut str: Vec<u8> = Vec::new();
@@ -282,7 +282,7 @@ fn lexer_test_ident_rules_non_posix() {
 }
 
 #[test]
-#[should_panic]
+#[should_panic(expected = "UnavailableOnPosix")]
 fn lexer_test_ident_rules_posix() {
     lex(b"@namespace \"foo\"; foo::a", true, false);
 }
@@ -403,7 +403,7 @@ fn lexer_test_unicode_escape_uppercase() {
 fn lexer_test_unicode_escape_single_digit() {
     assert_eq!(
         &lex(b"\"\\u9\"", false, false),
-        &[string("\u{9}".as_bytes())]
+        &[string(b"\t")]
     );
 }
 
@@ -721,7 +721,7 @@ fn lexer_test_indirect_call() {
 }
 
 #[test]
-#[should_panic]
+#[should_panic(expected = "UnavailableOnPosix")]
 fn lexer_test_indirect_call_posix() {
     lex(b"@foo", true, false);
 }

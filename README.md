@@ -50,7 +50,7 @@ cargo check -p uu_ls --bins
 
 `__02_update_clean_build.cmd` runs the whole cycle unattended: it refreshes
 the toolchain and the lockfile, cleans `target/`, then enforces
-`cargo clippy --workspace --bins -- -D warnings` and
+`cargo clippy --workspace --all-targets -- -D warnings` and
 `cargo check --workspace --all-targets` before building the release binaries
 for all three targets. Every stage aborts on the first error, and each
 finished tree is verified for the expected executables, the absence of the
@@ -304,7 +304,8 @@ pre-commit, codecov and markdownlint files were removed.
 
 - `cargo check --workspace --all-targets` compiles binaries, tests and
   benchmarks.
-- `cargo clippy --workspace --bins -- -D warnings` is the quality gate.
+- `cargo clippy --workspace --all-targets -- -D warnings` is the quality gate;
+  it covers libraries, binaries, tests and benchmarks.
 - `cargo build --release --workspace --bins --target <target>` is the release
   gate. The three supported targets are expected to build, producing the
   utility executables plus the `uutests` `testing-commandline` fixture.

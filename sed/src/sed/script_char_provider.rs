@@ -120,7 +120,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic]
+    #[should_panic(expected = "index out of bounds")]
     fn test_current_panics_out_of_bounds() {
         let mut provider = ScriptCharProvider::new("x");
         provider.advance(); // now at end

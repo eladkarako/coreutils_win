@@ -25,9 +25,6 @@ thiserror = "2.0.21"
 criterion = { version = "6.1.0", package = "codspeed-criterion-compat" }
 assert_cmd = "2"
 ctor = "1.0"
-# TODO(MSRV>=1.99): the dependency should no longer be necessary as its functionality is
-# available in the std
-filetime = "0.2.30"
 rstest = "0.29.1"
 tempfile = "3"
 uutests = { workspace = true }

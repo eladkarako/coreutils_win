@@ -517,7 +517,8 @@ pub mod testcmds {
     }
 
     impl CmdFactory {
-        pub fn new(&self) -> Command {
+        /// Builds a fresh `Command` for this tool, after validating it once.
+        pub fn command(&self) -> Command {
             match &*self.validated_once {
                 Ok(()) => Command::new(self.cmd),
                 Err(errmsg) => panic!(
@@ -547,7 +548,7 @@ pub mod testcmds {
         } else {
             format!(
                 "Unusual panic payload type {:?}, look for the first thread/test that failed",
-                payload.type_id(),
+                payload.as_ref().type_id(),
             )
         }
     }

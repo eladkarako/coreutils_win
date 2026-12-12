@@ -3627,7 +3627,7 @@ fn hanoi() {
 // Check the output of Bach's prelude in C major from WTC book I.
 // Run with cargo test test_bach_prelude_matches -- --ignored.
 #[test]
-#[ignore] // Slow; produces 5.8 MB of raw audio.
+#[ignore = "Slow; produces 5.8 MB of raw audio."]
 fn test_bach_prelude_matches() {
     let res = new_ucmd!()
         .args(&["-E", "-f", "script/bach.sed"])
@@ -3647,7 +3647,7 @@ fn test_bach_prelude_matches() {
 }
 
 // Draw the Mandelbrot set.
-#[ignore] // Slow; takes > 15" on an i7 CPU
+#[ignore = "Slow; takes > 15\" on an i7 CPU"]
 #[test]
 fn test_mandelbrod() {
     new_ucmd!()

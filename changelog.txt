@@ -76,6 +76,11 @@ reviewed and committed on its own:
 30. build: make __02_update_clean_build.cmd gate the tree with clippy and
     check --all-targets, abort on the first failure, verify every release tree
     and drop the now-unused syn workspace dependency
+31. lint: clear the all-targets clippy backlog and widen the gate to every
+    target: checked division in the diff benchmark, a CmdFactory::command
+    constructor and a Box::type_id fix, panic reasons on the awk, sed, dd and
+    factor tests, ignored-test reasons, single-item iterators and a native
+    count in place of the naive byte loop
 
 Each commit keeps the tree buildable at that point; the final state is gated by
 cargo check, cargo check --all-targets, cargo clippy -D warnings and a release
@@ -310,7 +315,8 @@ every executable in all three release trees has FileVersion and ProductVersion t
 the full three-target release build links without CVT1100 duplicate-resource errors
 the tree builds for the three supported MSVC targets with the single workspace build command
 the 26.12.8 release trees were rebuilt and smoke-tested after the last source change; the 26.12.9 bump was validated with cargo check and cargo clippy -D warnings
-cargo clippy --workspace --bins -- -D warnings passes on the final tree; formatting is left as inherited
+cargo clippy --workspace --all-targets -- -D warnings passes on the final tree; formatting is left as inherited
+the awk (lexer, interpreter), sed, cut and factor unit tests pass after the panic-reason and iterator cleanups; diffutils unit tests that spawn GNU patch(1) and the sed fixture cases keep their pre-existing Windows failures, and the diffutils/coreutils integration harnesses still expect a multi-call binary
 cargo check --workspace --all-targets compiles the libraries, binaries, tests and benches after the test pruning
 parallel checksum and wc runs were compared with the sequential output: identical hashes and counts in argument order, and a missing file is still reported first
 factor output was compared with the serial implementation for plain, 128-bit and big-integer operands, including an invalid argument in the middle of the list

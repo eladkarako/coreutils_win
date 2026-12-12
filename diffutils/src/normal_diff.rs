@@ -418,7 +418,7 @@ mod tests {
                                 let _ = fa;
                                 let _ = fb;
                                 let output = PATCH_CMD
-                                    .new()
+                                    .command()
                                     .arg("-p0")
                                     .arg(format!("{target}/alef"))
                                     .stdin(
@@ -563,7 +563,7 @@ mod tests {
                                     let _ = fa;
                                     let _ = fb;
                                     let output = PATCH_CMD
-                                        .new()
+                                        .command()
                                         .arg("-p0")
                                         .arg("--normal")
                                         .arg(format!(
@@ -692,7 +692,7 @@ mod tests {
                                 let _ = fa;
                                 let _ = fb;
                                 let output = PATCH_CMD
-                                    .new()
+                                    .command()
                                     .arg("-p0")
                                     .arg(format!("{target}/alef_"))
                                     .stdin(
@@ -817,7 +817,7 @@ mod tests {
                                 let _ = fa;
                                 let _ = fb;
                                 let output = PATCH_CMD
-                                    .new()
+                                    .command()
                                     .arg("-p0")
                                     .arg(format!("{target}/alefr"))
                                     .stdin(

@@ -1355,8 +1355,6 @@ fn test_list_verbose() {
 }
 
 #[test]
-// chrono reads TZ on Unix only
-#[test]
 fn test_list_verbose_links() {
     let at = &at_and_ucmd!().0;
 
@@ -1400,8 +1398,6 @@ fn test_list_verbose_links() {
         .stdout_contains(" hard link to a.txt\n");
 }
 
-#[test]
-// chrono reads TZ on Unix only
 #[test]
 fn test_list_nonexistent_archive() {
     new_ucmd!()

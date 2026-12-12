@@ -3,6 +3,10 @@
 // For the full copyright and license information, please view the LICENSE-*
 // files that was distributed with this source code.
 
+// Test fixtures build expected text with `format!` in a mapping chain; the
+// file-level allow keeps that readable instead of scattering `write!` calls.
+#![allow(clippy::format_collect)]
+
 use diffutilslib::assert_diff_eq;
 
 use rstest::rstest;
@@ -465,9 +469,6 @@ fn expand_tabs_after_control_characters() {
         )
     });
 }
-
-const TRADITIONAL: &str = "Fri Feb 13 23:31:30 2009";
-const ISO: &str = "2009-02-13 23:31:30.250000000 +0000";
 
 // LC_ALL overrides LC_TIME, which overrides LANG; empty values are unset.
 // TZ is not honored on Windows.
