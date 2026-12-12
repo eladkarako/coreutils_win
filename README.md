@@ -264,6 +264,10 @@ Safe helpers keep the unsafe surface small:
   64 KiB block on a scoped reader thread while the main thread writes and flushes
   the previous one, with two recycled buffers. Standard input keeps the serial
   loop, so a broken-pipe write error cannot leave a blocked reader thread behind.
+- **`comm` prefetch.** Each regular file operand is read ahead on its own
+  thread through a 32-line bounded queue, so the merge loop compares and writes
+  without waiting on the other operand's reads; standard input stays serial
+  because `comm - -` shares it.
 - **`paste` prefetch.** Regular file operands are read line by line on scoped
   worker threads (up to twice the available parallelism) while the main thread
   merges and writes them in operand order. A two-line bounded channel per worker

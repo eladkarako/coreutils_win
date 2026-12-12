@@ -94,6 +94,9 @@ reviewed and committed on its own:
     of loading whole inputs; pr keeps one page per operand in both the single
     and merged modes, and tac reads seekable files backwards in 256 KiB blocks
     while keeping the whole-input path only for regex and multibyte separators
+36. parallelism: read comm(1) regular file operands ahead on their own threads
+    through a bounded line queue, keeping standard input serial because two
+    operands may share it
 
 Each commit keeps the tree buildable at that point; the final state is gated by
 cargo check, cargo check --all-targets, cargo clippy -D warnings and a release

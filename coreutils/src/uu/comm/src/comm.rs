@@ -11,6 +11,7 @@ use std::fs::File;
 use std::io::{
     self, stderr, stdin, BufRead, BufReader, BufWriter, Stdin, Write,
 };
+use std::sync::mpsc;
 use uucore::display::Quotable;
 use uucore::error::{FromIo, UResult, USimpleError};
 use uucore::format_usage;
@@ -110,6 +111,8 @@ enum Input {
     // from the one shared stdin buffer instead of blocking on a second lock.
     Stdin(Stdin),
     FileIn(BufReader<File>),
+    /// Lines read ahead by a worker thread for a regular file operand.
+    Piped(mpsc::Receiver<io::Result<Vec<u8>>>),
 }
 
 impl Input {
@@ -127,11 +130,29 @@ struct LineReader {
     input: Input,
 }
 
+/// How many lines a prefetch thread may stay ahead of the merge loop.
+const PREFETCH_LINES: usize = 32;
+
 impl LineReader {
     fn new(
         input: Input,
         line_ending: LineEnding,
     ) -> Self {
+        // A regular file can be read ahead on its own thread, so the second
+        // operand and the comparison loop do not wait on its reads. Standard
+        // input stays on the calling thread because `comm - -` shares it.
+        let input = match input {
+            Input::FileIn(reader) => {
+                let (sender, receiver) =
+                    mpsc::sync_channel(PREFETCH_LINES);
+                let terminator: u8 = line_ending.into();
+                std::thread::spawn(move || {
+                    prefetch_lines(reader, &sender, terminator);
+                });
+                Input::Piped(receiver)
+            }
+            other => other,
+        };
         Self { line_ending, input }
     }
 
@@ -144,6 +165,15 @@ impl LineReader {
         let result = match &mut self.input {
             Input::Stdin(r) => r.lock().read_until(line_ending, buf),
             Input::FileIn(r) => r.read_until(line_ending, buf),
+            Input::Piped(receiver) => match receiver.recv() {
+                Ok(Ok(line)) => {
+                    buf.clear();
+                    buf.extend_from_slice(&line);
+                    Ok(line.len())
+                }
+                Ok(Err(err)) => Err(err),
+                Err(_) => Ok(0),
+            },
         };
 
         if !buf.ends_with(&[line_ending]) {
@@ -151,6 +181,33 @@ impl LineReader {
         }
 
         result
+    }
+}
+
+/// Read lines for a `LineReader` until the operand ends or the receiver is
+/// dropped, so a merge loop that stops early does not leave the thread reading.
+fn prefetch_lines(
+    mut reader: BufReader<File>,
+    sender: &mpsc::SyncSender<io::Result<Vec<u8>>>,
+    line_ending: u8,
+) {
+    loop {
+        let mut line = Vec::new();
+        match reader.read_until(line_ending, &mut line) {
+            Ok(0) => return,
+            Ok(_) => {
+                if !line.ends_with(&[line_ending]) {
+                    line.push(line_ending);
+                }
+                if sender.send(Ok(line)).is_err() {
+                    return;
+                }
+            }
+            Err(err) => {
+                let _ = sender.send(Err(err));
+                return;
+            }
+        }
     }
 }
 
