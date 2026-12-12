@@ -95,6 +95,7 @@ fn build_errors_bundle() -> Option<FluentBundle<FluentResource>> {
 
 thread_local! {
     static LOCALIZER: RefCell<Option<Localizer>> = const { RefCell::new(None) };
+    static LOCALIZED_UTIL: RefCell<Option<String>> = const { RefCell::new(None) };
     static ERRORS_BUNDLE: OnceLock<Option<FluentBundle<FluentResource>>> =
         const { OnceLock::new() };
 }
@@ -231,18 +232,26 @@ pub fn is_integer_literal(s: &str) -> bool {
 /// Initializes the embedded US-English interface strings for a utility.
 ///
 /// All strings live in the executable; no locale directory or environment
-/// variable is consulted. The first utility to initialize owns the thread's
-/// strings: a later call must not replace them, because clap sets up help
-/// templates from the executable name, which need not match the utility (a
-/// renamed binary, for example) and only carries the shared messages.
+/// variable is consulted. Once a utility's messages are loaded, a later call
+/// for a different name only replaces them when that name has its own embedded
+/// resource. Clap sets the template up from the executable name, which need not
+/// match the utility (a renamed binary, for example) and would otherwise leave
+/// only the shared messages in place.
 pub fn setup_localization(p: &str) -> Result<(), LocalizationError> {
-    if LOCALIZER.with_borrow(Option::is_some) {
+    if LOCALIZED_UTIL.with_borrow(|util| util.as_deref() == Some(p)) {
+        return Ok(());
+    }
+
+    if LOCALIZER.with_borrow(Option::is_some)
+        && get_embedded_locale(&format!("{p}/en-US.ftl")).is_none()
+    {
         return Ok(());
     }
 
     let bundle = create_english_bundle(p)?;
     LOCALIZER
         .with_borrow_mut(|slot| *slot = Some(Localizer { bundle }));
+    LOCALIZED_UTIL.with_borrow_mut(|util| *util = Some(p.to_string()));
     Ok(())
 }
 

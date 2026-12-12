@@ -869,11 +869,11 @@ mod tests {
     }
 
     #[test]
-    fn test_first_utility_keeps_its_own_messages() {
+    fn test_renamed_executable_keeps_the_utility_messages() {
         use crate::locale::{get_message, setup_localization};
 
-        // A later call, such as one made for a help template built from the
-        // executable name, must not replace the utility's own messages.
+        // Clap builds its help template from the executable name, so a renamed
+        // binary must not replace the loaded messages with the shared ones.
         setup_localization("ls").unwrap();
         let about = get_message("ls-about");
         let total = get_message("ls-total");
@@ -883,6 +883,11 @@ mod tests {
         setup_localization("ls_renamed").unwrap();
         assert_eq!(get_message("ls-about"), about);
         assert_eq!(get_message("ls-total"), total);
+
+        // A name that has its own embedded resource may still take over, as a
+        // multi-call dispatcher needs.
+        setup_localization("cat").unwrap();
+        assert_ne!(get_message("cat-about"), "cat-about");
     }
 }
 // spell-checker:enable

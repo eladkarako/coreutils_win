@@ -100,10 +100,11 @@ reviewed and committed on its own:
 37. performance: precompute one ICU collation key per entry on the rayon pool
     before sorting an ls(1) listing, so the name sort and --sort=extension
     compare cached key bytes instead of collating on every comparison
-38. localization: let the first utility to initialize keep its messages, so a
-    renamed executable no longer replaces its bundle with the shared one and
-    prints raw message ids; the localization tests now assert that LANG and
-    LC_ALL cannot switch the US-English interface to another language
+38. localization: ignore a setup call whose name has no embedded resource of
+    its own, so a renamed executable no longer replaces its messages with the
+    shared bundle and prints raw ids, while a multi-call name can still take
+    over; the localization tests now assert that LANG and LC_ALL cannot switch
+    the US-English interface to another language
 
 Each commit keeps the tree buildable at that point; the final state is gated by
 cargo check, cargo check --all-targets, cargo clippy -D warnings and a release
