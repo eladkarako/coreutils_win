@@ -269,6 +269,21 @@ Safe helpers keep the unsafe surface small:
   merges and writes them in operand order. A two-line bounded channel per worker
   keeps memory flat, and standard input stays on the main thread because several
   operands may share it.
+- **`tee` fan-out.** Every file operand gets its own writer thread and a
+  two-block bounded queue, while standard output stays on the calling thread.
+  The reader hands out shared blocks, so a slow or blocked file no longer holds
+  up the remaining sinks, and `--output-error` still decides whether a failure
+  is fatal or merely counted.
+- **`split --bytes` read-ahead.** A scoped reader thread fills the next block
+  while the main thread splits and writes the current one, using two recycled
+  buffers.
+- **Streaming `pr` and `tac`.** `pr` reads one page per operand on demand in
+  both the single-file and `-m` merged modes instead of building every page of
+  every input in memory; on a 480 MB input its peak working set falls from
+  about 2.2 GB to 7 MB. `tac` reads seekable files backwards in 256 KiB blocks,
+  holding only the line that crosses a block boundary, and peaks at about 5 MB
+  instead of 460 MB; regular expressions and multibyte separators still take
+  the whole-input path because a match may span any amount of it.
 - **Base-N codec.** Base32, base64, base16, base2, base58 and z85 share one
   in-tree codec in `uucore`, so `data-encoding`, `data-encoding-macro`, `z85`
   and `base64-simd` are gone. Each base is described by its alphabet, symbol

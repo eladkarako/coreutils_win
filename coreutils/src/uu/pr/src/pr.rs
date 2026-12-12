@@ -10,7 +10,9 @@ use itertools::Itertools;
 use regex::Regex;
 use std::ffi::{OsStr, OsString};
 use std::fs::{metadata, File};
-use std::io::{self, stderr, stdin, stdout, Read, Write};
+use std::io::{
+    self, stderr, stdin, stdout, BufRead, BufReader, Read, Write,
+};
 use std::num::IntErrorKind;
 use std::path::PathBuf;
 use std::str::Utf8Error;
@@ -117,7 +119,6 @@ struct OutputOptions {
 #[derive(Default, Clone)]
 struct FileLine {
     file_id: usize,
-    page_number: usize,
     /// `None` for the blank filler cells of merged output.
     line_number: Option<usize>,
     line_content: Vec<u8>,
@@ -126,11 +127,10 @@ struct FileLine {
 }
 
 impl FileLine {
-    fn from_buf(
+    fn from_vec(
         file_id: usize,
-        page_number: usize,
         line_number: usize,
-        buf: &[u8],
+        buf: Vec<u8>,
         options: &OutputOptions,
     ) -> Result<Self, PrError> {
         let line_content = if let Some(expand_tabs) =
@@ -154,17 +154,16 @@ impl FileLine {
                 buf.len()
                     + buf.len() / 20 * expand_tabs.width as usize,
             );
-            for b in buf {
+            for b in &buf {
                 apply_expand_tab(&mut result, *b, expand_tabs);
             }
             result
         } else {
-            buf.to_vec()
+            buf
         };
 
         Ok(Self {
             file_id,
-            page_number,
             line_number: Some(line_number),
             line_content,
             unterminated: false,
@@ -1330,20 +1329,17 @@ fn build_options(
     })
 }
 
-/// Read the entire contents of the given path into memory.
+/// Open a `pr` operand as a buffered byte stream.
 ///
-/// If `name` is `"-"`, then read from stdin.
-fn read_to_end(name: &OsStr) -> Result<Vec<u8>, PrError> {
+/// If `name` is `"-"`, then read from standard input.
+fn open_reader(name: &OsStr) -> Result<Box<dyn BufRead>, PrError> {
     if name == "-" {
-        let mut f = stdin();
-        let mut buf = vec![];
-        f.read_to_end(&mut buf)
-         .map_err(PrError::Read)?;
-        Ok(buf)
+        Ok(Box::new(BufReader::new(stdin())))
     } else {
         let path = PathBuf::from(name);
-        std::fs::read(&path)
-            .map_err(|error| PrError::ReadPath { path, error })
+        let file = File::open(&path)
+            .map_err(|error| PrError::ReadPath { path, error })?;
+        Ok(Box::new(BufReader::new(file)))
     }
 }
 
@@ -1383,17 +1379,208 @@ fn apply_expand_tab(
     }
 }
 
+/// Splits a byte stream into lines at newline and form feed, keeping only the
+/// line being assembled in memory.
+struct LineScanner<R> {
+    reader: R,
+    line: Vec<u8>,
+    eof: bool,
+}
+
+impl<R: BufRead> LineScanner<R> {
+    fn new(reader: R) -> Self {
+        Self {
+            reader,
+            line: Vec::new(),
+            eof: false,
+        }
+    }
+
+    /// Return the next line and the delimiter that ends it.
+    ///
+    /// `None` means the input is exhausted. A line with no delimiter is the
+    /// final, unterminated line of the input.
+    fn next_line(
+        &mut self,
+    ) -> io::Result<Option<(Vec<u8>, Option<u8>)>> {
+        if self.eof {
+            return Ok(None);
+        }
+        loop {
+            let available = match self.reader.fill_buf() {
+                Ok(buf) => buf,
+                Err(err) if err.kind() == io::ErrorKind::Interrupted => {
+                    continue;
+                }
+                Err(err) => return Err(err),
+            };
+            if available.is_empty() {
+                self.eof = true;
+                if self.line.is_empty() {
+                    return Ok(None);
+                }
+                return Ok(Some((std::mem::take(&mut self.line), None)));
+            }
+            let Some(index) = memchr::memchr2(FF, NL, available)
+            else {
+                let len = available.len();
+                self.line.extend_from_slice(available);
+                self.reader.consume(len);
+                continue;
+            };
+            self.line.extend_from_slice(&available[..index]);
+            let delimiter = available[index];
+            self.reader.consume(index + 1);
+            return Ok(Some((
+                std::mem::take(&mut self.line),
+                Some(delimiter),
+            )));
+        }
+    }
+}
+
+/// Yields the pages of one input on demand, so only the current page is held
+/// in memory.
+struct PageReader<'a, R> {
+    scanner: LineScanner<R>,
+    options: &'a OutputOptions,
+    file_id: usize,
+    line_num: usize,
+    /// Number of pages completed so far, which is also the next page number.
+    page_num: usize,
+    page: Vec<FileLine>,
+    /// Delimiter that ended the previous line. An empty line between a newline
+    /// and a form feed, in either order, is not a line of its own.
+    previous_delimiter: Option<u8>,
+    done: bool,
+}
+
+impl<'a, R: BufRead> PageReader<'a, R> {
+    fn new(
+        reader: R,
+        options: &'a OutputOptions,
+        file_id: usize,
+    ) -> Self {
+        Self {
+            scanner: LineScanner::new(reader),
+            options,
+            file_id,
+            line_num: get_start_line_number(options),
+            page_num: 0,
+            page: Vec::new(),
+            previous_delimiter: None,
+            done: false,
+        }
+    }
+
+    /// Total number of pages, valid once the input has been read.
+    fn total_pages(&self) -> usize {
+        self.page_num + 1
+    }
+
+    fn printable(
+        &self,
+        page_num: usize,
+    ) -> bool {
+        self.options.start_page <= page_num + 1
+            && self
+                .options
+                .end_page
+                .is_none_or(|end| page_num < end)
+    }
+
+    /// Finish the current page, keeping it only when it is in the requested
+    /// page range. An explicit `-N` restarts numbering after a skipped page.
+    fn finish_page(&mut self) -> Option<NumberedPage> {
+        let page_num = self.page_num;
+        self.page_num += 1;
+        let page = std::mem::take(&mut self.page);
+        if self.printable(page_num) {
+            return Some((page_num, page));
+        }
+        if let Some(first) = self
+            .options
+            .number
+            .as_ref()
+            .and_then(|number| number.first_number)
+        {
+            self.line_num = first;
+        }
+        None
+    }
+
+    /// Read until the next printable page is complete, or the input ends.
+    fn next_page(&mut self) -> Result<Option<NumberedPage>, PrError> {
+        if self.done {
+            return Ok(None);
+        }
+        let lines_needed = lines_to_read_for_page(self.options);
+        loop {
+            let Some((line, delimiter)) =
+                self.scanner.next_line().map_err(PrError::Read)?
+            else {
+                return Ok(self.finish_input());
+            };
+            let Some(delimiter) = delimiter else {
+                // The final line has neither a newline nor a form feed.
+                let mut file_line = FileLine::from_vec(
+                    self.file_id,
+                    self.line_num,
+                    line,
+                    self.options,
+                )?;
+                file_line.unterminated = true;
+                self.page.push(file_line);
+                continue;
+            };
+            let skip = line.is_empty()
+                && matches!(
+                    (self.previous_delimiter, delimiter),
+                    (Some(NL), FF) | (Some(FF), NL)
+                );
+            self.previous_delimiter = Some(delimiter);
+            if !skip {
+                self.page.push(FileLine::from_vec(
+                    self.file_id,
+                    self.line_num,
+                    line,
+                    self.options,
+                )?);
+                self.line_num += 1;
+            }
+            if (delimiter == FF || self.page.len() >= lines_needed)
+                && let Some(page) = self.finish_page()
+            {
+                return Ok(Some(page));
+            }
+        }
+    }
+
+    /// Consider the trailing lines the last page and report the end of input.
+    fn finish_input(&mut self) -> Option<NumberedPage> {
+        self.done = true;
+        if self.page.is_empty() {
+            return None;
+        }
+        let page_num = self.page_num;
+        let page = std::mem::take(&mut self.page);
+        self.printable(page_num)
+            .then_some((page_num, page))
+    }
+}
+
 fn pr(
     name: &OsStr,
     options: &OutputOptions,
 ) -> Result<i32, PrError> {
-    // Read the entire contents of the file into a buffer.
-    //
-    // TODO Read incrementally.
-    let buf = read_to_end(name)?;
-
+    let mut pages = PageReader::new(open_reader(name)?, options, 0);
     let mut writer = stdout().lock();
-    let (pages, page_count) = get_pages(options, 0, &buf)?;
+    while let Some((page_num, page)) = pages.next_page()? {
+        write_page(&mut writer, &page, options, page_num + 1)
+            .map_err(PrError::Write)?;
+    }
+
+    let page_count = pages.total_pages();
     if options.start_page > page_count {
         show_error!(
             "{}",
@@ -1403,271 +1590,79 @@ fn pr(
                 "count" => page_count
             )
         );
-        return Ok(0);
     }
-
-    // Split the text into pages, and then print each line in each page.
-    for page_with_page_number in pages {
-        let page_number = page_with_page_number.0 + 1;
-        let page = page_with_page_number.1;
-        write_page(&mut writer, &page, options, page_number)
-            .map_err(PrError::Write)?;
-    }
-
     Ok(0)
 }
 
 /// A page of lines, along with its page number.
 type NumberedPage = (usize, Vec<FileLine>);
 
-/// Group lines of a file into pages.
+/// Print the merged pages of several inputs.
 ///
-/// Returns a list of the form `(page_num, lines)` and the total page count.
-fn get_pages(
-    options: &OutputOptions,
-    file_id: usize,
-    buf: &[u8],
-) -> Result<(Vec<NumberedPage>, usize), PrError> {
-    let start_page = options.start_page;
-    let end_page = options.end_page;
-    let lines_needed_per_page = lines_to_read_for_page(options);
-
-    // Keep a running total of the number of lines read, starting with
-    // 0 or another specified number.
-    let mut line_num = get_start_line_number(options);
-    // An explicit `-N` numbers from the first printed page, so lines on
-    // skipped pages must not count towards it.
-    let explicit_first_number = options
-        .number
-        .as_ref()
-        .and_then(|n| n.first_number);
-
-    // We will collect each page into a list of pages, along with
-    // its page number.
-    let mut pages: Vec<(usize, Vec<FileLine>)> = vec![];
-
-    // We will build each page iteratively, since one page may
-    // contain multiple lines and may be interrupted by either a
-    // form feed or by reaching a line limit.
-    let mut page = vec![];
-    let mut page_num = 0;
-
-    // Remember the index of the end of the last line to use as the
-    // beginning of the next line.
-    let mut prev = 0;
-
-    // Keep a finished page if it is printed and start the next one. With an
-    // explicit `-N`, a skipped page restarts the line numbering (pages past
-    // `end_page` are never printed, so resetting there is harmless).
-    let mut finish_page =
-        |page_num: &mut usize,
-         page: &mut Vec<FileLine>,
-         line_num: &mut usize| {
-            if start_page <= *page_num + 1
-                && end_page.is_none_or(|e| *page_num < e)
-            {
-                pages.push((*page_num, std::mem::take(page)));
-            } else if let Some(n) = explicit_first_number {
-                *line_num = n;
-            }
-            *page_num += 1;
-            page.clear();
-        };
-
-    // Search for either the form feed character `\f` or the newline
-    // character `\n`. The newline character marks the end of a line,
-    // and a page comprises several lines. A form feed character marks
-    // the end of a page regardless of how many lines have been read.
-    for i in memchr::memchr2_iter(FF, NL, buf) {
-        if buf[i] == FF {
-            // Treat everything up to (but not including) the form feed
-            // character as the last line of the page.
-            if i > 0 && i == prev && buf[i - 1] == NL {
-                // If the file has the pattern `\n\f`, don't treat the
-                // `\f` as its own line; instead ignore the empty line.
-            } else {
-                let file_line = FileLine::from_buf(
-                    file_id,
-                    page_num,
-                    line_num,
-                    &buf[prev..i],
-                    options,
-                )?;
-                page.push(file_line);
-                line_num += 1;
-            }
-
-            // Remember where the last line ended.
-            prev = i + 1;
-
-            // The page is finished, so we add it to the list of
-            // pages and clear the `page` buffer for the next
-            // iteration.
-            //
-            // TODO Optimization opportunity: don't bother pushing
-            // lines and pages if we aren't going to display it.
-            finish_page(&mut page_num, &mut page, &mut line_num);
-        } else {
-            // Add everything up to (but not including) the newline
-            // character as one line of the page.
-            if i > 0 && i == prev && buf[i - 1] == FF {
-                // If the file has the pattern `\f\n`, don't treat the
-                // `\n` as its own line; instead ignore the empty line.
-            } else {
-                let file_line = FileLine::from_buf(
-                    file_id,
-                    page_num,
-                    line_num,
-                    &buf[prev..i],
-                    options,
-                )?;
-                page.push(file_line);
-                line_num += 1;
-            }
-
-            // Remember where the last line ended.
-            prev = i + 1;
-
-            // If the page is finished, add it to the list of pages
-            // and clear the `page` buffer for the next iteration.
-            if page.len() >= lines_needed_per_page {
-                finish_page(&mut page_num, &mut page, &mut line_num);
-            }
-        }
-    }
-
-    // Consider all trailing bytes as the last line.
-    if prev < buf.len() {
-        let mut file_line = FileLine::from_buf(
-            file_id,
-            page_num,
-            line_num,
-            &buf[prev..],
-            options,
-        )?;
-        file_line.unterminated = true;
-        page.push(file_line);
-    }
-
-    // Consider all trailing lines as the last page.
-    if !page.is_empty()
-        && start_page <= page_num + 1
-        && end_page.is_none_or(|e| page_num < e)
-    {
-        pages.push((page_num, std::mem::take(&mut page)));
-    }
-
-    Ok((pages, page_num + 1))
-}
-
-/// Key used to group lines together according to their file and page number.
-fn group_key(
-    num_files: usize,
-    line: &FileLine,
-) -> usize {
-    (line.page_number + 1) * num_files + line.file_id
-}
-
-/// Group each line by its file and page number.
-///
-/// The input list of `lines` must be already sorted according to the
-/// `group_key`.
-fn group_lines(
-    num_files: usize,
-    lines: Vec<FileLine>,
-) -> Vec<(usize, Vec<FileLine>)> {
-    let mut result: Vec<(usize, Vec<FileLine>)> = vec![];
-    let mut current_key: Option<usize> = None;
-    let mut current_group: Vec<FileLine> = vec![];
-
-    for file_line in lines {
-        match current_key {
-            None => {
-                current_key = Some(group_key(num_files, &file_line));
-                current_group.push(file_line);
-            }
-            Some(key) if group_key(num_files, &file_line) == key => {
-                current_group.push(file_line);
-            }
-            Some(key) => {
-                result
-                    .push((key, std::mem::take(&mut current_group)));
-                current_key = Some(group_key(num_files, &file_line));
-                current_group.push(file_line);
-            }
-        }
-    }
-    if let Some(k) = current_key {
-        result.push((k, current_group));
-    }
-    result
-}
-
-/// Group each line by its file and page number.
-///
-/// Each group can then be merged into columns of a single page.
-fn get_file_line_groups(
-    options: &OutputOptions,
-    paths: &[&OsStr],
-) -> Result<Vec<(usize, Vec<FileLine>)>, PrError> {
-    let num_files = paths.len();
-    let mut all_lines = vec![];
-    for (file_id, path) in paths.iter().enumerate() {
-        // Read the entire contents of the file into a buffer.
-        //
-        // TODO Read incrementally.
-        let buf = read_to_end(path)?;
-
-        // Split the text into pages and collect each line for
-        // subsequent grouping.
-        let (pages, _) = get_pages(options, file_id, &buf)?;
-        for (_, mut page) in pages {
-            all_lines.append(&mut page);
-        }
-    }
-    // Sort each line by group number and then by line number.
-    all_lines
-        .sort_by_key(|l| (group_key(num_files, l), l.line_number));
-
-    Ok(group_lines(num_files, all_lines))
-}
-
+/// One page per input is read at a time, so memory stays bounded by the pages
+/// being printed instead of the whole inputs.
 fn mpr(
     paths: &[&OsStr],
     options: &OutputOptions,
 ) -> Result<i32, PrError> {
-    let file_line_groups = get_file_line_groups(options, paths)?;
+    // Several `-` operands share one standard input. Read it once, like the
+    // previous whole-input implementation, and let the first one drain it.
+    let shared_stdin = paths
+        .iter()
+        .filter(|path| **path == FILE_STDIN)
+        .count()
+        > 1;
+    let mut stdin_data: Option<Vec<u8>> = None;
 
-    if file_line_groups.is_empty() {
-        return Ok(0);
+    let mut readers = Vec::with_capacity(paths.len());
+    for (file_id, path) in paths.iter().enumerate() {
+        let reader: Box<dyn BufRead> = if shared_stdin
+            && *path == FILE_STDIN
+        {
+            let data = if let Some(data) = stdin_data.take() {
+                data
+            } else {
+                let mut data = Vec::new();
+                stdin().read_to_end(&mut data).map_err(PrError::Read)?;
+                data
+            };
+            Box::new(io::Cursor::new(data))
+        } else {
+            open_reader(path)?
+        };
+        readers.push(PageReader::new(reader, options, file_id));
+    }
+
+    let mut pending: Vec<Option<NumberedPage>> =
+        Vec::with_capacity(readers.len());
+    for reader in &mut readers {
+        pending.push(reader.next_page()?);
     }
 
     let mut writer = stdout().lock();
-    let start_page = options.start_page;
-    let mut lines = Vec::new();
-    let mut page_counter = start_page;
-
-    for (_key, file_line_group) in file_line_groups {
-        for file_line in file_line_group {
-            let new_page_number = file_line.page_number + 1;
-            if page_counter != new_page_number {
-                write_page(
-                    &mut writer,
-                    &lines,
-                    options,
-                    page_counter,
-                )
-                    .map_err(PrError::Write)?;
-                lines = Vec::new();
-                page_counter = new_page_number;
+    // Pages are printed in ascending page order; every input that still has
+    // that page contributes its lines, grouped by file.
+    while let Some(next_page) = pending
+        .iter()
+        .flatten()
+        .map(|(page_num, _)| *page_num)
+        .min()
+    {
+        let mut lines = Vec::new();
+        for (reader, slot) in readers.iter_mut().zip(pending.iter_mut())
+        {
+            while let Some((page_num, _)) = slot.as_ref() {
+                if *page_num != next_page {
+                    break;
+                }
+                let (_, page) = slot.take().expect("checked above");
+                lines.extend(page);
+                *slot = reader.next_page()?;
             }
-            lines.push(file_line);
         }
+        write_page(&mut writer, &lines, options, next_page + 1)
+            .map_err(PrError::Write)?;
     }
-
-    write_page(&mut writer, &lines, options, page_counter)
-        .map_err(PrError::Write)?;
-
     Ok(0)
 }
 

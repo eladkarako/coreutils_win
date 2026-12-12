@@ -87,6 +87,13 @@ reviewed and committed on its own:
     base64-simd dependencies with one in-tree, table-driven codec in uucore
     whose reverse lookup tables are built at compile time, and run the base32
     and base64 encode and decode batches on the rayon pool
+34. parallelism: give tee(1) one writer thread and a two-block queue per file
+    output so a slow sink does not stall the copy loop, and read split(1)
+    --bytes input ahead on a scoped thread with two recycled buffers
+35. streaming: read pr(1) pages and tac(1) regular files incrementally instead
+    of loading whole inputs; pr keeps one page per operand in both the single
+    and merged modes, and tac reads seekable files backwards in 256 KiB blocks
+    while keeping the whole-input path only for regex and multibyte separators
 
 Each commit keeps the tree buildable at that point; the final state is gated by
 cargo check, cargo check --all-targets, cargo clippy -D warnings and a release

@@ -11,7 +11,9 @@ use clap::{Arg, ArgAction, Command};
 use memchr::memmem;
 use memmap2::Mmap;
 use std::ffi::{OsStr, OsString};
-use std::io::{stdin, stdout, BufWriter, Read, Write};
+use std::io::{
+    stdin, stdout, BufWriter, Read, Seek, SeekFrom, Write,
+};
 use std::{fs::File, path::Path};
 
 use uucore::error::UResult;
@@ -204,6 +206,18 @@ fn buffer_tac(
     before: bool,
     separator: &OsStr,
 ) -> std::io::Result<()> {
+    buffer_tac_bytes(data, before, separator.as_encoded_bytes())
+}
+
+/// Write lines from `data` to stdout in reverse.
+///
+/// Same as [`buffer_tac`], with the separator already as bytes. This is also
+/// the fallback for inputs that cannot be read backwards.
+fn buffer_tac_bytes(
+    data: &[u8],
+    before: bool,
+    separator: &[u8],
+) -> std::io::Result<()> {
     let out = stdout();
     let mut out = BufWriter::new(out.lock());
 
@@ -226,7 +240,7 @@ fn buffer_tac(
     // The `before` flag controls whether the line separator appears at
     // the end of the line (as in "abc\ndef\n") or at the beginning of
     // the line (as in "/abc/def").
-    for i in memmem::rfind_iter(data, separator.as_encoded_bytes()) {
+    for i in memmem::rfind_iter(data, separator) {
         if before {
             out.write_all(&data[i..following_line_start])?;
             following_line_start = i;
@@ -241,6 +255,89 @@ fn buffer_tac(
     out.write_all(&data[0..following_line_start])?;
     out.flush()?;
     Ok(())
+}
+
+/// Run the selected `tac` algorithm over an in-memory input.
+fn run_tac(
+    data: &[u8],
+    pattern: Option<&regex::bytes::Regex>,
+    before: bool,
+    separator: &OsStr,
+) -> std::io::Result<()> {
+    match pattern {
+        Some(pattern) => buffer_tac_regex(data, pattern, before),
+        None => buffer_tac(data, before, separator),
+    }
+}
+
+/// Write the lines of a seekable input in reverse, reading it in blocks from
+/// the end, so only one block and the line crossing its boundary are in
+/// memory.
+///
+/// Read errors are reported and end this input, like the whole-input path;
+/// write errors are returned.
+fn file_tac(
+    filename: &OsStr,
+    file: &mut File,
+    before: bool,
+    separator: u8,
+) -> Result<(), TacError> {
+    const BLOCK_SIZE: usize = 256 * 1024;
+
+    let Ok(mut end) = file.seek(SeekFrom::End(0)) else {
+        // Not seekable: this input has to be read into memory after all.
+        let mut contents = Vec::new();
+        file.read_to_end(&mut contents).map_err(|e| {
+            TacError::ReadError(filename.to_os_string(), e)
+        })?;
+        return buffer_tac_bytes(&contents, before, &[separator])
+            .map_err(TacError::WriteError);
+    };
+
+    let out = stdout();
+    let mut out = BufWriter::new(out.lock());
+    // The beginning of the line that continues in the previous block.
+    let mut carry: Vec<u8> = Vec::new();
+    let mut buf = vec![0u8; BLOCK_SIZE];
+
+    while end > 0 {
+        let take = end.min(BLOCK_SIZE as u64) as usize;
+        let start = end - take as u64;
+        file.seek(SeekFrom::Start(start)).map_err(|e| {
+            TacError::ReadError(filename.to_os_string(), e)
+        })?;
+        file.read_exact(&mut buf[..take]).map_err(|e| {
+            TacError::ReadError(filename.to_os_string(), e)
+        })?;
+        let block = &buf[..take];
+
+        let mut following = take;
+        let mut emitted = false;
+        for i in memchr::memrchr_iter(separator, block) {
+            let line_start = if before { i } else { i + 1 };
+            out.write_all(&block[line_start..following])
+                .map_err(TacError::WriteError)?;
+            if !emitted {
+                out.write_all(&carry)
+                    .map_err(TacError::WriteError)?;
+                carry.clear();
+                emitted = true;
+            }
+            following = line_start;
+        }
+
+        // Bytes before the leftmost separator are the tail of a line that
+        // continues into the previous block; or, when there is no separator,
+        // the whole block does.
+        let mut next = block[..following].to_vec();
+        next.extend_from_slice(&carry);
+        carry = next;
+        end = start;
+    }
+
+    out.write_all(&carry)
+        .map_err(TacError::WriteError)?;
+    out.flush().map_err(TacError::WriteError)
 }
 
 /// Make the regex flavor compatible with `regex` crate
@@ -365,23 +462,24 @@ fn tac(
     };
 
     for filename in filenames {
-        let mmap;
-        let buf;
-
-        let data: &[u8] = if filename == "-" {
+        if filename == "-" {
             // Spool stdin to a temp file and mmap that (buffer_stdin explains
             // why mapping the temp file is sound). Mapping the raw stdin fd
             // would expose `tac < file` to the same truncation SIGBUS as #9748,
             // and the temp file also bounds memory for huge stdin (#10094).
-            match buffer_stdin() {
-                Ok(StdinData::Mmap(mmap1)) => {
-                    mmap = mmap1;
-                    &mmap
-                }
-                Ok(StdinData::Vec(buf1)) => {
-                    buf = buf1;
-                    &buf
-                }
+            let result = match buffer_stdin() {
+                Ok(StdinData::Mmap(mmap)) => run_tac(
+                    &mmap,
+                    maybe_pattern.as_ref(),
+                    before,
+                    separator,
+                ),
+                Ok(StdinData::Vec(buf)) => run_tac(
+                    &buf,
+                    maybe_pattern.as_ref(),
+                    before,
+                    separator,
+                ),
                 Err(e) => {
                     show!(TacError::ReadError(
                         OsString::from("stdin"),
@@ -389,44 +487,53 @@ fn tac(
                     ));
                     continue;
                 }
-            }
-        } else {
-            let path = Path::new(filename);
-            let mut file = match File::open(path) {
-                Ok(f) => f,
-                Err(e) => {
-                    show!(TacError::OpenError(filename.clone(), e));
-                    continue;
-                }
             };
+            result.map_err(TacError::WriteError)?;
+            continue;
+        }
 
-            // Read the file into memory rather than memory-mapping it: a
-            // concurrent truncation of a mapped file raises SIGBUS and kills the
-            // process (e.g. during log rotation; #9748). This holds the whole
-            // file in memory, unlike the stdin path; reading seekable files
-            // backwards in blocks could bound memory without copying (future work).
+        let path = Path::new(filename);
+        let mut file = match File::open(path) {
+            Ok(f) => f,
+            Err(e) => {
+                show!(TacError::OpenError(filename.clone(), e));
+                continue;
+            }
+        };
+
+        // A single-byte separator cannot straddle a block boundary, so the
+        // file can be read backwards one block at a time. Multibyte separators
+        // and regular expressions still need the whole input because a match
+        // may span an arbitrary amount of it.
+        let bytes = separator.as_encoded_bytes();
+        if maybe_pattern.is_none() && bytes.len() == 1 {
+            file_tac(filename, &mut file, before, bytes[0])?;
+            continue;
+        }
+
+        // Read the file into memory rather than memory-mapping it: a
+        // concurrent truncation of a mapped file raises SIGBUS and kills the
+        // process (e.g. during log rotation; #9748).
+        let result = if let Some(ref pattern) = maybe_pattern {
             let mut contents = Vec::new();
             match file.read_to_end(&mut contents) {
-                Ok(_) => {
-                    buf = contents;
-                    &buf
+                Ok(_) => buffer_tac_regex(&contents, pattern, before),
+                Err(e) => {
+                    show!(TacError::ReadError(filename.clone(), e));
+                    continue;
                 }
+            }
+        } else {
+            let mut contents = Vec::new();
+            match file.read_to_end(&mut contents) {
+                Ok(_) => buffer_tac(&contents, before, separator),
                 Err(e) => {
                     show!(TacError::ReadError(filename.clone(), e));
                     continue;
                 }
             }
         };
-
-        // Select the appropriate `tac` algorithm based on whether the
-        // separator is given as a regular expression or a fixed string.
-        match maybe_pattern {
-            Some(ref pattern) => {
-                buffer_tac_regex(data, pattern, before)
-            }
-            None => buffer_tac(data, before, separator),
-        }
-            .map_err(TacError::WriteError)?;
+        result.map_err(TacError::WriteError)?;
     }
     Ok(())
 }
