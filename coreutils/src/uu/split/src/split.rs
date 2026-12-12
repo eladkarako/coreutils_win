@@ -753,83 +753,126 @@ impl Drop for ByteChunkWriter<'_> {
 
 impl ByteChunkWriter<'_> {
     /// Implements `--bytes=SIZE`. GNU is unbuffered.
+    ///
+    /// Reads happen on a scoped reader thread with two recycled buffers, so the
+    /// next block is already in memory while the current one is being split
+    /// and written.
     // todo: distinct read error and write error and show
     fn copy(
         &mut self,
-        mut reader: impl Read,
+        mut reader: impl Read + Send,
         io_blksize: usize,
     ) -> io::Result<()> {
+        use std::sync::mpsc;
+
+        // One block under the consumer's feet, one being filled by the reader.
+        const BUFFERS: usize = 2;
+
+        let (block_tx, block_rx) =
+            mpsc::sync_channel::<io::Result<(Vec<u8>, usize)>>(
+                BUFFERS - 1,
+            );
+        let (recycle_tx, recycle_rx) =
+            mpsc::sync_channel::<Vec<u8>>(BUFFERS);
+
+        for _ in 0..BUFFERS {
+            recycle_tx
+                .send(uucore::zeroed_alloc::try_new_vec(io_blksize)?)
+                .expect("fresh channel");
+        }
+
+        std::thread::scope(|scope| -> io::Result<()> {
+            scope.spawn(move || {
+                while let Ok(mut buf) = recycle_rx.recv() {
+                    match reader.read(&mut buf) {
+                        Ok(0) => return,
+                        Ok(len) => {
+                            if block_tx.send(Ok((buf, len))).is_err() {
+                                return;
+                            }
+                        }
+                        Err(err) => {
+                            let _ = block_tx.send(Err(err));
+                            return;
+                        }
+                    }
+                }
+            });
+
+            while let Ok(block) = block_rx.recv() {
+                let (buf, len) = block?;
+                self.write_block(&buf[..len])?;
+                // The reader may already be gone after a read error; that
+                // error travels through `block_rx` itself.
+                let _ = recycle_tx.send(buf);
+            }
+
+            Ok(())
+        })
+    }
+
+    /// Split one block of input across as many chunks as it spans.
+    fn write_block(&mut self, mut buf: &[u8]) -> io::Result<()> {
         // If the length of `buf` exceeds the number of bytes remaining
         // in the current chunk, we will need to write to multiple
         // different underlying writers. In that case, each iteration of
         // this loop writes to the underlying writer that corresponds to
         // the current chunk number.
-        let mut io_blk =
-            uucore::zeroed_alloc::try_new_vec(io_blksize)?;
-        while let mut buf = reader
-            .read(&mut io_blk)
-            .map(|n| &io_blk[..n])?
-            && !buf.is_empty()
-        {
-            while !buf.is_empty() {
-                if self.num_bytes_remaining_in_current_chunk == 0 {
-                    // Flush before switching file, so a delayed write error is
-                    // still attributed to the chunk it belongs to.
-                    self.inner
-                        .flush()
-                        .map_err(|e| self.report_error(&e))?;
+        while !buf.is_empty() {
+            if self.num_bytes_remaining_in_current_chunk == 0 {
+                // Flush before switching file, so a delayed write error is
+                // still attributed to the chunk it belongs to.
+                self.inner
+                    .flush()
+                    .map_err(|e| self.report_error(&e))?;
 
-                    // Increment the chunk number, reset the number of bytes remaining, and instantiate the new underlying writer.
-                    self.num_chunks_written += 1;
-                    self.num_bytes_remaining_in_current_chunk =
-                        self.chunk_size;
+                // Increment the chunk number, reset the number of bytes remaining, and instantiate the new underlying writer.
+                self.num_chunks_written += 1;
+                self.num_bytes_remaining_in_current_chunk = self.chunk_size;
 
-                    // Allocate the new file, since at this point we know there are bytes to be written to it.
-                    let filename = self.filename_iterator.next().ok_or_else(|| {
-                        io::Error::other(translate!("split-error-output-file-suffixes-exhausted"))
+                // Allocate the new file, since at this point we know there are bytes to be written to it.
+                let filename =
+                    self.filename_iterator.next().ok_or_else(|| {
+                        io::Error::other(translate!(
+                            "split-error-output-file-suffixes-exhausted"
+                        ))
                     })?;
-                    if self.settings.verbose {
-                        print_verbose_chunk(
-                            self.settings,
-                            &filename,
-                        )?;
-                    }
-                    self.inner = self
-                        .settings
-                        .instantiate_current_writer(
-                            &filename, true,
-                        )?;
-                    self.current_filename = filename;
-                    self.error_reported = false;
+                if self.settings.verbose {
+                    print_verbose_chunk(self.settings, &filename)?;
                 }
-
-                // If the capacity of this chunk is greater than the number of
-                // bytes in `buf`, then write all the bytes in `buf`. Otherwise,
-                // write enough bytes to fill the current chunk, then increment
-                // the chunk number and repeat.
-                if (buf.len() as u64)
-                    < self.num_bytes_remaining_in_current_chunk
-                {
-                    self.write_chunk(buf)?;
-                    self.num_bytes_remaining_in_current_chunk -=
-                        buf.len() as u64;
-                    break;
-                }
-
-                // Write enough bytes to fill the current chunk.
-                //
-                // Conversion to usize is safe because we checked that
-                // self.num_bytes_remaining_in_current_chunk is lower than
-                // n, which is already usize.
-                let i = self.num_bytes_remaining_in_current_chunk
-                    as usize;
-                self.write_chunk(&buf[..i])?;
-                self.num_bytes_remaining_in_current_chunk = 0;
-
-                // Move the window to look at only the remaining bytes.
-                buf = &buf[i..];
+                self.inner = self
+                    .settings
+                    .instantiate_current_writer(&filename, true)?;
+                self.current_filename = filename;
+                self.error_reported = false;
             }
+
+            // If the capacity of this chunk is greater than the number of
+            // bytes in `buf`, then write all the bytes in `buf`. Otherwise,
+            // write enough bytes to fill the current chunk, then increment
+            // the chunk number and repeat.
+            if (buf.len() as u64)
+                < self.num_bytes_remaining_in_current_chunk
+            {
+                self.write_chunk(buf)?;
+                self.num_bytes_remaining_in_current_chunk -=
+                    buf.len() as u64;
+                break;
+            }
+
+            // Write enough bytes to fill the current chunk.
+            //
+            // Conversion to usize is safe because we checked that
+            // self.num_bytes_remaining_in_current_chunk is lower than
+            // n, which is already usize.
+            let i = self.num_bytes_remaining_in_current_chunk as usize;
+            self.write_chunk(&buf[..i])?;
+            self.num_bytes_remaining_in_current_chunk = 0;
+
+            // Move the window to look at only the remaining bytes.
+            buf = &buf[i..];
         }
+
         Ok(())
     }
 }
@@ -1737,13 +1780,13 @@ fn line_bytes(
 
 fn split(settings: &Settings) -> UResult<()> {
     let reader = if settings.input == "-" {
-        Box::new(stdin()) as Box<dyn Read>
+        Box::new(stdin()) as Box<dyn Read + Send>
     } else {
         let r = File::open(Path::new(&settings.input)).map_err_context(
             || translate!("split-error-cannot-open-for-reading", "file" => settings.input.quote()),
         )?;
 
-        Box::new(r) as Box<dyn Read>
+        Box::new(r) as Box<dyn Read + Send>
     };
     let io_blksize: usize = settings
         .io_blksize

@@ -18,6 +18,9 @@ pub mod buf_copy;
 
 pub mod char_width;
 
+// The base-N codec is only reachable through `encoding` (base32, base64,
+// basenc) and `sum` (cksum's base64 digests), so it follows their features.
+#[cfg(any(feature = "encoding", feature = "sum"))]
 pub mod codec;
 
 #[cfg(feature = "checksum")]
