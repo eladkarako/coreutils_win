@@ -14,6 +14,7 @@ use clap::{
 };
 use lscolors::Colorable;
 
+use rayon::prelude::*;
 use rustc_hash::FxHashSet;
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -34,6 +35,7 @@ use uucore::{
     format_usage,
     fs::FileInformation,
     fsext::metadata_get_time,
+    i18n::collator::{compute_sort_key_utf8, is_initialized as collator_is_initialized},
     os_str_as_bytes_lossy,
     parser::shortcut_value_parser::ShortcutValueParser,
     quoting_style, show, translate,
@@ -1637,7 +1639,7 @@ pub fn list(
 }
 
 fn sort_entries(
-    entries: &mut [PathData],
+    entries: &mut Vec<PathData>,
     config: &Config,
 ) {
     // The order the name sort uses. Sorting by time falls back on it so that
@@ -1678,8 +1680,16 @@ fn sort_entries(
                  .then(a.file_name().cmp(b.file_name()))
             });
         }
-        // The default sort in GNU ls is case insensitive
-        Sort::Name => entries.sort_unstable_by(name_cmp),
+        // The default sort in GNU ls is case insensitive. With a locale
+        // collator, precompute one sort key per entry so the sort compares
+        // cached keys instead of running ICU on every comparison.
+        Sort::Name => {
+            if use_locale && collator_is_initialized() {
+                sort_by_locale_key(entries, false);
+            } else {
+                entries.sort_unstable_by(name_cmp);
+            }
+        }
         Sort::Version => entries.sort_unstable_by(|a, b| {
             version_cmp(
                 os_str_as_bytes_lossy(a.display_name()).as_ref(),
@@ -1687,19 +1697,25 @@ fn sort_entries(
             )
                 .then(a.path().cmp(b.path()))
         }),
-        Sort::Extension => entries.sort_unstable_by(|a, b| {
-            // The extension runs from the last dot, so ".", ".." and dotfiles have one too.
-            let [ext_a, ext_b] = [a, b].map(|p| {
-                let name = p.display_name().as_encoded_bytes();
-                &name[name
-                    .iter()
-                    .rposition(|&c| c == b'.')
-                    .unwrap_or(name.len())..]
-            });
-            ext_a
-                .cmp(ext_b)
-                .then_with(|| name_cmp(a, b))
-        }),
+        Sort::Extension => {
+            if use_locale && collator_is_initialized() {
+                sort_by_locale_key(entries, true);
+            } else {
+                entries.sort_unstable_by(|a, b| {
+                    // The extension runs from the last dot, so ".", ".." and dotfiles have one too.
+                    let [ext_a, ext_b] = [a, b].map(|p| {
+                        let name = p.display_name().as_encoded_bytes();
+                        &name[name
+                            .iter()
+                            .rposition(|&c| c == b'.')
+                            .unwrap_or(name.len())..]
+                    });
+                    ext_a
+                        .cmp(ext_b)
+                        .then_with(|| name_cmp(a, b))
+                });
+            }
+        }
         Sort::Width => entries.sort_unstable_by(|a, b| {
             a.display_name()
              .len()
@@ -1735,6 +1751,68 @@ fn sort_entries(
             }
         });
     }
+}
+
+/// Sort a directory listing by locale collation keys.
+///
+/// A sort calls the comparator `O(n log n)` times, and an ICU compare costs
+/// far more than comparing cached key bytes, so each name is collated once on
+/// the rayon pool and the sort compares the keys.
+///
+/// With `by_extension`, the suffix from the last dot comes first, matching
+/// `--sort=extension`; the name key then breaks the ties.
+fn sort_by_locale_key(
+    entries: &mut Vec<PathData>,
+    by_extension: bool,
+) {
+    let mut keyed: Vec<(usize, Vec<u8>, PathData)> = std::mem::take(entries)
+        .into_par_iter()
+        .map(|entry| {
+            let mut key = Vec::with_capacity(32);
+            compute_sort_key_utf8(
+                os_str_as_bytes_lossy(entry.display_name()).as_ref(),
+                &mut key,
+            );
+            let name = entry.display_name().as_encoded_bytes();
+            let ext_start = if by_extension {
+                name.iter()
+                    .rposition(|&c| c == b'.')
+                    .unwrap_or(name.len())
+            } else {
+                name.len()
+            };
+            (ext_start, key, entry)
+        })
+        .collect();
+
+    // `locale_cmp` breaks collator ties by the reversed raw bytes, so names
+    // that collate equally still come out in a fixed order.
+    let tie_break = |a: &PathData, b: &PathData| {
+        let bytes_a = os_str_as_bytes_lossy(a.display_name());
+        let bytes_b = os_str_as_bytes_lossy(b.display_name());
+        bytes_b.as_ref().cmp(bytes_a.as_ref())
+    };
+
+    if by_extension {
+        keyed.sort_unstable_by(|(ext_a, key_a, a), (ext_b, key_b, b)| {
+            let suffix_a =
+                &a.display_name().as_encoded_bytes()[*ext_a..];
+            let suffix_b =
+                &b.display_name().as_encoded_bytes()[*ext_b..];
+            suffix_a
+                .cmp(suffix_b)
+                .then_with(|| key_a.cmp(key_b))
+                .then_with(|| tie_break(a, b))
+        });
+    } else {
+        keyed.sort_unstable_by(|(_, key_a, a), (_, key_b, b)| {
+            key_a
+                .cmp(key_b)
+                .then_with(|| tie_break(a, b))
+        });
+    }
+
+    *entries = keyed.into_iter().map(|(_, _, entry)| entry).collect();
 }
 
 fn get_metadata_with_deref_opt(

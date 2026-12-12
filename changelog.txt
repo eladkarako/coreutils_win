@@ -97,6 +97,9 @@ reviewed and committed on its own:
 36. parallelism: read comm(1) regular file operands ahead on their own threads
     through a bounded line queue, keeping standard input serial because two
     operands may share it
+37. performance: precompute one ICU collation key per entry on the rayon pool
+    before sorting an ls(1) listing, so the name sort and --sort=extension
+    compare cached key bytes instead of collating on every comparison
 
 Each commit keeps the tree buildable at that point; the final state is gated by
 cargo check, cargo check --all-targets, cargo clippy -D warnings and a release

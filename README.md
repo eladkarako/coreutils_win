@@ -264,6 +264,11 @@ Safe helpers keep the unsafe surface small:
   64 KiB block on a scoped reader thread while the main thread writes and flushes
   the previous one, with two recycled buffers. Standard input keeps the serial
   loop, so a broken-pipe write error cannot leave a blocked reader thread behind.
+- **`ls` sort keys.** With a locale collator, `ls` computes one ICU collation
+  key per entry name on the `rayon` pool and sorts the cached keys instead of
+  running ICU on every comparison, then breaks ties by the reversed raw bytes
+  just like `locale_cmp`. Both the default name sort and `--sort=extension` take
+  this path; a 20 000-entry listing drops from about 3.4 s to 0.6 s.
 - **`comm` prefetch.** Each regular file operand is read ahead on its own
   thread through a 32-line bounded queue, so the merge loop compares and writes
   without waiting on the other operand's reads; standard input stays serial

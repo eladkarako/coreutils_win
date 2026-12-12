@@ -91,6 +91,12 @@ pub fn init_locale_collation() -> bool {
     try_init_collator(opts)
 }
 
+/// Whether a collator has been initialized, so [`compute_sort_key_utf8`] can
+/// be used.
+pub fn is_initialized() -> bool {
+    COLLATOR.get().is_some()
+}
+
 /// Compute the ICU collation sort key for the given input bytes and append it to `buf`.
 /// This allows pre-computing sort keys once per line, then comparing them with simple
 /// byte comparison during sorting (much faster than calling `compare_utf8` per comparison).
