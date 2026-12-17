@@ -5,3 +5,6 @@ findutils/test_data/links/link-d
 findutils/test_data/links/link-f
 findutils/test_data/links/link-missing
 findutils/test_data/links/link-notdir
+/___to_change1.txt
+/___to_change2.txt
+Cargo.lock
