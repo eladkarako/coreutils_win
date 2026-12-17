@@ -1,3 +1,7 @@
+26.12.17
++ simplified shortcut scripts (d53df2c)
+
+
 26.12.9
 ========
 
