@@ -32,7 +32,7 @@ unicode-width = "0.2.3"
 [dev-dependencies]
 divan = { version = "6.1.0", package = "codspeed-divan-compat" }
 pretty_assertions = "1.4.1"
-rand = "0.10.4"
+rand = "0.10.5"
 rstest = "0.29.1"
 tempfile = "3.27.0"
 uutests = { workspace = true }

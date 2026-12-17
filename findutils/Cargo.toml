@@ -18,7 +18,7 @@ parse_datetime = "0.18.0"
 regex = "1.13"
 uucore = { workspace = true, features = ["diagnostics", "fs", "fsext", "quoting-style"] }
 walkdir = "3.1"
-itertools = "0.15.0"
+itertools = "0.16.0"
 thiserror = "2.0.21"
 
 [dev-dependencies]
