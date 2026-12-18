@@ -22,7 +22,7 @@ itertools = "0.16.0"
 thiserror = "2.0.21"
 
 [dev-dependencies]
-criterion = { version = "6.1.0", package = "codspeed-criterion-compat" }
+criterion = { version = "6.2.0", package = "codspeed-criterion-compat" }
 assert_cmd = "2"
 ctor = "1.0"
 rstest = "0.29.1"

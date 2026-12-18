@@ -33,7 +33,7 @@ name = "grep_bench"
 harness = false
 
 [dev-dependencies]
-criterion = { version = "6.1.0", package = "codspeed-criterion-compat" }
+criterion = { version = "6.2.0", package = "codspeed-criterion-compat" }
 rstest = "0.29.1"
 uutests = { workspace = true }
 
