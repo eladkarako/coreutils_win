@@ -165,9 +165,9 @@ impl<I, T> From<I> for ShortcutValueParser
 mod tests {
     use std::ffi::OsStr;
 
+    use clap::Command;
     use clap::builder::{PossibleValue, TypedValueParser};
     use clap::error::ErrorKind;
-    use clap::Command;
 
     use super::ShortcutValueParser;
 

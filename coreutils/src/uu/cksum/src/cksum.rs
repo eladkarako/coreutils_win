@@ -7,14 +7,14 @@
 
 use clap::Command;
 use uu_checksum_common::{
-    checksum_main, default_checksum_app, options, ChecksumCommand,
+    ChecksumCommand, checksum_main, default_checksum_app, options,
 };
 
 use uucore::checksum::compute::{DigestFormat, OutputFormat};
 use uucore::checksum::validate::ChecksumTool;
 use uucore::checksum::{
-    parse_blake_length, sanitize_sha2_sha3_length_str, AlgoKind, BlakeLength, ChecksumError,
-    HashLength, ReadingMode, Xxh3Length,
+    AlgoKind, BlakeLength, ChecksumError, HashLength, ReadingMode,
+    Xxh3Length, parse_blake_length, sanitize_sha2_sha3_length_str,
 };
 use uucore::error::UResult;
 use uucore::hardware::{HasHardwareFeatures as _, SimdPolicy};

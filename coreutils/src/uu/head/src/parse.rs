@@ -5,7 +5,7 @@
 
 use std::ffi::OsString;
 use uucore::parser::parse_signed_num::{
-    parse_signed_num_max, SignPrefix,
+    SignPrefix, parse_signed_num_max,
 };
 use uucore::parser::parse_size::ParseSizeError;
 

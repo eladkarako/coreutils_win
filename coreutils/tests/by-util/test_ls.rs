@@ -261,7 +261,6 @@ fn test_ls_allocation_size() {
     let at = &scene.fixtures;
     at.mkdir("some-dir1");
     at.touch("some-dir1/empty-file");
-
 }
 
 #[test]
@@ -334,7 +333,6 @@ fn test_ls_io_errors() {
         .stderr_does_not_contain(
             "ls: cannot access 'some-dir2/dangle': No such file or directory\nls: cannot access 'some-dir2/dangle': No such file or directory"
         );
-
 }
 
 #[test]
@@ -602,7 +600,6 @@ fn test_ls_commas() {
             .succeeds()
             .stdout_only(expected);
     }
-
 }
 
 #[test]
@@ -1395,7 +1392,6 @@ fn test_ls_long_formats() {
             .arg("test-long-formats")
             .succeeds()
             .stdout_matches(&re_two);
-
     }
 
     for arg in [
@@ -1414,7 +1410,6 @@ fn test_ls_long_formats() {
             .arg("test-long-formats")
             .succeeds()
             .stdout_matches(&re_one);
-
     }
 
     for arg in [
@@ -1436,7 +1431,6 @@ fn test_ls_long_formats() {
             .arg("test-long-formats")
             .succeeds()
             .stdout_matches(&re_zero);
-
     }
 }
 
@@ -3624,7 +3618,6 @@ fn test_ls_dangling_symlinks() {
         .arg("temp_dir")
         .fails_with_code(1)
         .stdout_contains("l?????????");
-
 }
 
 #[rstest::rstest]

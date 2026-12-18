@@ -12,12 +12,12 @@ use std::ffi::{OsStr, OsString};
 use std::fmt::Write as FmtWrite;
 use std::fs::File;
 use std::io::{
-    stdin, stdout, BufRead, BufReader, BufWriter, Read, Write,
+    BufRead, BufReader, BufWriter, Read, Write, stdin, stdout,
 };
 use std::ops::Range;
 use std::path::Path;
 
-use clap::{value_parser, Arg, ArgAction, Command};
+use clap::{Arg, ArgAction, Command, value_parser};
 use regex::Regex;
 use rustc_hash::FxHashSet;
 use uucore::display::Quotable;

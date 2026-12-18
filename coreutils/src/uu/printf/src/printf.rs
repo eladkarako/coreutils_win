@@ -5,13 +5,13 @@
 
 use clap::{Arg, ArgAction, Command};
 use std::ffi::OsString;
-use std::io::{stdout, Write};
+use std::io::{Write, stdout};
 use std::ops::ControlFlow;
 use uucore::display::Quotable;
 use uucore::error::{FromIo, UError, UResult, UUsageError};
 use uucore::format::{
-    parse_spec_and_escape, FormatArgument, FormatArguments, FormatError,
-    FormatItem,
+    FormatArgument, FormatArguments, FormatError, FormatItem,
+    parse_spec_and_escape,
 };
 use uucore::translate;
 use uucore::{format_usage, os_str_as_bytes, show_warning};

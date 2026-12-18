@@ -12,10 +12,10 @@ use std::{
 };
 
 use clap::{
-    builder::{TypedValueParser, ValueParserFactory}, error::ErrorKind, value_parser, ArgAction, ArgMatches, Error,
-    FromArgMatches,
-    Parser,
-    ValueEnum,
+    ArgAction, ArgMatches, Error, FromArgMatches, Parser, ValueEnum,
+    builder::{TypedValueParser, ValueParserFactory},
+    error::ErrorKind,
+    value_parser,
 };
 use lexer::{BlobId, IdentId, StaticInterner, Token};
 use memchr::memchr;

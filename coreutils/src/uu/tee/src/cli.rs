@@ -5,7 +5,7 @@
 
 // spell-checker:ignore nopipe
 
-use clap::{builder::PossibleValue, Arg, ArgAction, Command};
+use clap::{Arg, ArgAction, Command, builder::PossibleValue};
 use std::ffi::OsString;
 use uucore::parser::shortcut_value_parser::ShortcutValueParser;
 

@@ -864,8 +864,8 @@ mod tests {
     use filetime::FileTime;
 
     use crate::{
-        determine_atime_mtime_change, error::TouchError, touch, uu_app,
-        ChangeTimes, Options, Source,
+        ChangeTimes, Options, Source, determine_atime_mtime_change,
+        error::TouchError, touch, uu_app,
     };
 
     use uucore::locale;

@@ -5,17 +5,17 @@
 
 use std::vec::Vec;
 
-use bumpalo::{collections::CollectIn, Bump};
+use bumpalo::{Bump, collections::CollectIn};
 use lexer::{BlobId, StaticInterner};
 use proptest::prelude::*;
 
 use crate::{
+    ArrayPlace, Ast, Body, ExprNode, MetaId, Place, Rule,
     ast::{
         Atom, BinaryOperator, BinaryPlaceOperator, Command, Expr,
         Identifier, RulePattern, SimpleStatement, Statement,
         UnaryOperator, Variable,
-    }, ArrayPlace, Ast, Body, ExprNode, MetaId, Place,
-    Rule,
+    },
 };
 
 /// Owned, lifetime-free description of a program fragment for property testing.

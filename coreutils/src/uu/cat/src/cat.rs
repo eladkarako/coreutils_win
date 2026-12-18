@@ -11,13 +11,13 @@ use crate::platform::is_safe_overwrite;
 use clap::{Arg, ArgAction, Command};
 use memchr::memchr2;
 use std::ffi::OsString;
-use std::fs::{metadata, File};
+use std::fs::{File, metadata};
 use std::io::{self, BufWriter, ErrorKind, IsTerminal, Read, Write};
 use std::sync::mpsc;
 use std::thread;
 
 use uucore::display::Quotable;
-use uucore::error::{strip_errno, UResult};
+use uucore::error::{UResult, strip_errno};
 use uucore::translate;
 use uucore::{fast_inc::fast_inc_one, format_usage};
 
@@ -525,7 +525,9 @@ fn print_unbuffered<R: FdReadable + Send>(
                         .map_err(CatError::Write)?;
                     // cannot use rustix::io on Windows
                     // really bad workaround for unbuffered write <https://github.com/uutils/coreutils/issues/12188>
-                    stdout.flush().map_err(CatError::Write)?;
+                    stdout
+                        .flush()
+                        .map_err(CatError::Write)?;
                 }
                 Err(e) if e.kind() != ErrorKind::Interrupted => {
                     return Err(e.into());
@@ -554,8 +556,7 @@ fn print_unbuffered<R: FdReadable + Send>(
                             return;
                         }
                     }
-                    Err(e)
-                        if e.kind() == ErrorKind::Interrupted => {}
+                    Err(e) if e.kind() == ErrorKind::Interrupted => {}
                     Err(e) => {
                         let _ = chunk_tx.send(Err(e));
                         return;
@@ -577,7 +578,9 @@ fn print_unbuffered<R: FdReadable + Send>(
                 .map_err(CatError::Write)?;
             // cannot use rustix::io on Windows
             // really bad workaround for unbuffered write <https://github.com/uutils/coreutils/issues/12188>
-            stdout.flush().map_err(CatError::Write)?;
+            stdout
+                .flush()
+                .map_err(CatError::Write)?;
             let _ = recycle_tx.send(chunk);
         }
         Ok(())
@@ -833,7 +836,7 @@ fn handle_broken_pipe(error: &io::Error) {
 
 #[cfg(test)]
 mod tests {
-    use std::io::{stdout, BufWriter};
+    use std::io::{BufWriter, stdout};
 
     #[test]
     fn test_write_tab_to_end_with_newline() {

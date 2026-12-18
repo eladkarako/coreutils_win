@@ -8,7 +8,7 @@ use std::cell::{OnceCell, RefCell};
 use std::ffi::OsString;
 use std::fs::File;
 use std::io::{
-    self, stdin, stdout, BufRead, BufReader, Read, Stdin, Write,
+    self, BufRead, BufReader, Read, Stdin, Write, stdin, stdout,
 };
 use std::iter::Cycle;
 use std::path::Path;
@@ -180,9 +180,8 @@ fn paste(
                             InputSource::Prefetched(receiver, name),
                         );
                     } else {
-                        input_source_vec.push(InputSource::File(
-                            reader, name,
-                        ));
+                        input_source_vec
+                            .push(InputSource::File(reader, name));
                     }
                 }
             }
@@ -221,7 +220,9 @@ enum OpenedInput {
 impl OpenedInput {
     fn into_input_source(self) -> InputSource {
         match self {
-            Self::File(reader, name) => InputSource::File(reader, name),
+            Self::File(reader, name) => {
+                InputSource::File(reader, name)
+            }
             Self::StandardInput(stdin) => {
                 InputSource::StandardInput(stdin)
             }

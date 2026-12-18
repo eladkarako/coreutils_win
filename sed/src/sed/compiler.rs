@@ -19,7 +19,7 @@ use crate::sed::delimited_parser::{
     parse_transliteration_for_mode, push_script_char,
 };
 use crate::sed::error_handling::{
-    compilation_error, semantic_error, ScriptLocation,
+    ScriptLocation, compilation_error, semantic_error,
 };
 use crate::sed::fast_regex::Regex;
 use crate::sed::named_reader::NamedReader;

@@ -10,17 +10,17 @@ use crate::util_name;
 use std::ffi::OsStr;
 use std::fmt::Display;
 use std::fs::File;
-use std::io::{self, stderr, stdin, BufReader, Read, Write};
+use std::io::{self, BufReader, Read, Write, stderr, stdin};
 
 use os_display::Quotable;
 
 use crate::checksum::{
-    digest_reader, parse_blake_length, unescape_filename, AlgoKind, BlakeLength,
-    ChecksumError, HashLength, ReadingMode, ShaLength,
-    SizedAlgoKind, Xxh3Length,
+    AlgoKind, BlakeLength, ChecksumError, HashLength, ReadingMode,
+    ShaLength, SizedAlgoKind, Xxh3Length, digest_reader,
+    parse_blake_length, unescape_filename,
 };
 use crate::error::{
-    strip_errno, FromIo, UError, UResult, USimpleError,
+    FromIo, UError, UResult, USimpleError, strip_errno,
 };
 use crate::io::stdout_line;
 use crate::quoting_style::locale_aware_shell_escape;

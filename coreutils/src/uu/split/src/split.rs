@@ -15,27 +15,27 @@ mod platform;
 
 mod strategy;
 
-use crate::cli::options;
 use crate::cli::ARG_INPUT;
 use crate::cli::ARG_PREFIX;
+use crate::cli::options;
 
 pub use crate::cli::uu_app;
 use crate::filenames::{FilenameIterator, Suffix, SuffixError};
 use crate::platform::Writer;
 use crate::strategy::{NumberType, Strategy, StrategyError};
-use clap::{parser::ValueSource, ArgMatches};
+use clap::{ArgMatches, parser::ValueSource};
 use std::ffi::{OsStr, OsString};
-use std::fs::{metadata, File};
+use std::fs::{File, metadata};
 use std::io;
 use std::io::{
-    stdin, BufRead, BufReader, ErrorKind, Read, Seek, SeekFrom,
-    Write,
+    BufRead, BufReader, ErrorKind, Read, Seek, SeekFrom, Write,
+    stdin,
 };
 use std::path::Path;
 use uucore::display::Quotable;
 use uucore::error::{
-    set_exit_code, strip_errno, FromIo, UResult, USimpleError,
-    UUsageError,
+    FromIo, UResult, USimpleError, UUsageError, set_exit_code,
+    strip_errno,
 };
 use uucore::parser::parse_size::parse_size_u64;
 use uucore::translate;
@@ -373,30 +373,29 @@ impl Settings {
         // defaults to '\n' - newline character
         // If the same separator (the same value) was used multiple times - `split` should NOT fail
         // If the separator was used multiple times but with different values (not all values are the same) - `split` should fail
-        let separator = match matches
-            .get_many::<String>(options::SEPARATOR)
-        {
-            Some(mut sep_values) => {
-                let first = sep_values.next().unwrap(); // it is safe to just unwrap here since Clap should not return empty ValuesRef<'_,String> in the option from get_many() call
-                if !sep_values.all(|s| s == first) {
-                    return Err(
-                        SettingsError::MultipleSeparatorCharacters,
-                    );
-                }
-                match first.as_str() {
-                    "\\0" => b'\0',
-                    s if s.len() == 1 => s.as_bytes()[0],
-                    s => {
+        let separator =
+            match matches.get_many::<String>(options::SEPARATOR) {
+                Some(mut sep_values) => {
+                    let first = sep_values.next().unwrap(); // it is safe to just unwrap here since Clap should not return empty ValuesRef<'_,String> in the option from get_many() call
+                    if !sep_values.all(|s| s == first) {
                         return Err(
-                            SettingsError::MultiCharacterSeparator(
-                                s.to_string(),
-                            ),
+                            SettingsError::MultipleSeparatorCharacters,
                         );
                     }
+                    match first.as_str() {
+                        "\\0" => b'\0',
+                        s if s.len() == 1 => s.as_bytes()[0],
+                        s => {
+                            return Err(
+                                SettingsError::MultiCharacterSeparator(
+                                    s.to_string(),
+                                ),
+                            );
+                        }
+                    }
                 }
-            }
-            None => b'\n',
-        };
+                None => b'\n',
+            };
 
         let io_blksize: Option<u64> = if let Some(s) =
             matches.get_one::<String>(options::IO_BLKSIZE)
@@ -768,10 +767,9 @@ impl ByteChunkWriter<'_> {
         // One block under the consumer's feet, one being filled by the reader.
         const BUFFERS: usize = 2;
 
-        let (block_tx, block_rx) =
-            mpsc::sync_channel::<io::Result<(Vec<u8>, usize)>>(
-                BUFFERS - 1,
-            );
+        let (block_tx, block_rx) = mpsc::sync_channel::<
+            io::Result<(Vec<u8>, usize)>,
+        >(BUFFERS - 1);
         let (recycle_tx, recycle_rx) =
             mpsc::sync_channel::<Vec<u8>>(BUFFERS);
 
@@ -787,7 +785,8 @@ impl ByteChunkWriter<'_> {
                     match reader.read(&mut buf) {
                         Ok(0) => return,
                         Ok(len) => {
-                            if block_tx.send(Ok((buf, len))).is_err() {
+                            if block_tx.send(Ok((buf, len))).is_err()
+                            {
                                 return;
                             }
                         }
@@ -812,7 +811,10 @@ impl ByteChunkWriter<'_> {
     }
 
     /// Split one block of input across as many chunks as it spans.
-    fn write_block(&mut self, mut buf: &[u8]) -> io::Result<()> {
+    fn write_block(
+        &mut self,
+        mut buf: &[u8],
+    ) -> io::Result<()> {
         // If the length of `buf` exceeds the number of bytes remaining
         // in the current chunk, we will need to write to multiple
         // different underlying writers. In that case, each iteration of
@@ -828,7 +830,8 @@ impl ByteChunkWriter<'_> {
 
                 // Increment the chunk number, reset the number of bytes remaining, and instantiate the new underlying writer.
                 self.num_chunks_written += 1;
-                self.num_bytes_remaining_in_current_chunk = self.chunk_size;
+                self.num_bytes_remaining_in_current_chunk =
+                    self.chunk_size;
 
                 // Allocate the new file, since at this point we know there are bytes to be written to it.
                 let filename =
@@ -865,7 +868,8 @@ impl ByteChunkWriter<'_> {
             // Conversion to usize is safe because we checked that
             // self.num_bytes_remaining_in_current_chunk is lower than
             // n, which is already usize.
-            let i = self.num_bytes_remaining_in_current_chunk as usize;
+            let i =
+                self.num_bytes_remaining_in_current_chunk as usize;
             self.write_chunk(&buf[..i])?;
             self.num_bytes_remaining_in_current_chunk = 0;
 

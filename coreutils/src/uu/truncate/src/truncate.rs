@@ -7,7 +7,7 @@
 
 use clap::{Arg, ArgAction, Command};
 use std::ffi::OsString;
-use std::fs::{metadata, Metadata, OpenOptions};
+use std::fs::{Metadata, OpenOptions, metadata};
 use std::io::{self, ErrorKind, Seek, SeekFrom};
 
 use std::path::Path;
@@ -19,8 +19,8 @@ use uucore::show_if_err;
 use uucore::translate;
 
 use uucore::parser::parse_size::{
-    allow_list_with_all_suffixes, size_offset, ParseSizeError,
-    Parser,
+    ParseSizeError, Parser, allow_list_with_all_suffixes,
+    size_offset,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -336,25 +336,27 @@ fn file_truncate(
     // 2. The size of the file to be truncated if no reference has been provided.
     let actual_reference_size = reference_size.unwrap_or(file_size);
 
-    let mode =
-        if io_blocks {
-            let factor =
-                io_block_size(path, file_metadata.as_ref().ok());
+    let mode = if io_blocks {
+        let factor =
+            io_block_size(path, file_metadata.as_ref().ok());
 
-            mode.scaled_by(factor).map_err(|error| match error {
+        mode.scaled_by(factor)
+            .map_err(|error| match error {
                 SizeCalculationError::Overflow => USimpleError::new(
                     1,
                     translate!(
-                    "truncate-error-io-block-mul-overflow",
-                    "num" => mode.value(),
-                    "factor" => factor
+                        "truncate-error-io-block-mul-overflow",
+                        "num" => mode.value(),
+                        "factor" => factor
+                    ),
                 ),
-                ),
-                SizeCalculationError::DivisionByZero => unreachable!(),
+                SizeCalculationError::DivisionByZero => {
+                    unreachable!()
+                }
             })?
-        } else {
-            mode.clone()
-        };
+    } else {
+        mode.clone()
+    };
 
     let truncate_size = mode
         .to_size(actual_reference_size)
@@ -548,9 +550,9 @@ fn parse_mode_and_size(
 
 #[cfg(test)]
 mod tests {
-    use crate::parse_mode_and_size;
     use crate::SizeCalculationError;
     use crate::TruncateMode;
+    use crate::parse_mode_and_size;
     use crate::{is_modifier, size_offset};
 
     /// The offset a caret counts has to be the one the parser skipped, or the

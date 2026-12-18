@@ -47,16 +47,16 @@ use crate::multifile_reader::{
 };
 use crate::output_info::OutputInfo;
 use crate::parse_formats::{
-    parse_format_flags, ParsedFormatterItemInfo,
+    ParsedFormatterItemInfo, parse_format_flags,
 };
-use crate::parse_inputs::{parse_inputs, CommandLineInputs};
+use crate::parse_inputs::{CommandLineInputs, parse_inputs};
 use crate::parse_nrofbytes::{parse_number_of_bytes, parse_width};
 use crate::partial_reader::PartialReader;
 use crate::peek_reader::{PeekRead, PeekReader};
 use crate::prn_char::format_ascii_dump;
 use crate::prn_int::FORMAT_ITEM_OCT16;
 use clap::ArgAction;
-use clap::{parser::ValueSource, Arg, ArgMatches, Command};
+use clap::{Arg, ArgMatches, Command, parser::ValueSource};
 use std::ffi::OsString;
 use uucore::diagnostics::OptionValue;
 use uucore::display::Quotable;

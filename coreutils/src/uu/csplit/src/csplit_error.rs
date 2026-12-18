@@ -6,7 +6,7 @@
 use std::io;
 use std::ops::Range;
 use uucore::display::Quotable;
-use uucore::error::{strip_errno, UError};
+use uucore::error::{UError, strip_errno};
 use uucore::translate;
 
 /// Where inside a pattern operand the caret belongs, and what to write under

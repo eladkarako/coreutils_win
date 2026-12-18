@@ -1686,19 +1686,17 @@ fn test_create_gzip_archive() {
         .succeeds()
         .no_output();
 
-    let mut decoder = flate2::read::GzDecoder::new(
-        Cursor::new(at.read_bytes("archive.tar.gz")),
-    );
+    let mut decoder = flate2::read::GzDecoder::new(Cursor::new(
+        at.read_bytes("archive.tar.gz"),
+    ));
     let mut decoded = Vec::new();
     Read::read_to_end(&mut decoder, &mut decoded).unwrap();
 
-    let mut archive =
-        tar_crate::Archive::new(Cursor::new(decoded));
+    let mut archive = tar_crate::Archive::new(Cursor::new(decoded));
     let mut entries = archive.entries().unwrap();
     let mut entry = entries.next().unwrap().unwrap();
     let mut contents = String::new();
-    Read::read_to_string(&mut entry, &mut contents)
-        .unwrap();
+    Read::read_to_string(&mut entry, &mut contents).unwrap();
 
     assert_eq!(entry.path().unwrap().to_str(), Some("file1.txt"));
     assert_eq!(contents, "test content");

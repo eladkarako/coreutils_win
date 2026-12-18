@@ -36,8 +36,8 @@
 //! - `%^B`: Month name in uppercase (JUNE)
 //! - `%+4C`: Century with sign, padded to 4 characters (+019)
 
-use jiff::fmt::strtime::{BrokenDownTime, Config, PosixCustom};
 use jiff::ZonedDateTime;
+use jiff::fmt::strtime::{BrokenDownTime, Config, PosixCustom};
 use std::fmt;
 use uucore::translate;
 

@@ -12,7 +12,7 @@ use memchr::memmem;
 use memmap2::Mmap;
 use std::ffi::{OsStr, OsString};
 use std::io::{
-    stdin, stdout, BufWriter, Read, Seek, SeekFrom, Write,
+    BufWriter, Read, Seek, SeekFrom, Write, stdin, stdout,
 };
 use std::{fs::File, path::Path};
 
@@ -287,9 +287,10 @@ fn file_tac(
     let Ok(mut end) = file.seek(SeekFrom::End(0)) else {
         // Not seekable: this input has to be read into memory after all.
         let mut contents = Vec::new();
-        file.read_to_end(&mut contents).map_err(|e| {
-            TacError::ReadError(filename.to_os_string(), e)
-        })?;
+        file.read_to_end(&mut contents)
+            .map_err(|e| {
+                TacError::ReadError(filename.to_os_string(), e)
+            })?;
         return buffer_tac_bytes(&contents, before, &[separator])
             .map_err(TacError::WriteError);
     };
@@ -303,12 +304,14 @@ fn file_tac(
     while end > 0 {
         let take = end.min(BLOCK_SIZE as u64) as usize;
         let start = end - take as u64;
-        file.seek(SeekFrom::Start(start)).map_err(|e| {
-            TacError::ReadError(filename.to_os_string(), e)
-        })?;
-        file.read_exact(&mut buf[..take]).map_err(|e| {
-            TacError::ReadError(filename.to_os_string(), e)
-        })?;
+        file.seek(SeekFrom::Start(start))
+            .map_err(|e| {
+                TacError::ReadError(filename.to_os_string(), e)
+            })?;
+        file.read_exact(&mut buf[..take])
+            .map_err(|e| {
+                TacError::ReadError(filename.to_os_string(), e)
+            })?;
         let block = &buf[..take];
 
         let mut following = take;
@@ -316,10 +319,10 @@ fn file_tac(
         for i in memchr::memrchr_iter(separator, block) {
             let line_start = if before { i } else { i + 1 };
             out.write_all(&block[line_start..following])
-                .map_err(TacError::WriteError)?;
+               .map_err(TacError::WriteError)?;
             if !emitted {
                 out.write_all(&carry)
-                    .map_err(TacError::WriteError)?;
+                   .map_err(TacError::WriteError)?;
                 carry.clear();
                 emitted = true;
             }
@@ -336,8 +339,9 @@ fn file_tac(
     }
 
     out.write_all(&carry)
-        .map_err(TacError::WriteError)?;
-    out.flush().map_err(TacError::WriteError)
+       .map_err(TacError::WriteError)?;
+    out.flush()
+       .map_err(TacError::WriteError)
 }
 
 /// Make the regex flavor compatible with `regex` crate
@@ -517,7 +521,9 @@ fn tac(
         let result = if let Some(ref pattern) = maybe_pattern {
             let mut contents = Vec::new();
             match file.read_to_end(&mut contents) {
-                Ok(_) => buffer_tac_regex(&contents, pattern, before),
+                Ok(_) => {
+                    buffer_tac_regex(&contents, pattern, before)
+                }
                 Err(e) => {
                     show!(TacError::ReadError(filename.clone(), e));
                     continue;

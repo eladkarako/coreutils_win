@@ -7,7 +7,7 @@ use std::{
     env::var_os,
     error::Error,
     fmt::Display,
-    io::{stderr, IsTerminal},
+    io::{IsTerminal, stderr},
     path::Path,
     rc::Rc,
     sync::LazyLock,

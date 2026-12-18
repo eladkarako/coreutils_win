@@ -12,7 +12,7 @@ use uu_checksum_common::{
 };
 
 use uucore::checksum::validate::ChecksumTool;
-use uucore::checksum::{parse_blake_length, AlgoKind, BlakeLength};
+use uucore::checksum::{AlgoKind, BlakeLength, parse_blake_length};
 use uucore::error::UResult;
 use uucore::translate;
 

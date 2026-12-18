@@ -7,25 +7,25 @@
 
 use crate::errors::NumfmtError;
 use crate::format::{
-    escape_line, write_formatted_with_delimiter, write_formatted_with_whitespace,
-    write_unconverted_with_whitespace, FormatScratch,
-    WriteError,
+    FormatScratch, WriteError, escape_line,
+    write_formatted_with_delimiter, write_formatted_with_whitespace,
+    write_unconverted_with_whitespace,
 };
 use crate::options::{
-    FormatOptions, InvalidModes, NumfmtOptions, OptionValueError, ParseError, RoundMethod,
-    TransformOptions, DEBUG, DELIMITER, FIELD,
-    FIELD_DEFAULT, FORMAT, FROM, FROM_DEFAULT, FROM_UNIT, FROM_UNIT_DEFAULT,
-    GROUPING, HEADER, HEADER_DEFAULT, INVALID, NUMBER,
-    PADDING, ROUND, SUFFIX, TO, TO_DEFAULT, TO_UNIT,
-    TO_UNIT_DEFAULT, UNIT_SEPARATOR, ZERO_TERMINATED,
+    DEBUG, DELIMITER, FIELD, FIELD_DEFAULT, FORMAT, FROM,
+    FROM_DEFAULT, FROM_UNIT, FROM_UNIT_DEFAULT, FormatOptions,
+    GROUPING, HEADER, HEADER_DEFAULT, INVALID, InvalidModes, NUMBER,
+    NumfmtOptions, OptionValueError, PADDING, ParseError, ROUND,
+    RoundMethod, SUFFIX, TO, TO_DEFAULT, TO_UNIT, TO_UNIT_DEFAULT,
+    TransformOptions, UNIT_SEPARATOR, ZERO_TERMINATED,
 };
 use crate::units::{Result, Unit};
 use clap::{
-    builder::ValueParser, parser::ValueSource, Arg, ArgAction, ArgMatches,
-    Command,
+    Arg, ArgAction, ArgMatches, Command, builder::ValueParser,
+    parser::ValueSource,
 };
 use std::ffi::OsString;
-use std::io::{stderr, BufRead, BufWriter, IsTerminal, Write};
+use std::io::{BufRead, BufWriter, IsTerminal, Write, stderr};
 use std::str::FromStr;
 
 use uucore::display::Quotable;
@@ -839,9 +839,9 @@ mod tests {
     use uucore::error::get_exit_code;
 
     use super::{
-        handle_args, handle_buffer, parse_unit_size, parse_unit_size_suffix,
-        FormatOptions, InvalidModes, NumfmtOptions, Range, RoundMethod,
-        TransformOptions, Unit, FROM_UNIT,
+        FROM_UNIT, FormatOptions, InvalidModes, NumfmtOptions,
+        Range, RoundMethod, TransformOptions, Unit, handle_args,
+        handle_buffer, parse_unit_size, parse_unit_size_suffix,
     };
     use std::io::{BufReader, Error, ErrorKind, Read};
 

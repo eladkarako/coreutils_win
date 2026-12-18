@@ -10,7 +10,7 @@ use std::env;
 use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::fs::File;
-use std::io::{stdout, BufRead, BufReader, ErrorKind, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Write, stdout};
 use std::path::Path;
 
 use clap::{Arg, ArgAction, Command};
@@ -19,7 +19,7 @@ use uucore::colors::{
 };
 use uucore::display::Quotable;
 use uucore::error::{
-    strip_errno, FromIo, UResult, USimpleError, UUsageError,
+    FromIo, UResult, USimpleError, UUsageError, strip_errno,
 };
 use uucore::translate;
 

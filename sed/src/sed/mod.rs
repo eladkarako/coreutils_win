@@ -38,7 +38,7 @@ use crate::sed::command::{
 use crate::sed::compiler::compile;
 use crate::sed::processor::process_all_files;
 use crate::sed::script_line_provider::ScriptValue;
-use clap::{arg, Arg, ArgMatches, Command};
+use clap::{Arg, ArgMatches, Command, arg};
 use std::collections::HashMap;
 use std::env;
 use std::ffi::OsString;
@@ -459,14 +459,15 @@ fn build_context(
 mod tests {
     use super::*;
     // Allows access to private functions/items in this module
-        use rstest::rstest;
+    use rstest::rstest;
 
     // get_scripts_files
 
     // Helper function for supplying arguments
     fn get_test_matches(args: &[&str]) -> ArgMatches {
-        uu_app()
-            .get_matches_from(std::iter::once(&"myapp").chain(args.iter()))
+        uu_app().get_matches_from(
+            std::iter::once(&"myapp").chain(args.iter()),
+        )
     }
 
     #[rstest]

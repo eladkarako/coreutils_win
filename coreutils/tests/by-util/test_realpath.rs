@@ -438,7 +438,6 @@ fn test_relative_base_not_prefix_of_relative_to() {
     result.stdout_matches(
         &Regex::new(r"^.*:\\usr\n.*:\\usr\\local\n$").unwrap(),
     );
-
 }
 
 #[test]

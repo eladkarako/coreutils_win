@@ -238,7 +238,8 @@ pub fn is_integer_literal(s: &str) -> bool {
 /// match the utility (a renamed binary, for example) and would otherwise leave
 /// only the shared messages in place.
 pub fn setup_localization(p: &str) -> Result<(), LocalizationError> {
-    if LOCALIZED_UTIL.with_borrow(|util| util.as_deref() == Some(p)) {
+    if LOCALIZED_UTIL.with_borrow(|util| util.as_deref() == Some(p))
+    {
         return Ok(());
     }
 
@@ -251,7 +252,8 @@ pub fn setup_localization(p: &str) -> Result<(), LocalizationError> {
     let bundle = create_english_bundle(p)?;
     LOCALIZER
         .with_borrow_mut(|slot| *slot = Some(Localizer { bundle }));
-    LOCALIZED_UTIL.with_borrow_mut(|util| *util = Some(p.to_string()));
+    LOCALIZED_UTIL
+        .with_borrow_mut(|util| *util = Some(p.to_string()));
     Ok(())
 }
 

@@ -7,16 +7,16 @@
 
 //! library ~ (core/bundler file)
 
-// This tree is Windows-only. Building it for another family would compile a
-// mixture of Windows modules and dead fallbacks, so fail early instead.
-#[cfg(not(windows))]
-compile_error!("uucore only supports Windows targets; build for *-pc-windows-msvc");
-
-// #![deny(missing_docs)] //TODO: enable this
-
 // * feature-gated external crates (re-shared as public internal modules)
 #[cfg(feature = "libc")]
-pub extern crate libc;
+pub extern crate libc; // This tree is Windows-only. Building it for another family would compile a
+// mixture of Windows modules and dead fallbacks, so fail early instead.
+#[cfg(not(windows))]
+compile_error!(
+    "uucore only supports Windows targets; build for *-pc-windows-msvc"
+);
+
+// #![deny(missing_docs)] //TODO: enable this
 
 //## internal modules
 
@@ -137,7 +137,7 @@ use std::ffi::{OsStr, OsString};
 use std::io::{BufRead, BufReader};
 
 use std::str::Utf8Chunk;
-use std::sync::{atomic::Ordering, LazyLock, OnceLock};
+use std::sync::{LazyLock, OnceLock, atomic::Ordering};
 use std::{iter, str};
 
 pub fn get_canonical_util_name(util_name: &str) -> &str {

@@ -649,7 +649,6 @@ fn test_locate_entry_with_glob_metachars() {
     // the count must agree with the listing: the directory and the file inside it
     assert_eq!(locate(&["-c", "archive"]).trim(), "2");
     assert_eq!(locate(&["-c", "plain"]).trim(), "2");
-
 }
 
 #[test]

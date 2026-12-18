@@ -40,7 +40,6 @@ use std::fmt;
 use std::io::{BufWriter, Stdout, Write};
 use uucore::error::UResult;
 
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BytePosition {
     pub start: usize,

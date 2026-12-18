@@ -7,14 +7,14 @@
 
 //! Utilities for formatting numbers in various formats
 
-use bigdecimal::num_bigint::ToBigInt;
 use bigdecimal::BigDecimal;
+use bigdecimal::num_bigint::ToBigInt;
 use num_traits::{Signed, Zero};
 use std::cmp::min;
 use std::io::Write;
 
 use super::spec::{CanAsterisk, Length, Spec};
-use super::{check_precision, ExtendedBigDecimal, FormatError};
+use super::{ExtendedBigDecimal, FormatError, check_precision};
 
 pub trait Formatter<T> {
     fn fmt(

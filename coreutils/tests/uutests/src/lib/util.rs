@@ -21,7 +21,7 @@ use pretty_assertions::assert_eq;
 use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::ffi::{OsStr, OsString};
-use std::fs::{self, hard_link, remove_file, File, OpenOptions};
+use std::fs::{self, File, OpenOptions, hard_link, remove_file};
 use std::io::{self, BufWriter, Read, Result, Write};
 
 use std::os::windows::fs::{symlink_dir, symlink_file};
@@ -29,7 +29,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::rc::Rc;
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::thread::{sleep, JoinHandle};
+use std::thread::{JoinHandle, sleep};
 use std::time::{Duration, Instant};
 use std::{env, hint, mem, thread};
 use tempfile::{Builder, TempDir};
@@ -1582,7 +1582,6 @@ impl AtPath {
             s
         }
     }
-
 }
 
 /// An environment for running a single uutils test case, serves three functions:
@@ -1600,8 +1599,8 @@ pub struct TestScenario {
 
 impl TestScenario {
     pub fn new<T>(util_name: T) -> Self
-    where
-        T: AsRef<str>,
+        where
+            T: AsRef<str>,
     {
         let tmpd = Rc::new(TempDir::new().unwrap());
         println!("bin: {:?}", get_tests_binary!());
@@ -1618,7 +1617,10 @@ impl TestScenario {
         if fs::metadata(&fixture_path_builder)
             .is_ok_and(|m| m.is_dir())
         {
-            recursive_copy(&fixture_path_builder, &ts.fixtures.subdir)
+            recursive_copy(
+                &fixture_path_builder,
+                &ts.fixtures.subdir,
+            )
                 .unwrap();
         }
         ts
@@ -1996,7 +1998,8 @@ impl UCommand {
         }
         cmd_env.extend(self.env_vars.iter().cloned());
 
-        let mut command = Command::new(self.bin_path.as_ref().unwrap());
+        let mut command =
+            Command::new(self.bin_path.as_ref().unwrap());
         command.args(&self.args);
         command.current_dir(&work_dir);
         command.env_clear();
@@ -3297,5 +3300,4 @@ mod tests {
         let positive = regex::Regex::new(".*likely.*").unwrap();
         res.stdout_does_not_match(&positive);
     }
-
 }

@@ -5,7 +5,7 @@
 
 use clap::{Arg, ArgAction, Command};
 use std::ffi::{OsStr, OsString};
-use std::io::{stdout, Write as _};
+use std::io::{Write as _, stdout};
 
 use uucore::error::{UResult, UUsageError};
 use uucore::format_usage;

@@ -10,8 +10,7 @@
 //! File generation up to 1 GB is really fast, Benchmarking above 100 MB takes very long.
 
 /// Generate test files with these sizes in KB.
-const FILE_SIZE_KILO_BYTES: [u64; 4] =
-    [100, MB, 10 * MB, 25 * MB];
+const FILE_SIZE_KILO_BYTES: [u64; 4] = [100, MB, 10 * MB, 25 * MB];
 // const FILE_SIZE_KILO_BYTES: [u64; 3] = [100, 1 * MB, 5 * MB];
 // Empty String to use TempDir (files will be removed after test) or specify dir to keep generated files
 const TEMP_DIR: &str = "";
@@ -29,7 +28,10 @@ mod diffutils_cmp {
 
     #[cfg(not(codspeed))]
     use crate::binary;
-    use crate::{prepare::{get_context, str_to_options}, FILE_SIZE_KILO_BYTES};
+    use crate::{
+        FILE_SIZE_KILO_BYTES,
+        prepare::{get_context, str_to_options},
+    };
 
     #[divan::bench(args = FILE_SIZE_KILO_BYTES)]
     fn cmp_compare_files_equal(
@@ -118,7 +120,10 @@ mod diffutils_diff {
 
     #[cfg(not(codspeed))]
     use crate::binary;
-    use crate::{prepare::{str_to_options, get_context}, FILE_SIZE_KILO_BYTES, MB};
+    use crate::{
+        FILE_SIZE_KILO_BYTES, MB,
+        prepare::{get_context, str_to_options},
+    };
     use diffutilslib::{normal_diff, params};
     use divan::Bencher;
 
@@ -221,7 +226,9 @@ mod parser {
     #[allow(clippy::unused_peekable)]
     fn cmp_parser(bencher: Bencher) {
         let cmd = "cmd file_1.txt file_2.txt -bl n10M --ignore-initial=100KiB:1MiB";
-        let args = str_to_options(cmd).into_iter().peekable();
+        let args = str_to_options(cmd)
+            .into_iter()
+            .peekable();
         bencher
             .with_inputs(|| args.clone())
             .bench_values(|data| black_box(cmp::parse_params(data)));
@@ -241,7 +248,9 @@ mod parser {
     #[allow(clippy::unused_peekable)]
     fn diff_parser(bencher: Bencher) {
         let cmd = "diff file_1.txt file_2.txt -s --brief --expand-tabs --width=100";
-        let args = str_to_options(cmd).into_iter().peekable();
+        let args = str_to_options(cmd)
+            .into_iter()
+            .peekable();
         bencher
             .with_inputs(|| args.clone())
             .bench_values(|data| {

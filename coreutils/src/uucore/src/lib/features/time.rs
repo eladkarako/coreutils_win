@@ -7,9 +7,9 @@
 
 //! Set of functions related to time handling
 
-use jiff::fmt::strtime::{BrokenDownTime, Config};
-use jiff::fmt::StdIoWrite;
 use jiff::ZonedDateTime;
+use jiff::fmt::StdIoWrite;
+use jiff::fmt::strtime::{BrokenDownTime, Config};
 use std::io::Write;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -99,7 +99,7 @@ pub fn format_system_time<W: Write>(
 #[cfg(test)]
 mod tests {
     use crate::time::{
-        format_system_time, FormatSystemTimeFallback,
+        FormatSystemTimeFallback, format_system_time,
     };
     use std::time::{Duration, UNIX_EPOCH};
 
@@ -139,8 +139,7 @@ mod tests {
     // Test that very large (positive or negative) lead to just the timestamp being printed.
     #[test]
     fn test_large_system_time() {
-        let time =
-            UNIX_EPOCH + Duration::from_hours(18824454497712);
+        let time = UNIX_EPOCH + Duration::from_hours(18824454497712);
         let mut out = Vec::new();
         format_system_time(
             &mut out,
@@ -154,8 +153,7 @@ mod tests {
             "67768036191763200"
         );
 
-        let time =
-            UNIX_EPOCH - Duration::from_hours(18824455811688);
+        let time = UNIX_EPOCH - Duration::from_hours(18824455811688);
         let mut out = Vec::new();
         format_system_time(
             &mut out,

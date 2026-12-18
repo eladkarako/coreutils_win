@@ -14,10 +14,10 @@ use std::process;
 use uucore::diagnostics::OptionValue;
 use uucore::display::Quotable;
 use uucore::error::{
-    strip_errno, UResult, USimpleError, UUsageError,
+    UResult, USimpleError, UUsageError, strip_errno,
 };
 use uucore::format_usage;
-use uucore::parser::parse_size::{parse_size_u64, ParseSizeError};
+use uucore::parser::parse_size::{ParseSizeError, parse_size_u64};
 use uucore::translate;
 
 mod options {
@@ -35,7 +35,6 @@ mod options {
 
     pub const COMMAND: &str = "command";
 }
-
 
 enum BufferType {
     Default,

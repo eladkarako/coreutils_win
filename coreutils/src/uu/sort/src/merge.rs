@@ -23,8 +23,8 @@ use std::{
     process::{Child, ChildStdin, ChildStdout, Command, Stdio},
     rc::Rc,
     sync::mpsc::{
-        channel, sync_channel, Receiver, Sender, SyncSender,
-        TryRecvError,
+        Receiver, Sender, SyncSender, TryRecvError, channel,
+        sync_channel,
     },
     thread::{self, JoinHandle},
 };
@@ -33,10 +33,10 @@ use uucore::error::UResult;
 use uucore::fs::FileInformation;
 
 use crate::{
-    chunks::{self, Chunk, RecycledChunk}, current_open_fd_count, fd_soft_limit,
-    merge_compare,
-    open, tmp_dir::{TmpDirWrapper, TmpPath}, GlobalSettings, Output,
-    SortError,
+    GlobalSettings, Output, SortError,
+    chunks::{self, Chunk, RecycledChunk},
+    current_open_fd_count, fd_soft_limit, merge_compare, open,
+    tmp_dir::{TmpDirWrapper, TmpPath},
 };
 
 /// If the output file occurs in the input files as well, copy the contents of the output file

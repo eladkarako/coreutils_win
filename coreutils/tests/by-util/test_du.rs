@@ -543,7 +543,6 @@ fn test_du_soft_link() {
         let valid_sizes = ["4\tsubdir/links\n", "8\tsubdir/links\n"];
         assert_valid_size(s, &valid_sizes);
     }
-
 }
 
 #[test]
@@ -632,7 +631,6 @@ fn test_du_inodes() {
     result.stdout_contains("3\t.\\subdir\\links\n");
 
     result.stdout_contains("3\t.\n");
-
 }
 
 #[test]
@@ -692,7 +690,6 @@ fn test_du_inodes_with_count_links_all() {
         result_seq,
         ["1\td\\d", "1\td\\f", "1\td\\h", "4\td"]
     );
-
 }
 
 #[test]
@@ -1398,7 +1395,6 @@ fn test_du_total_time_atime_ctime() {
         .succeeds();
 
     result.stdout_only("1\t???\tfile\n1\t1970-01-01 00:00\ttotal\n");
-
 }
 
 #[cfg(feature = "touch")]
@@ -1920,7 +1916,6 @@ fn test_du_deduplicated_input_args() {
         .collect();
 
     assert_eq!(result_seq, ["1\td\\d", "3\td"]);
-
 }
 
 #[test]

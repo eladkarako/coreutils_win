@@ -401,10 +401,7 @@ fn lexer_test_unicode_escape_uppercase() {
 
 #[test]
 fn lexer_test_unicode_escape_single_digit() {
-    assert_eq!(
-        &lex(b"\"\\u9\"", false, false),
-        &[string(b"\t")]
-    );
+    assert_eq!(&lex(b"\"\\u9\"", false, false), &[string(b"\t")]);
 }
 
 #[test]

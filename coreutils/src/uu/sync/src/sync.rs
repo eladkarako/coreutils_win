@@ -7,7 +7,7 @@ use clap::{Arg, ArgAction, Command};
 use std::path::Path;
 use uucore::display::Quotable;
 use uucore::error::{
-    get_exit_code, set_exit_code, UResult, USimpleError,
+    UResult, USimpleError, get_exit_code, set_exit_code,
 };
 use uucore::format_usage;
 use uucore::show_error;

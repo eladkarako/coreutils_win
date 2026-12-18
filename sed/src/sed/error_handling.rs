@@ -13,7 +13,7 @@ use crate::sed::script_char_provider::ScriptCharProvider;
 use crate::sed::script_line_provider::ScriptLineProvider;
 
 use std::env;
-use std::io::{stderr, IsTerminal};
+use std::io::{IsTerminal, stderr};
 use std::rc::Rc;
 use std::sync::OnceLock;
 

@@ -7,7 +7,7 @@
 
 use clap::{Arg, ArgAction, Command};
 use std::ffi::OsString;
-use std::io::{stdout, ErrorKind, Write};
+use std::io::{ErrorKind, Write, stdout};
 
 use std::os::windows::process::CommandExt as _;
 use std::process;
@@ -20,7 +20,7 @@ use uucore::bindings::{
 use uucore::translate;
 use uucore::{
     display::Quotable,
-    error::{set_exit_code, UResult, UUsageError},
+    error::{UResult, UUsageError, set_exit_code},
     format_usage, show_error,
 };
 

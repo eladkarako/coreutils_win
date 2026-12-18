@@ -3,9 +3,9 @@
 // For the full copyright and license information, please view the LICENSE
 // file that was distributed with this source code.
 
-use clap::{builder::ValueParser, Arg, ArgAction, Command};
+use clap::{Arg, ArgAction, Command, builder::ValueParser};
 use std::ffi::OsString;
-use uucore::error::{strip_errno, UResult, USimpleError};
+use uucore::error::{UResult, USimpleError, strip_errno};
 use uucore::{format_usage, translate};
 
 #[path = "platform/portable.rs"]

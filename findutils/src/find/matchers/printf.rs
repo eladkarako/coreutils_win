@@ -7,7 +7,7 @@
 use std::borrow::Cow;
 use std::error::Error;
 use std::fs::{self, File};
-use std::io::{stderr, Write};
+use std::io::{Write, stderr};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -910,16 +910,23 @@ mod tests {
 
     use super::*;
     use crate::find::matchers::tests::get_dir_entry_for;
-    use crate::find::tests::fix_up_slashes;
     use crate::find::tests::FakeDependencies;
+    use crate::find::tests::fix_up_slashes;
 
     use std::os::windows::fs::{symlink_dir, symlink_file};
 
     /// Sets the modification time of `path` with the standard library API.
-    fn set_mtime(path: &Path, seconds: i64, nanos: u32) {
+    fn set_mtime(
+        path: &Path,
+        seconds: i64,
+        nanos: u32,
+    ) {
         let modified = SystemTime::UNIX_EPOCH
             + std::time::Duration::new(seconds as u64, nanos);
-        fs::set_times(path, fs::FileTimes::new().set_modified(modified))
+        fs::set_times(
+            path,
+            fs::FileTimes::new().set_modified(modified),
+        )
             .expect("set temp file mtime");
     }
 

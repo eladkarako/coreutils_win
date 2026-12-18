@@ -236,8 +236,6 @@ pub fn parse_escape_code(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     mod parse_unicode {
         use super::*;
 

@@ -291,7 +291,6 @@ fn quiet_match_overrides_file_error() {
     c.args(&["-qs", "x", "no-such-file"])
      .fails_with_code(2)
      .no_output();
-
 }
 
 #[test]

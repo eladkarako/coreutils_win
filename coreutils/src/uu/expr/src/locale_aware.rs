@@ -7,15 +7,15 @@ use std::cmp::Ordering;
 use std::collections::HashSet;
 
 use uucore::{
+    CharByte, IntoCharByteIterator,
     i18n::{
+        UEncoding,
         collator::{
-            locale_cmp, try_init_collator, AlternateHandling,
-            CollatorOptions,
+            AlternateHandling, CollatorOptions, locale_cmp,
+            try_init_collator,
         },
         get_locale_encoding,
-        UEncoding,
-    }, CharByte,
-    IntoCharByteIterator,
+    },
 };
 
 use crate::syntax_tree::{MaybeNonUtf8Str, MaybeNonUtf8String};

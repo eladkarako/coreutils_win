@@ -5,7 +5,7 @@
 
 // spell-checker:ignore bytestream
 
-use super::{str, Incomplete};
+use super::{Incomplete, str};
 use std::io::{self, BufRead};
 use uucore::translate;
 

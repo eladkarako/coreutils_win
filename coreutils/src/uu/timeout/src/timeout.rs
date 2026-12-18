@@ -19,7 +19,7 @@ use std::process::{self, Child, Stdio};
 use std::time::Duration;
 use uucore::display::Quotable;
 use uucore::error::{
-    strip_errno, UResult, USimpleError, UUsageError,
+    UResult, USimpleError, UUsageError, strip_errno,
 };
 use uucore::parser::parse_time;
 use uucore::process::{ChildExt, TimeoutRet};

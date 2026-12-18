@@ -9,7 +9,7 @@ use std::sync::atomic::AtomicBool;
 use std::{
     fs::File,
     path::PathBuf,
-    sync::{atomic::Ordering, Arc, LazyLock},
+    sync::{Arc, LazyLock, atomic::Ordering},
 };
 
 use parking_lot::Mutex;

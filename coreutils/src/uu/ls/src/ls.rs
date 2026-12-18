@@ -7,10 +7,10 @@
 // spell-checker:ignore nohash strtime clocale inode
 
 use clap::{
+    Arg, ArgAction, Command,
     builder::{
         NonEmptyStringValueParser, PossibleValue, ValueParser,
-    }, Arg, ArgAction,
-    Command,
+    },
 };
 use lscolors::Colorable;
 
@@ -23,7 +23,7 @@ use std::{
     cell::OnceCell,
     ffi::{OsStr, OsString},
     fs::{self, DirEntry, FileType, Metadata, ReadDir},
-    io::{stdout, BufWriter, ErrorKind, Stdout, Write},
+    io::{BufWriter, ErrorKind, Stdout, Write, stdout},
     ops::RangeInclusive,
     path::{Path, PathBuf},
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -31,11 +31,14 @@ use std::{
 
 use uucore::{
     display::Quotable,
-    error::{set_exit_code, strip_errno, UError, UResult},
+    error::{UError, UResult, set_exit_code, strip_errno},
     format_usage,
     fs::FileInformation,
     fsext::metadata_get_time,
-    i18n::collator::{compute_sort_key_utf8, is_initialized as collator_is_initialized},
+    i18n::collator::{
+        compute_sort_key_utf8,
+        is_initialized as collator_is_initialized,
+    },
     os_str_as_bytes_lossy,
     parser::shortcut_value_parser::ShortcutValueParser,
     quoting_style, show, translate,
@@ -52,7 +55,7 @@ mod display;
 
 pub mod output;
 
-pub use config::{options, Config};
+pub use config::{Config, options};
 
 pub use display::Format;
 
@@ -1704,7 +1707,8 @@ fn sort_entries(
                 entries.sort_unstable_by(|a, b| {
                     // The extension runs from the last dot, so ".", ".." and dotfiles have one too.
                     let [ext_a, ext_b] = [a, b].map(|p| {
-                        let name = p.display_name().as_encoded_bytes();
+                        let name =
+                            p.display_name().as_encoded_bytes();
                         &name[name
                             .iter()
                             .rposition(|&c| c == b'.')
@@ -1765,25 +1769,27 @@ fn sort_by_locale_key(
     entries: &mut Vec<PathData>,
     by_extension: bool,
 ) {
-    let mut keyed: Vec<(usize, Vec<u8>, PathData)> = std::mem::take(entries)
-        .into_par_iter()
-        .map(|entry| {
-            let mut key = Vec::with_capacity(32);
-            compute_sort_key_utf8(
-                os_str_as_bytes_lossy(entry.display_name()).as_ref(),
-                &mut key,
-            );
-            let name = entry.display_name().as_encoded_bytes();
-            let ext_start = if by_extension {
-                name.iter()
-                    .rposition(|&c| c == b'.')
-                    .unwrap_or(name.len())
-            } else {
-                name.len()
-            };
-            (ext_start, key, entry)
-        })
-        .collect();
+    let mut keyed: Vec<(usize, Vec<u8>, PathData)> =
+        std::mem::take(entries)
+            .into_par_iter()
+            .map(|entry| {
+                let mut key = Vec::with_capacity(32);
+                compute_sort_key_utf8(
+                    os_str_as_bytes_lossy(entry.display_name())
+                        .as_ref(),
+                    &mut key,
+                );
+                let name = entry.display_name().as_encoded_bytes();
+                let ext_start = if by_extension {
+                    name.iter()
+                        .rposition(|&c| c == b'.')
+                        .unwrap_or(name.len())
+                } else {
+                    name.len()
+                };
+                (ext_start, key, entry)
+            })
+            .collect();
 
     // `locale_cmp` breaks collator ties by the reversed raw bytes, so names
     // that collate equally still come out in a fixed order.
@@ -1794,16 +1800,18 @@ fn sort_by_locale_key(
     };
 
     if by_extension {
-        keyed.sort_unstable_by(|(ext_a, key_a, a), (ext_b, key_b, b)| {
-            let suffix_a =
-                &a.display_name().as_encoded_bytes()[*ext_a..];
-            let suffix_b =
-                &b.display_name().as_encoded_bytes()[*ext_b..];
-            suffix_a
-                .cmp(suffix_b)
-                .then_with(|| key_a.cmp(key_b))
-                .then_with(|| tie_break(a, b))
-        });
+        keyed.sort_unstable_by(
+            |(ext_a, key_a, a), (ext_b, key_b, b)| {
+                let suffix_a =
+                    &a.display_name().as_encoded_bytes()[*ext_a..];
+                let suffix_b =
+                    &b.display_name().as_encoded_bytes()[*ext_b..];
+                suffix_a
+                    .cmp(suffix_b)
+                    .then_with(|| key_a.cmp(key_b))
+                    .then_with(|| tie_break(a, b))
+            },
+        );
     } else {
         keyed.sort_unstable_by(|(_, key_a, a), (_, key_b, b)| {
             key_a
@@ -1812,7 +1820,10 @@ fn sort_by_locale_key(
         });
     }
 
-    *entries = keyed.into_iter().map(|(_, _, entry)| entry).collect();
+    *entries = keyed
+        .into_iter()
+        .map(|(_, _, entry)| entry)
+        .collect();
 }
 
 fn get_metadata_with_deref_opt(

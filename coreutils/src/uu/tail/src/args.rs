@@ -5,9 +5,9 @@
 
 // spell-checker:ignore (ToDO) kqueue Signum underflows
 
-use crate::paths::{stdin_is_regular, Input};
-use crate::{parse, platform, Quotable};
-use clap::{value_parser, Arg, ArgAction, ArgMatches, Command};
+use crate::paths::{Input, stdin_is_regular};
+use crate::{Quotable, parse, platform};
+use clap::{Arg, ArgAction, ArgMatches, Command, value_parser};
 use std::ffi::OsString;
 use std::io::{IsTerminal, Write};
 use std::num::IntErrorKind;
@@ -15,12 +15,12 @@ use std::time::Duration;
 use uucore::diagnostics::OptionValue;
 use uucore::error::{UResult, USimpleError, UUsageError};
 use uucore::parser::parse_signed_num::{
-    number_offset, parse_signed_num_max, SignPrefix,
+    SignPrefix, number_offset, parse_signed_num_max,
 };
 use uucore::parser::parse_size::ParseSizeError;
 use uucore::parser::parse_time;
 use uucore::parser::shortcut_value_parser::ShortcutValueParser;
-use uucore::posix::{posix_version, MODERN, TRADITIONAL};
+use uucore::posix::{MODERN, TRADITIONAL, posix_version};
 use uucore::translate;
 use uucore::{format_usage, show_warning};
 

@@ -269,7 +269,6 @@ mod test_sort;
 #[path = "by-util/test_split.rs"]
 mod test_split;
 
-
 #[cfg(feature = "sum")]
 #[path = "by-util/test_sum.rs"]
 mod test_sum;

@@ -9,7 +9,7 @@ use crate::text;
 use std::ffi::OsStr;
 use std::fs::{File, Metadata};
 use std::io::ErrorKind;
-use std::io::{self, stdout, Seek, SeekFrom, Write};
+use std::io::{self, Seek, SeekFrom, Write, stdout};
 
 use std::path::{Path, PathBuf};
 use uucore::error::UResult;

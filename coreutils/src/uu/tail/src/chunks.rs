@@ -694,7 +694,7 @@ impl LinesChunkBuffer {
 
 #[cfg(test)]
 mod tests {
-    use crate::chunks::{BytesChunk, BytesChunkBuffer, BUFFER_SIZE};
+    use crate::chunks::{BUFFER_SIZE, BytesChunk, BytesChunkBuffer};
     use std::collections::VecDeque;
     use std::io::{BufReader, Read};
 

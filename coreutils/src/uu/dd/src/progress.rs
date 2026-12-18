@@ -17,13 +17,13 @@ use std::io::Write;
 use std::sync::mpsc;
 use std::time::Duration;
 use uucore::{
-    error::{set_exit_code, UResult},
+    error::{UResult, set_exit_code},
     format::num_format::{FloatVariant, Formatter},
     locale::setup_localization,
     translate,
 };
 
-use crate::numbers::{to_magnitude_and_suffix, SuffixType};
+use crate::numbers::{SuffixType, to_magnitude_and_suffix};
 
 #[derive(PartialEq, Eq)]
 pub(crate) enum ProgUpdateType {

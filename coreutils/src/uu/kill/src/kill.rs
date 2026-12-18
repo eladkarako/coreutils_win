@@ -11,7 +11,7 @@ use clap::{Arg, ArgAction, Command};
 use std::io::{self, BufWriter, Write};
 use uucore::display::Quotable;
 use uucore::error::{
-    strip_errno, FromIo, UError, UResult, USimpleError,
+    FromIo, UError, UResult, USimpleError, strip_errno,
 };
 use uucore::translate;
 

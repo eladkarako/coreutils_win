@@ -3415,10 +3415,7 @@ fn in_place_edit_backup_forms(
 #[test]
 fn script_file_named_like_in_place_option() -> std::io::Result<()> {
     let dir = tempfile::tempdir()?;
-    fs::write(
-        dir.path().join("-ifoo.sed"),
-        "s/world/universe/\n",
-    )?;
+    fs::write(dir.path().join("-ifoo.sed"), "s/world/universe/\n")?;
     fs::write(dir.path().join("input"), "hello, world\n")?;
 
     new_ucmd!()
@@ -3533,11 +3530,7 @@ fn in_place_edit_separate(
 
     new_ucmd!().args(&argv).succeeds();
 
-    assert_eq!(
-        fs::read_to_string(&path1)?,
-        expected1,
-        "first file"
-    );
+    assert_eq!(fs::read_to_string(&path1)?, expected1, "first file");
     assert_eq!(
         fs::read_to_string(&path2)?,
         expected2,

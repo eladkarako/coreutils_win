@@ -3,8 +3,8 @@
 // For the full copyright and license information, please view the LICENSE
 // file that was distributed with this source code.
 
-use crate::errors::TarError;
 use crate::CompressionMode;
+use crate::errors::TarError;
 use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
 use std::io::{BufReader, Cursor, Read, Write};

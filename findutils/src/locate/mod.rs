@@ -7,14 +7,14 @@ use std::{
     env,
     ffi::{CStr, CString},
     fs::{self, File},
-    io::{self, stderr, BufRead, BufReader, Read, Write},
+    io::{self, BufRead, BufReader, Read, Write, stderr},
     path::{Path, PathBuf},
     str::FromStr,
 };
 
 use clap::{
-    self, crate_version, value_parser, Arg, ArgAction, ArgMatches, Command,
-    Id,
+    self, Arg, ArgAction, ArgMatches, Command, Id, crate_version,
+    value_parser,
 };
 use itertools::Itertools;
 use onig::{Regex, RegexOptions, Syntax};
@@ -889,17 +889,21 @@ mod tests {
     use std::io::{self, Write};
     use std::path::Path;
 
-    use super::{is_db_too_old, path_exists, DbReader, Statistics};
+    use super::{DbReader, Statistics, is_db_too_old, path_exists};
 
     /// Sets the modification time of `path` with the standard library API.
-    fn set_mtime(path: &Path, seconds: i64, nanos: u32) {
+    fn set_mtime(
+        path: &Path,
+        seconds: i64,
+        nanos: u32,
+    ) {
         let modified = std::time::UNIX_EPOCH
             + std::time::Duration::new(seconds as u64, nanos);
         std::fs::set_times(
             path,
             std::fs::FileTimes::new().set_modified(modified),
         )
-        .expect("set temp file mtime");
+            .expect("set temp file mtime");
     }
 
     /// A writer that always fails, to emulate stdout with no space left

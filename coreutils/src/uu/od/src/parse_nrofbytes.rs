@@ -5,7 +5,7 @@
 
 use std::num::IntErrorKind;
 
-use uucore::parser::parse_size::{parse_size_u64, ParseSizeError};
+use uucore::parser::parse_size::{ParseSizeError, parse_size_u64};
 
 pub fn parse_number_of_bytes(
     s: &str

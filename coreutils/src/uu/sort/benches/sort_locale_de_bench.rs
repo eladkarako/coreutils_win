@@ -8,7 +8,7 @@
 //! Note: The locale is set in `main()` BEFORE any benchmark runs because
 //! the locale is cached on first access via `OnceLock` and cannot be changed afterwards.
 
-use divan::{black_box, Bencher};
+use divan::{Bencher, black_box};
 use std::ffi::OsStr;
 use tempfile::NamedTempFile;
 use uu_sort::uumain;

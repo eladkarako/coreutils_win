@@ -21,22 +21,22 @@ use table::HeaderMode;
 use uucore::diagnostics::OptionValue;
 use uucore::display::Quotable;
 use uucore::error::{
-    get_exit_code, FromIo, UError, UResult, USimpleError,
+    FromIo, UError, UResult, USimpleError, get_exit_code,
 };
-use uucore::fsext::{read_fs_list, MountInfo};
+use uucore::fsext::{MountInfo, read_fs_list};
 use uucore::parser::parse_size::ParseSizeError;
 use uucore::translate;
 use uucore::{format_usage, show, show_warning};
 
 use clap::{
-    parser::ValueSource, Arg, ArgAction, ArgMatches, Command,
+    Arg, ArgAction, ArgMatches, Command, parser::ValueSource,
 };
 
 use std::ffi::OsString;
-use std::io::{stdout, BufWriter, Write};
+use std::io::{BufWriter, Write, stdout};
 use std::path::Path;
 
-use crate::blocks::{read_block_size, BlockSize};
+use crate::blocks::{BlockSize, read_block_size};
 use crate::columns::{Column, ColumnError};
 
 pub use crate::filesystem::Filesystem;
@@ -807,7 +807,7 @@ mod tests {
     // spell-checker:ignore apfs
     mod write_table {
         use crate::blocks::BlockSize;
-        use crate::{write_table, Filesystem, Options};
+        use crate::{Filesystem, Options, write_table};
         use std::ffi::OsString;
         use uucore::fsext::{FsUsage, MountInfo};
 
@@ -980,7 +980,7 @@ mod tests {
     }
 
     mod is_included {
-        use crate::{is_included, Options};
+        use crate::{Options, is_included};
         use uucore::fsext::MountInfo;
 
         /// Instantiate a [`MountInfo`] with the given fields.

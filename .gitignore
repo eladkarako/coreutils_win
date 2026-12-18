@@ -1,3 +1,5 @@
+/.idea
+/target
 /target/
 
 # findutils link fixtures are created by the -printf and -follow tests

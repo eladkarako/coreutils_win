@@ -8,15 +8,15 @@
 mod platform;
 
 use clap::{Arg, ArgAction, Command};
-use jiff::tz::TimeZone;
 use jiff::Timestamp;
-use std::io::{self, stdout, Write};
+use jiff::tz::TimeZone;
+use std::io::{self, Write, stdout};
 use uucore::error::{UError, UResult};
 use uucore::format_usage;
 use uucore::translate;
 use uucore::uptime::{
-    format_nusers, get_formatted_loadavg, get_formatted_nusers,
-    get_formatted_time, get_formatted_uptime, OutputFormat,
+    OutputFormat, format_nusers, get_formatted_loadavg,
+    get_formatted_nusers, get_formatted_time, get_formatted_uptime,
 };
 
 pub mod options {

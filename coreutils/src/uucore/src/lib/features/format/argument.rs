@@ -9,7 +9,7 @@ use crate::format::spec::ArgumentLocation;
 use crate::parser::num_parser::{
     ExtendedParser, ExtendedParserError,
 };
-use crate::quoting_style::{locale_aware_escape_name, QuotingStyle};
+use crate::quoting_style::{QuotingStyle, locale_aware_escape_name};
 use crate::{os_str_as_bytes, show_error, show_warning};
 use os_display::Quotable;
 use std::ffi::{OsStr, OsString};

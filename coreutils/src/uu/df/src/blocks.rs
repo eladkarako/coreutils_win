@@ -13,7 +13,7 @@ use uucore::{
     display::Quotable,
     parser::parse_block_size,
     parser::parse_size::{
-        parse_size_u64, ParseSizeError, IEC_BASES, SI_BASES,
+        IEC_BASES, ParseSizeError, SI_BASES, parse_size_u64,
     },
 };
 
@@ -253,7 +253,7 @@ impl fmt::Display for BlockSize {
 #[cfg(test)]
 mod tests {
     use crate::blocks::{
-        to_magnitude_and_suffix, BlockSize, SuffixType,
+        BlockSize, SuffixType, to_magnitude_and_suffix,
     };
 
     #[test]

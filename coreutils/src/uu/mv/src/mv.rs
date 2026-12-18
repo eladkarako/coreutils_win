@@ -21,20 +21,20 @@ use std::fs;
 use std::io::{self, IsTerminal};
 
 use std::os::windows;
-use std::path::{absolute, Path, PathBuf};
+use std::path::{Path, PathBuf, absolute};
 
 use uucore::backup_control::{self, backup_would_destroy_source};
 use uucore::display::Quotable;
 use uucore::error::{
-    set_exit_code, FromIo, UError, UResult, USimpleError,
-    UUsageError,
+    FromIo, UError, UResult, USimpleError, UUsageError,
+    set_exit_code,
 };
 
 use uucore::fs::{
-    are_hardlinks_or_one_way_symlink_to_same_file, are_hardlinks_to_same_file,
-    canonicalize,
-    path_ends_with_terminator, MissingHandling,
-    ResolveMode,
+    MissingHandling, ResolveMode,
+    are_hardlinks_or_one_way_symlink_to_same_file,
+    are_hardlinks_to_same_file, canonicalize,
+    path_ends_with_terminator,
 };
 
 use uucore::translate;

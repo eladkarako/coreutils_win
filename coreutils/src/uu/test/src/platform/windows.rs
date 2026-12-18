@@ -13,19 +13,32 @@ use std::os::windows::io::{AsHandle, OwnedHandle};
 use std::path::Path;
 use std::sync::LazyLock;
 use uucore::bindings::FILE_FLAG_BACKUP_SEMANTICS;
-use uucore::fs::{infos_refer_to_same_file, FileInformation};
+use uucore::fs::{FileInformation, infos_refer_to_same_file};
 
 use super::bindings::{
     DACL_SECURITY_INFORMATION, ERROR_ACCESS_DENIED, FILE_ALL_ACCESS,
     FILE_GENERIC_EXECUTE, FILE_GENERIC_READ, FILE_GENERIC_WRITE,
     GENERIC_MAPPING, GROUP_SECURITY_INFORMATION,
-    OWNER_SECURITY_INFORMATION, SECURITY_IMPERSONATION, TOKEN_DUPLICATE,
-    TOKEN_QUERY,
+    OWNER_SECURITY_INFORMATION, SECURITY_IMPERSONATION,
+    TOKEN_DUPLICATE, TOKEN_QUERY,
 };
 
 /// Confines the unsafe security calls: results come back as [`io::Error`] and
 /// SIDs only as [`Sid`]s borrowed from the buffer that owns them.
 mod sys {
+    use super::super::bindings::{
+        ERROR_SUCCESS, GENERIC_MAPPING, GROUP_SECURITY_INFORMATION,
+        HANDLE, OBJECT_SECURITY_INFORMATION,
+        OWNER_SECURITY_INFORMATION, PRIVILEGE_SET,
+        PSECURITY_DESCRIPTOR, PSID, SE_FILE_OBJECT,
+        SECURITY_IMPERSONATION_LEVEL, TOKEN_ACCESS_MASK,
+        TOKEN_OWNER_CLASS, TOKEN_PRIMARY_GROUP_CLASS,
+        access_check as raw_access_check,
+        duplicate_token as raw_duplicate_token, equal_sid,
+        get_current_process, get_named_security_info_w,
+        get_token_information, local_free, map_generic_mask,
+        open_process_token as raw_open_process_token,
+    };
     use std::ffi::OsStr;
     use std::io;
     use std::marker::PhantomData;
@@ -34,19 +47,6 @@ mod sys {
     };
     use std::ptr;
     use uucore::wide::ToWide;
-    use super::super::bindings::{
-        ERROR_SUCCESS, GENERIC_MAPPING, GROUP_SECURITY_INFORMATION,
-        HANDLE, OBJECT_SECURITY_INFORMATION,
-        OWNER_SECURITY_INFORMATION, PRIVILEGE_SET,
-        PSECURITY_DESCRIPTOR, PSID, SECURITY_IMPERSONATION_LEVEL,
-        SE_FILE_OBJECT, TOKEN_ACCESS_MASK, TOKEN_OWNER_CLASS,
-        TOKEN_PRIMARY_GROUP_CLASS,
-        access_check as raw_access_check,
-        duplicate_token as raw_duplicate_token,
-        equal_sid, get_current_process, get_named_security_info_w,
-        get_token_information, local_free, map_generic_mask,
-        open_process_token as raw_open_process_token,
-    };
 
     /// A SID borrowed from the structure that owns its memory.
     #[derive(Clone, Copy)]

@@ -3,11 +3,11 @@
 // For the full copyright and license information, please view the LICENSE
 // file that was distributed with this source code.
 
+use crate::CompressionMode;
 use crate::compression::open_archive_reader;
 use crate::errors::{
-    finish_after_previous_errors, report_recoverable, TarError,
+    TarError, finish_after_previous_errors, report_recoverable,
 };
-use crate::CompressionMode;
 use std::collections::HashSet;
 use std::io::Read;
 use std::io::{self, BufWriter, Write};

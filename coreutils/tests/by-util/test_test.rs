@@ -1501,5 +1501,4 @@ mod diagnostics {
             .fails_with_code(2)
             .stderr_is("test: invalid integer 'stdout'\n");
     }
-
 }

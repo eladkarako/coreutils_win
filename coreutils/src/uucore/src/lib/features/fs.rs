@@ -17,7 +17,7 @@ use std::io::{Error, ErrorKind, Result as IOResult, Stdin};
 
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::io::AsRawHandle;
-use std::path::{Component, Path, PathBuf, MAIN_SEPARATOR};
+use std::path::{Component, MAIN_SEPARATOR, Path, PathBuf};
 
 use std::{env, fs};
 
@@ -606,7 +606,7 @@ pub fn are_files_identical(
     path1: impl AsRef<Path>,
     path2: impl AsRef<Path>,
 ) -> IOResult<bool> {
-    use std::fs::{metadata, File};
+    use std::fs::{File, metadata};
     use std::io::{BufReader, ErrorKind, Read};
 
     let path1 = path1.as_ref();

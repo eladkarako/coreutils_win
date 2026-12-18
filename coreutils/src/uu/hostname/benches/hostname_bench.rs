@@ -19,7 +19,7 @@
 //!
 //! Without `NSS_WRAPPER`, the benchmark tests with the system's real /etc/hosts.
 
-use divan::{black_box, Bencher};
+use divan::{Bencher, black_box};
 use std::io::Write;
 use uu_hostname::uumain;
 use uucore::benchmark::get_bench_args;

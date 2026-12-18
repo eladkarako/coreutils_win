@@ -1032,7 +1032,8 @@ mod tests {
     #[allow(clippy::unused_peekable)]
     fn empty() {
         assert!(
-            parse_params(std::iter::empty::<OsString>().peekable()).is_err()
+            parse_params(std::iter::empty::<OsString>().peekable())
+                .is_err()
         );
     }
 

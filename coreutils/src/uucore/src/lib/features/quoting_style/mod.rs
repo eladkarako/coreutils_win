@@ -125,7 +125,7 @@ impl QuotingStyle {
         show_control: bool,
     ) -> Self {
         use QuotingStyle::{
-            CLocale, Escape, Literal, Locale, Shell, C,
+            C, CLocale, Escape, Literal, Locale, Shell,
         };
         match self {
             Shell {
@@ -467,8 +467,8 @@ pub fn locale_aware_escape_dir_name(
 
 #[cfg(any(feature = "parser", feature = "parser-num"))]
 pub mod parser {
-    use clap::builder::PossibleValue;
     use clap::Arg;
+    use clap::builder::PossibleValue;
 
     use crate::parser::shortcut_value_parser::ShortcutValueParser;
     use crate::translate;
@@ -498,7 +498,7 @@ pub mod parser {
 mod tests {
     use crate::i18n::UEncoding;
     use crate::quoting_style::{
-        escape_control_chars, escape_name_inner, QuotingStyle,
+        QuotingStyle, escape_control_chars, escape_name_inner,
     };
 
     // spell-checker:ignore (tests/words) one\'two one'two

@@ -742,7 +742,6 @@ fn test_infinite_sequence(
     {
         result.success();
     }
-
 }
 
 #[test]

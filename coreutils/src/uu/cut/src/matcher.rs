@@ -6,7 +6,7 @@
 // spell-checker:ignore clen
 
 use memchr::{memchr, memchr2};
-use uucore::i18n::charmap::{locale_encoding, Encoding};
+use uucore::i18n::charmap::{Encoding, locale_encoding};
 
 // Find the next matching byte sequence positions
 // Return (first, last) where haystack[first..last] corresponds to the matched pattern
@@ -145,18 +145,9 @@ mod matcher_tests {
         // spell-checker:disable
         assert_eq!(matcher.next_match(b""), None);
         assert_eq!(matcher.next_match(b":"), Some((0, 1)));
-        assert_eq!(
-            matcher.next_match(b":abcxyz"),
-            Some((0, 1))
-        );
-        assert_eq!(
-            matcher.next_match(b"abc:xyz"),
-            Some((3, 4))
-        );
-        assert_eq!(
-            matcher.next_match(b"abcxyz:"),
-            Some((6, 7))
-        );
+        assert_eq!(matcher.next_match(b":abcxyz"), Some((0, 1)));
+        assert_eq!(matcher.next_match(b"abc:xyz"), Some((3, 4)));
+        assert_eq!(matcher.next_match(b"abcxyz:"), Some((6, 7)));
         assert_eq!(matcher.next_match(b"abcxyz"), None);
         // spell-checker:enable
     }
@@ -166,22 +157,10 @@ mod matcher_tests {
         let matcher = ExactMatcher::new(b"<>");
         // spell-checker:disable
         assert_eq!(matcher.next_match(b""), None);
-        assert_eq!(
-            matcher.next_match(b"<>"),
-            Some((0, 2))
-        );
-        assert_eq!(
-            matcher.next_match(b"<>abcxyz"),
-            Some((0, 2))
-        );
-        assert_eq!(
-            matcher.next_match(b"abc<>xyz"),
-            Some((3, 5))
-        );
-        assert_eq!(
-            matcher.next_match(b"abcxyz<>"),
-            Some((6, 8))
-        );
+        assert_eq!(matcher.next_match(b"<>"), Some((0, 2)));
+        assert_eq!(matcher.next_match(b"<>abcxyz"), Some((0, 2)));
+        assert_eq!(matcher.next_match(b"abc<>xyz"), Some((3, 5)));
+        assert_eq!(matcher.next_match(b"abcxyz<>"), Some((6, 8)));
         assert_eq!(matcher.next_match(b"abcxyz"), None);
         // spell-checker:enable
     }
@@ -192,18 +171,9 @@ mod matcher_tests {
         // spell-checker:disable
         assert_eq!(matcher.next_match(b""), None);
         assert_eq!(matcher.next_match(b" "), Some((0, 1)));
-        assert_eq!(
-            matcher.next_match(b"\tabcxyz"),
-            Some((0, 1))
-        );
-        assert_eq!(
-            matcher.next_match(b"abc\txyz"),
-            Some((3, 4))
-        );
-        assert_eq!(
-            matcher.next_match(b"abcxyz "),
-            Some((6, 7))
-        );
+        assert_eq!(matcher.next_match(b"\tabcxyz"), Some((0, 1)));
+        assert_eq!(matcher.next_match(b"abc\txyz"), Some((3, 4)));
+        assert_eq!(matcher.next_match(b"abcxyz "), Some((6, 7)));
         assert_eq!(matcher.next_match(b"abcxyz"), None);
         // spell-checker:enable
     }
@@ -213,22 +183,10 @@ mod matcher_tests {
         let matcher = WhitespaceMatcher {};
         // spell-checker:disable
         assert_eq!(matcher.next_match(b""), None);
-        assert_eq!(
-            matcher.next_match(b" \t "),
-            Some((0, 3))
-        );
-        assert_eq!(
-            matcher.next_match(b"\t\tabcxyz"),
-            Some((0, 2))
-        );
-        assert_eq!(
-            matcher.next_match(b"abc \txyz"),
-            Some((3, 5))
-        );
-        assert_eq!(
-            matcher.next_match(b"abcxyz  "),
-            Some((6, 8))
-        );
+        assert_eq!(matcher.next_match(b" \t "), Some((0, 3)));
+        assert_eq!(matcher.next_match(b"\t\tabcxyz"), Some((0, 2)));
+        assert_eq!(matcher.next_match(b"abc \txyz"), Some((3, 5)));
+        assert_eq!(matcher.next_match(b"abcxyz  "), Some((6, 8)));
         assert_eq!(matcher.next_match(b"abcxyz"), None);
         // spell-checker:enable
     }

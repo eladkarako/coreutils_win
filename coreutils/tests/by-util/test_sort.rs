@@ -1716,7 +1716,6 @@ fn test_batch_size_too_large() {
         .stderr_contains(format!(
             "--batch-size argument '{large_batch_size}' too large"
         ));
-
 }
 
 #[test]

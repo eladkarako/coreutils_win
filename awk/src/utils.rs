@@ -6,7 +6,7 @@
 use std::{
     fmt::{Debug, Display},
     io::{self, Write},
-    panic::{catch_unwind, set_hook, take_hook, UnwindSafe},
+    panic::{UnwindSafe, catch_unwind, set_hook, take_hook},
     process::exit,
 };
 

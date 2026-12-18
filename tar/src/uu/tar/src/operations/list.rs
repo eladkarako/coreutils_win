@@ -3,9 +3,9 @@
 // For the full copyright and license information, please view the LICENSE
 // file that was distributed with this source code.
 
+use crate::CompressionMode;
 use crate::compression::open_archive_reader;
 use crate::errors::TarError;
-use crate::CompressionMode;
 use chrono::{Local, TimeZone};
 use std::io::Read;
 use std::io::{self, BufWriter, Write};

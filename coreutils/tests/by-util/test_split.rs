@@ -1166,7 +1166,6 @@ fn test_number_n() {
     assert_eq!(at.read("xac"), "mnopq");
     assert_eq!(at.read("xad"), "rstuv");
     assert_eq!(at.read("xae"), "wxyz\n");
-
 }
 
 #[test]

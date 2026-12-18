@@ -5,7 +5,7 @@
 
 //! Benchmarks for `numfmt`, with the numbers as arguments, and on stdin.
 
-use divan::{black_box, Bencher};
+use divan::{Bencher, black_box};
 use uu_numfmt::uumain;
 use uucore::benchmark::get_bench_args;
 

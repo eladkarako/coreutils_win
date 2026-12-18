@@ -16,11 +16,11 @@
 use parser::{AriadneSpan, BuiltinFunction};
 
 use crate::{
-    vm::{
-        types::{str_to_num, Value},
-        Interpreter,
-    },
     InterpreterError,
+    vm::{
+        Interpreter,
+        types::{Value, str_to_num},
+    },
 };
 
 use rc_vec::RcVec as Vec;
@@ -345,7 +345,7 @@ mod tests {
     use parser::{MetadataStore, Span};
 
     use super::*;
-    use crate::{ir::lower::CodeGen, vm::types::Value, ExecMode};
+    use crate::{ExecMode, ir::lower::CodeGen, vm::types::Value};
 
     fn with_intrp(f: impl FnOnce(&mut Interpreter)) {
         let arena = Bump::new();

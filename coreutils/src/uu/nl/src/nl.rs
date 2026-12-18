@@ -7,7 +7,7 @@ use clap::{Arg, ArgAction, Command};
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::{
-    self, stdout, BufRead, BufReader, BufWriter, Read, Write,
+    self, BufRead, BufReader, BufWriter, Read, Write, stdout,
 };
 use std::num::{IntErrorKind, ParseIntError};
 use std::path::Path;
@@ -528,7 +528,8 @@ fn nl(
                 }
             };
 
-            if matches!(current_numbering_style, NumberingStyle::All) {
+            if matches!(current_numbering_style, NumberingStyle::All)
+            {
                 if line.is_empty() {
                     stats.consecutive_empty_lines += 1;
                 } else {

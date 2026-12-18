@@ -1220,8 +1220,7 @@ fn test_q_string_c1_control_char_with_quote() {
 // so the failure is only visible when it is flushed.
 // Producing no output at all is not a write failure.
 #[cfg(feature = "feat_diagnostics")]
-mod diagnostics {
-}
+mod diagnostics {}
 
 #[test]
 fn double_dash_after_the_format_is_an_argument() {

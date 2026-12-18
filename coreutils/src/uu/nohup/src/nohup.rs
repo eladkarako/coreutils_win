@@ -13,7 +13,7 @@ use std::io::{Error, ErrorKind};
 use std::process;
 use std::sync::LazyLock;
 use uucore::display::Quotable;
-use uucore::error::{set_exit_code, strip_errno, UError, UResult};
+use uucore::error::{UError, UResult, set_exit_code, strip_errno};
 use uucore::translate;
 use uucore::{format_usage, show_error};
 

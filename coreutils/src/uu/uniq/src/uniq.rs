@@ -6,12 +6,12 @@
 // spell-checker:ignore badoption CTYPE
 
 use clap::{
-    builder::ValueParser, error::ContextKind, error::Error, error::ErrorKind, Arg,
-    ArgAction, ArgMatches, Command,
+    Arg, ArgAction, ArgMatches, Command, builder::ValueParser,
+    error::ContextKind, error::Error, error::ErrorKind,
 };
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
-use std::io::{stdin, stdout, BufRead, BufReader, BufWriter, Write};
+use std::io::{BufRead, BufReader, BufWriter, Write, stdin, stdout};
 use std::num::IntErrorKind;
 use uucore::display::Quotable;
 use uucore::error::{FromIo, UError, UResult, USimpleError};

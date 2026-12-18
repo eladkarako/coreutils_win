@@ -21,17 +21,17 @@ use indicatif::ProgressBar;
 use uucore::display::Quotable;
 use uucore::error::set_exit_code;
 use uucore::fs::{
-    canonicalize, path_ends_with_terminator, FileInformation, MissingHandling,
-    ResolveMode,
+    FileInformation, MissingHandling, ResolveMode, canonicalize,
+    path_ends_with_terminator,
 };
 use uucore::show;
 use uucore::translate;
 use walkdir::{DirEntry, WalkDir};
 
 use crate::{
-    aligned_ancestors, copy_attributes, copy_file, create_parent_dirs, print_verbose_output,
-    set_parent_dirs_attributes, CopyMode, CopyResult,
-    CpError, Options,
+    CopyMode, CopyResult, CpError, Options, aligned_ancestors,
+    copy_attributes, copy_file, create_parent_dirs,
+    print_verbose_output, set_parent_dirs_attributes,
 };
 
 /// Represents a directory that needs permission fixup after copying its contents.

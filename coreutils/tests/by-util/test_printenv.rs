@@ -201,5 +201,4 @@ mod quoting_style {
             .fails_with_code(1)
             .stderr_contains("error: invalid value 'invalid' for '--quoting-style");
     }
-
 }

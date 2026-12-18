@@ -7,11 +7,11 @@ use std::collections::VecDeque;
 use std::io::Write;
 
 use crate::params::Params;
-use crate::utils::{comparison_lines, do_write_line, line_prefix};
 use crate::utils::{
-    get_modification_time, write_file_header, FunctionLineFinder,
-    TimestampStyle,
+    FunctionLineFinder, TimestampStyle, get_modification_time,
+    write_file_header,
 };
+use crate::utils::{comparison_lines, do_write_line, line_prefix};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum DiffLine {
@@ -155,7 +155,8 @@ fn make_diff(
 
                 while let Some(line) = context_queue.pop_front() {
                     debug_assert_ne!(
-                        mismatch.lines.last(), Some(&DiffLine::MissingNL)
+                        mismatch.lines.last(),
+                        Some(&DiffLine::MissingNL)
                     );
                     mismatch
                         .lines
@@ -197,7 +198,8 @@ fn make_diff(
                     while let Some(line) = context_queue.pop_front()
                     {
                         debug_assert_ne!(
-                            mismatch.lines.last(), Some(&DiffLine::MissingNL)
+                            mismatch.lines.last(),
+                            Some(&DiffLine::MissingNL)
                         );
                         mismatch
                             .lines
@@ -223,7 +225,8 @@ fn make_diff(
                     while let Some(line) = context_queue.pop_front()
                     {
                         debug_assert_ne!(
-                            mismatch.lines.last(), Some(&DiffLine::MissingNL)
+                            mismatch.lines.last(),
+                            Some(&DiffLine::MissingNL)
                         );
                         mismatch
                             .lines

@@ -6,7 +6,7 @@
 
 use std::error::Error;
 use std::fs::{self, Metadata};
-use std::io::{stderr, Write};
+use std::io::{Write, stderr};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::{
@@ -849,8 +849,8 @@ mod tests {
     #[test]
     fn get_local_midnight_fallback_on_out_of_range() {
         let mut deps = FakeDependencies::new();
-        let out_of_range = SystemTime::UNIX_EPOCH
-            + Duration::from_mins(5000000000);
+        let out_of_range =
+            SystemTime::UNIX_EPOCH + Duration::from_mins(5000000000);
         deps.set_time(out_of_range);
         let time = get_time(&mut deps.new_matcher_io(), true);
         assert_eq!(time, out_of_range);

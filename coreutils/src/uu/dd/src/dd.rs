@@ -24,12 +24,12 @@ mod progress;
 use crate::bufferedoutput::BufferedOutput;
 use blocks::Converter;
 use datastructures::{
-    options, ConversionMode, IConvFlags, IFlags, OConvFlags, OFlags,
+    ConversionMode, IConvFlags, IFlags, OConvFlags, OFlags, options,
 };
 use parseargs::Parser;
 use progress::ProgUpdateType;
 use progress::{
-    gen_prog_updater, ProgUpdate, ReadStat, StatusLevel, WriteStat,
+    ProgUpdate, ReadStat, StatusLevel, WriteStat, gen_prog_updater,
 };
 
 use uucore::io::OwnedFileDescriptorOrHandle;
@@ -45,7 +45,7 @@ use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::windows::{fs::MetadataExt, io::AsHandle};
 use std::path::Path;
 use std::sync::atomic::AtomicU8;
-use std::sync::{atomic::Ordering::Relaxed, mpsc, Arc};
+use std::sync::{Arc, atomic::Ordering::Relaxed, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -53,7 +53,7 @@ use clap::{Arg, Command};
 use num_integer::Integer;
 use uucore::display::Quotable;
 
-use uucore::error::{set_exit_code, FromIo, UResult};
+use uucore::error::{FromIo, UResult, set_exit_code};
 use uucore::show_if_err;
 use uucore::{format_usage, show_error};
 
@@ -1417,7 +1417,7 @@ pub fn uu_app() -> Command {
 
 #[cfg(test)]
 mod tests {
-    use crate::{calc_bsize, Output, Parser};
+    use crate::{Output, Parser, calc_bsize};
 
     use std::path::Path;
 
@@ -1507,7 +1507,7 @@ mod tests {
     #[test]
     fn test_calc_loop_bsize_count_bytes() {
         use crate::progress::ReadStat;
-        use crate::{calc_loop_bsize, Num};
+        use crate::{Num, calc_loop_bsize};
 
         for (bytes_read, expected) in
             [(512, 488), (1000, 0), (1001, 0)]

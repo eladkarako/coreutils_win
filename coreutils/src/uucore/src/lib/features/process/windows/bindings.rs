@@ -37,30 +37,42 @@ pub type DWORD = u32;
 pub type HANDLE = *mut c_void;
 
 pub const FALSE: BOOL = 0;
+
 pub const TRUE: BOOL = 1;
 
 pub const ERROR_ACCESS_DENIED: u32 = 5;
+
 pub const ERROR_INVALID_PARAMETER: u32 = 87;
+
 pub const ERROR_MORE_DATA: u32 = 234;
 
 pub const WAIT_OBJECT_0: u32 = 0;
+
 pub const WAIT_TIMEOUT: u32 = 0x102;
+
 pub const WAIT_FAILED: u32 = 0xFFFF_FFFF;
+
 pub const INFINITE: u32 = 0xFFFF_FFFF;
 
 /// Console control events.
 pub const CTRL_C_EVENT: u32 = 0;
+
 pub const CTRL_BREAK_EVENT: u32 = 1;
+
 pub const CTRL_CLOSE_EVENT: u32 = 2;
 
 pub const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+
 pub const PROCESS_TERMINATE: u32 = 0x0001;
+
 pub const PROCESS_SYNCHRONIZE: u32 = 0x0010_0000;
 
 pub const CREATE_WAITABLE_TIMER_HIGH_RESOLUTION: u32 = 0x0000_0002;
+
 pub const TIMER_ALL_ACCESS: u32 = 0x001F_0003;
 
 pub const TOKEN_ADJUST_PRIVILEGES: u32 = 0x0020;
+
 pub const SE_PRIVILEGE_ENABLED: u32 = 0x0000_0002;
 
 /// `JOBOBJECTINFOCLASS::JobObjectBasicProcessIdList`.
@@ -103,11 +115,17 @@ pub struct JOBOBJECT_BASIC_PROCESS_ID_LIST {
 }
 
 /// Win32 `PHANDLER_ROUTINE`.
-pub type PHANDLER_ROUTINE = Option<unsafe extern "system" fn(ctrl_type: u32) -> BOOL>;
+pub type PHANDLER_ROUTINE =
+Option<unsafe extern "system" fn(ctrl_type: u32) -> BOOL>;
 
 /// Win32 `PTIMERAPCROUTINE`.
-pub type PTIMERAPCROUTINE =
-    Option<unsafe extern "system" fn(arg: *mut c_void, timer_low: u32, timer_high: u32)>;
+pub type PTIMERAPCROUTINE = Option<
+    unsafe extern "system" fn(
+        arg: *mut c_void,
+        timer_low: u32,
+        timer_high: u32,
+    ),
+>;
 
 /// The `SeDebugPrivilege` privilege name as NUL-terminated UTF-16.
 const SE_DEBUG_NAME_UNITS: [u16; 17] = [
@@ -145,13 +163,23 @@ unsafe extern "system" {
     ) -> HANDLE;
 
     #[link_name = "AssignProcessToJobObject"]
-    pub fn assign_process_to_job_object(job: HANDLE, process: HANDLE) -> BOOL;
+    pub fn assign_process_to_job_object(
+        job: HANDLE,
+        process: HANDLE,
+    ) -> BOOL;
 
     #[link_name = "TerminateJobObject"]
-    pub fn terminate_job_object(job: HANDLE, exit_code: u32) -> BOOL;
+    pub fn terminate_job_object(
+        job: HANDLE,
+        exit_code: u32,
+    ) -> BOOL;
 
     #[link_name = "IsProcessInJob"]
-    pub fn is_process_in_job(process: HANDLE, job: HANDLE, result: *mut BOOL) -> BOOL;
+    pub fn is_process_in_job(
+        process: HANDLE,
+        job: HANDLE,
+        result: *mut BOOL,
+    ) -> BOOL;
 
     #[link_name = "QueryInformationJobObject"]
     pub fn query_information_job_object(
@@ -163,7 +191,10 @@ unsafe extern "system" {
     ) -> BOOL;
 
     #[link_name = "TerminateProcess"]
-    pub fn terminate_process(process: HANDLE, exit_code: u32) -> BOOL;
+    pub fn terminate_process(
+        process: HANDLE,
+        exit_code: u32,
+    ) -> BOOL;
 
     #[link_name = "OpenProcess"]
     pub fn open_process(
@@ -213,7 +244,10 @@ unsafe extern "system" {
     ) -> DWORD;
 
     #[link_name = "WaitForSingleObject"]
-    pub fn wait_for_single_object(handle: HANDLE, milliseconds: DWORD) -> DWORD;
+    pub fn wait_for_single_object(
+        handle: HANDLE,
+        milliseconds: DWORD,
+    ) -> DWORD;
 }
 
 #[link(name = "advapi32")]
@@ -246,8 +280,14 @@ unsafe extern "system" {
 #[link(name = "kernel32")]
 unsafe extern "system" {
     #[link_name = "GenerateConsoleCtrlEvent"]
-    pub fn generate_console_ctrl_event(ctrl_event: DWORD, process_group_id: DWORD) -> BOOL;
+    pub fn generate_console_ctrl_event(
+        ctrl_event: DWORD,
+        process_group_id: DWORD,
+    ) -> BOOL;
 
     #[link_name = "SetConsoleCtrlHandler"]
-    pub fn set_console_ctrl_handler(handler: PHANDLER_ROUTINE, add: BOOL) -> BOOL;
+    pub fn set_console_ctrl_handler(
+        handler: PHANDLER_ROUTINE,
+        add: BOOL,
+    ) -> BOOL;
 }

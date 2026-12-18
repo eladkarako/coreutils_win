@@ -10,13 +10,13 @@ use std::fs::OpenOptions;
 use std::io::{self, Error, ErrorKind, Write};
 use std::path::PathBuf;
 use uucore::display::Quotable;
-use uucore::error::{strip_errno, UResult};
+use uucore::error::{UResult, strip_errno};
 use uucore::{show_error, translate};
 
 mod cli;
 
 pub use crate::cli::uu_app;
-use crate::cli::{options, Options, OutputErrorMode};
+use crate::cli::{Options, OutputErrorMode, options};
 
 #[uucore::main]
 pub fn uumain(args: impl uucore::Args) -> UResult<()> {
@@ -144,9 +144,9 @@ impl MultiWriter {
     /// not hold up the others while the read loop keeps moving.
     pub fn copy_unbuffered(&mut self) -> Result<(), ()> {
         use io::Read as _;
+        use std::sync::Arc;
         use std::sync::atomic::{AtomicBool, Ordering};
         use std::sync::mpsc::{self, SyncSender};
-        use std::sync::Arc;
 
         const BUF_SIZE: usize = 32 * 1024;
         const QUEUE_DEPTH: usize = 2;
@@ -180,9 +180,11 @@ impl MultiWriter {
                         if aborted.load(Ordering::Relaxed) {
                             break;
                         }
-                        if let Err(err) = writer.inner.write_all(&block)
+                        if let Err(err) =
+                            writer.inner.write_all(&block)
                         {
-                            let _ = error_tx.send((writer.name, err));
+                            let _ =
+                                error_tx.send((writer.name, err));
                             break;
                         }
                     }
@@ -204,9 +206,10 @@ impl MultiWriter {
                     Ok(0) => return Ok(()),
                     Ok(len) => len,
                     Err(err)
-                        if err.kind() == ErrorKind::Interrupted => {
-                        continue;
-                    }
+                    if err.kind() == ErrorKind::Interrupted =>
+                        {
+                            continue;
+                        }
                     Err(err) => {
                         show_error!(
                             "{}",
@@ -222,7 +225,7 @@ impl MultiWriter {
 
                 if let Some(writer) = &mut stdout
                     && let Err(err) =
-                        writer.inner.write_all(&buf[..len])
+                    writer.inner.write_all(&buf[..len])
                 {
                     let name = writer.name.clone();
                     if process_error(
@@ -231,7 +234,7 @@ impl MultiWriter {
                         &name,
                         &mut self.ignored_errors,
                     )
-                    .is_ok()
+                        .is_ok()
                     {
                         stdout = None;
                     } else {
@@ -293,7 +296,7 @@ impl MultiWriter {
                 &name,
                 &mut self.ignored_errors,
             )
-            .is_err()
+                .is_err()
             {
                 abort = true;
             }

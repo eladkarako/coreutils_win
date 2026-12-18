@@ -3,7 +3,7 @@
 // For the full copyright and license information, please view the LICENSE
 // file that was distributed with this source code.
 
-use divan::{black_box, Bencher};
+use divan::{Bencher, black_box};
 use uu_nl::uumain;
 use uucore::benchmark::{
     create_test_file, get_bench_args, text_data,

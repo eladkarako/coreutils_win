@@ -4,13 +4,13 @@
 // file that was distributed with this source code.
 
 use clap::{Arg, ArgAction, Command};
-use std::io::{stdout, Write};
-use syntax_tree::{is_truthy, AstNode};
+use std::io::{Write, stdout};
+use syntax_tree::{AstNode, is_truthy};
 use uucore::os_string_to_vec;
 use uucore::translate;
 use uucore::{
     display::Quotable,
-    error::{strip_errno, UError, UResult},
+    error::{UError, UResult, strip_errno},
     format_usage, show_error,
 };
 

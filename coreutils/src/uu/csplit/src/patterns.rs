@@ -8,7 +8,7 @@
 use std::ops::Range;
 
 use crate::csplit_error::{CsplitError, PatternProblem};
-use regex::{bytes::Regex as BytesRegex, Regex};
+use regex::{Regex, bytes::Regex as BytesRegex};
 use uucore::show_warning;
 use uucore::translate;
 

@@ -881,7 +881,6 @@ fn test_empty_tmpdir_env_var() {
             ),
             "{stderr}",
         );
-
     }
 
     {
@@ -904,7 +903,6 @@ fn test_empty_tmpdir_env_var() {
             ),
             "{stderr}",
         );
-
     }
 }
 

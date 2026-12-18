@@ -12,11 +12,11 @@ use num_bigint::BigInt;
 use num_traits::{Signed, ToPrimitive};
 
 use crate::{
+    ExprError, ExprResult,
     locale_aware::{
         locale_aware_index, locale_aware_length,
         locale_aware_substr, locale_comparison,
-    }, ExprError,
-    ExprResult,
+    },
 };
 
 pub(crate) type MaybeNonUtf8String = Vec<u8>;
@@ -1340,8 +1340,8 @@ mod test {
     use crate::{ExprError, ExprResult};
 
     use super::{
-        check_posix_regex_errors, get_next_id, AstNode, AstNodeInner, BinOp,
-        MaybeNonUtf8Str, NumericOp, RelationOp, StringOp,
+        AstNode, AstNodeInner, BinOp, MaybeNonUtf8Str, NumericOp,
+        RelationOp, StringOp, check_posix_regex_errors, get_next_id,
     };
 
     /// Parse an expression, discarding how far the parser got.
@@ -2021,7 +2021,7 @@ mod test {
     #[test]
     fn test_evaluate_match_expression_multibyte_character_class() {
         use super::evaluate_match_expression;
-        use uucore::i18n::{get_locale_encoding, UEncoding};
+        use uucore::i18n::{UEncoding, get_locale_encoding};
 
         let result = evaluate_match_expression(
             vec![0xce, 0xb1, b'b', b'c', 0xce, 0xb4, b'e', b'f'],
@@ -2127,7 +2127,7 @@ mod test {
     #[test]
     fn test_invalid_utf8_with_high_bytes_before_capture() {
         use super::evaluate_match_expression;
-        use uucore::i18n::{get_locale_encoding, UEncoding};
+        use uucore::i18n::{UEncoding, get_locale_encoding};
 
         // Input contains non-UTF-8 byte >= 0x80 (0xFF) before a valid ASCII capture
         let result = evaluate_match_expression(

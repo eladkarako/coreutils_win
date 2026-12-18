@@ -19,7 +19,7 @@ use std::path::PathBuf;
 use uucore::diagnostics::OptionValue;
 use uucore::display::Quotable;
 use uucore::error::{
-    strip_errno, FromIo, UError, UResult, USimpleError,
+    FromIo, UError, UResult, USimpleError, strip_errno,
 };
 use uucore::line_ending::LineEnding;
 use uucore::parser::parse_signed_num::number_offset;

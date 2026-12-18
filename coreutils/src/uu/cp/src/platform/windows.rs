@@ -259,9 +259,9 @@ pub(crate) fn copy_on_write(
     context: &str,
 ) -> CopyResult<CopyDebug> {
     if reflink_mode == ReflinkMode::Always {
-        return Err(translate!("cp-error-reflink-not-supported")
-            
-            .into());
+        return Err(
+            translate!("cp-error-reflink-not-supported").into()
+        );
     }
 
     let mut copy_debug = CopyDebug {

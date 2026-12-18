@@ -8,13 +8,13 @@ use std::fmt::{Debug, Display, Formatter, Result, Write};
 use lexer::{IdentId, StaticInterner};
 
 use crate::{
+    ArrayPlace, Ast, Function, Identifier,
     ast::{
         ArrayOperator, Atom, BinaryOperator, BinaryPlaceOperator,
         BindingPower, Body, Expr, ExprNode, Getline, Place,
         Redirection, Rule, RulePattern, SimpleStatement, Statement,
         Ternary, UnaryOperator, UnaryPlaceOperator, Variable,
-    }, ArrayPlace, Ast, Function,
-    Identifier,
+    },
 };
 
 // Sorry not sorry for the DSL.

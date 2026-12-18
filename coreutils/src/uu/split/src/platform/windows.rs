@@ -3,8 +3,8 @@
 // For the full copyright and license information, please view the LICENSE
 // file that was distributed with this source code.
 
-use crate::platform::output_file::open_output_file;
 use crate::platform::Writer;
+use crate::platform::output_file::open_output_file;
 use std::ffi::OsStr;
 use std::io::Result;
 use std::path::Path;

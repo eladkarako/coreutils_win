@@ -11,18 +11,18 @@ use ahash::RandomState;
 use bumpalo::Bump;
 use indexmap_allocator_api::IndexMap;
 use itertools::Itertools;
-use memchr::{memchr3_iter, memchr_iter};
+use memchr::{memchr_iter, memchr3_iter};
 use minrx::RegexError;
 use parser::{Identifier, Span, SpanExt};
 use smallvec::SmallVec;
 
 use crate::{
-    exactly_one_char, ir::{BuiltInVar, UserNonLocal},
+    ExecMode, exactly_one_char,
+    ir::{BuiltInVar, UserNonLocal},
     vm::{
-        regex, types::{ArrayMap, Value},
-        Function,
+        Function, regex,
+        types::{ArrayMap, Value},
     },
-    ExecMode,
 };
 
 #[derive(Debug)]

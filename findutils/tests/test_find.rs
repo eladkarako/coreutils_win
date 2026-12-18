@@ -378,7 +378,6 @@ fn files0_file_basic_success() {
         .args(&["-files0-from", "./test_data/simple/abbbc"])
         .succeeds()
         .no_output();
-
 }
 
 #[test]
@@ -1038,7 +1037,7 @@ fn find_printf() {
                 "link-missing missing l N\n",
                 "link-notdir abbbc/x l ?\n",
             ]
-            .join(""),
+                .join(""),
         );
 }
 
@@ -1396,7 +1395,6 @@ fn find_accessible() {
         .succeeds()
         .no_stderr()
         .stdout_contains("abbbc");
-
 }
 
 #[test]
@@ -1405,10 +1403,7 @@ fn find_time() {
     let exception_args =
         ["1%2", "1%2%3", "1a2", "1%2a", "abc", "-", "+", "%"];
 
-    let tests = [
-        "-atime",
-        "-mtime",
-    ];
+    let tests = ["-atime", "-mtime"];
     for flag in &tests {
         for arg in &args {
             ucmd()
@@ -1437,11 +1432,7 @@ fn expression_empty_parentheses() {
 
 #[test]
 fn find_newer_xy() {
-    let options = [
-        "a",
-        "B",
-        "m",
-    ];
+    let options = ["a", "B", "m"];
     for x in options {
         for y in options {
             let arg = &format!("-newer{x}{y}");
@@ -1456,11 +1447,7 @@ fn find_newer_xy() {
         }
     }
 
-    let args = [
-        "-newerat",
-        "-newerBt",
-        "-newermt",
-    ];
+    let args = ["-newerat", "-newerBt", "-newermt"];
     let times = [
         "jan 01, 2000",
         "jan 01, 2000 00:00:00",
@@ -1487,7 +1474,6 @@ fn find_newer_xy() {
                 "{PROGRAM}: I cannot figure out how to interpret ‘invalid’ as a date or time\n"
             ));
     }
-
 }
 
 #[test]
@@ -1535,7 +1521,6 @@ fn find_newer_missing_reference_names_it() {
         result
             .no_stdout()
             .stderr_contains("find: 'test_data/no_such_file': ");
-
     }
 }
 

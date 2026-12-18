@@ -5,7 +5,7 @@
 
 // spell-checker:ignore funcs semiprime
 
-use divan::{black_box, Bencher};
+use divan::{Bencher, black_box};
 use uu_factor::uumain;
 use uucore::benchmark::get_bench_args;
 
@@ -51,7 +51,7 @@ fn factor_64bit_semiprime(bencher: Bencher) {
 /// Many numbers in a single invocation, so that parsing, factoring and
 /// writing the results outweigh the startup cost.
 mod batch {
-    use super::{black_box, get_bench_args, uumain, Bencher};
+    use super::{Bencher, black_box, get_bench_args, uumain};
 
     fn factor_all<T: ToString>(
         bencher: Bencher,
@@ -123,7 +123,7 @@ mod batch {
 /// splits anything, and any O(n^(1/4)) fallback never finishes. Each of them
 /// is an input GNU factor handles in well under a second.
 mod hard {
-    use super::{black_box, get_bench_args, uumain, Bencher};
+    use super::{Bencher, black_box, get_bench_args, uumain};
 
     fn factor(
         bencher: Bencher,

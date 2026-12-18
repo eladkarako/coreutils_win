@@ -7,23 +7,23 @@ use std::{
     convert::Infallible,
     fs::File,
     io::{
-        self, stdin, stdout, BufRead, BufReader, BufWriter,
-        IsTerminal, Read, Result, StdinLock, Write,
+        self, BufRead, BufReader, BufWriter, IsTerminal, Read,
+        Result, StdinLock, Write, stdin, stdout,
     },
     path::Path,
     process::exit,
 };
 
 use interpreter::{
-    io::{FilePath, IoRequest, IoResponse}, Bytecode, CodeRange, CtrlSig, Interpreter,
-    InterpreterError, Signal,
-    Task,
+    Bytecode, CodeRange, CtrlSig, Interpreter, InterpreterError,
+    Signal, Task,
+    io::{FilePath, IoRequest, IoResponse},
 };
 use parser::DiagnosticStore;
 
 use crate::{
     cli::{ArgQueueItem, KeyValue},
-    utils::{exit_err, AWK_FATAL_CODE},
+    utils::{AWK_FATAL_CODE, exit_err},
 };
 
 pub struct AwkRt<'a> {

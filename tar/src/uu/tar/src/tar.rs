@@ -10,7 +10,7 @@ pub mod errors;
 pub mod operations;
 
 use crate::errors::TarError;
-use clap::{arg, crate_version, ArgAction, ArgMatches, Command};
+use clap::{ArgAction, ArgMatches, Command, arg, crate_version};
 use std::fs::{self, File};
 use std::io::{self, IsTerminal, Read};
 use std::path::{Path, PathBuf};
@@ -144,13 +144,14 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     let util_name = uucore::util_name();
 
     // Skip a duplicate util name if the test framework supplied one.
-    let args_to_parse = if args_vec.len() > 1 && args_vec[1] == util_name {
-        let mut result = vec![args_vec[0].clone()];
-        result.extend_from_slice(&args_vec[2..]);
-        result
-    } else {
-        args_vec
-    };
+    let args_to_parse =
+        if args_vec.len() > 1 && args_vec[1] == util_name {
+            let mut result = vec![args_vec[0].clone()];
+            result.extend_from_slice(&args_vec[2..]);
+            result
+        } else {
+            args_vec
+        };
 
     // Support POSIX keystring syntax: `tar cvf archive.tar files…`
     // where the first operand is a key rather than a flag-prefixed option.

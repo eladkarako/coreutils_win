@@ -94,13 +94,14 @@ mod sys {
 
     use crate::bindings::{
         DRIVE_REMOTE, ERROR_MORE_DATA, ERROR_NO_MORE_FILES, HANDLE,
-        INVALID_HANDLE_VALUE, MAX_PATH, NO_ERROR, SEM_FAILCRITICALERRORS,
-        cvt_bool, find_first_volume_w, find_next_volume_w,
-        find_volume_close, get_disk_free_space_ex_w,
-        get_disk_free_space_w, get_drive_type_w, get_logical_drives,
+        INVALID_HANDLE_VALUE, MAX_PATH, NO_ERROR,
+        SEM_FAILCRITICALERRORS, cvt_bool, find_first_volume_w,
+        find_next_volume_w, find_volume_close,
+        get_disk_free_space_ex_w, get_disk_free_space_w,
+        get_drive_type_w, get_logical_drives,
         get_volume_information_w,
-        get_volume_path_names_for_volume_name_w, set_thread_error_mode,
-        w_net_get_connection_w,
+        get_volume_path_names_for_volume_name_w,
+        set_thread_error_mode, w_net_get_connection_w,
     };
     use crate::wide::{FromWide, ToWide};
 
@@ -127,7 +128,9 @@ mod sys {
     impl Drop for ErrorMode {
         fn drop(&mut self) {
             // SAFETY: a null out-pointer is allowed.
-            unsafe { set_thread_error_mode(self.0, ptr::null_mut()) };
+            unsafe {
+                set_thread_error_mode(self.0, ptr::null_mut())
+            };
         }
     }
 

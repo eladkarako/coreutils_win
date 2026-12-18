@@ -7,7 +7,7 @@
 
 use clap::{Arg, ArgAction, Command};
 use std::io::{IsTerminal, Write};
-use uucore::error::{set_exit_code, strip_errno, UResult};
+use uucore::error::{UResult, set_exit_code, strip_errno};
 use uucore::{format_usage, show_error, translate};
 
 mod options {

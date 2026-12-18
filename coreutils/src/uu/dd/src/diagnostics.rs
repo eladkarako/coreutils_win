@@ -14,7 +14,7 @@
 use std::ffi::{OsStr, OsString};
 use std::ops::Range;
 
-use uucore::diagnostics::{list_items, Snapshot};
+use uucore::diagnostics::{Snapshot, list_items};
 use uucore::error::UError;
 use uucore::translate;
 

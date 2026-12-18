@@ -13,7 +13,7 @@ use matchers::{Follow, WalkEntry};
 use std::cell::RefCell;
 use std::error::Error;
 
-use std::io::{self, stderr, stdout, BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, Write, stderr, stdout};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::SystemTime;
@@ -735,8 +735,8 @@ mod tests {
 
     use std::os::windows::fs::symlink_file;
 
-    use crate::find::matchers::time::ChangeTime;
     use crate::find::matchers::MatcherIO;
+    use crate::find::matchers::time::ChangeTime;
 
     use super::*;
 
@@ -824,8 +824,8 @@ mod tests {
     #[test]
     fn parse_args_handles_single_dash() {
         // Apparently "-" should be treated as a directory name.
-        let parsed_info = parse_args(&["-"])
-            .expect("parsing should succeed");
+        let parsed_info =
+            parse_args(&["-"]).expect("parsing should succeed");
         assert_eq!(parsed_info.paths, ["-"]);
     }
 
@@ -852,29 +852,28 @@ mod tests {
 
     #[test]
     fn parse_h_flag() {
-        let parsed_info = parse_args(&["-H"])
-            .expect("parsing should succeed");
+        let parsed_info =
+            parse_args(&["-H"]).expect("parsing should succeed");
         assert_eq!(parsed_info.config.follow, Follow::Roots);
     }
 
     #[test]
     fn parse_l_flag() {
-        let parsed_info = parse_args(&["-L"])
-            .expect("parsing should succeed");
+        let parsed_info =
+            parse_args(&["-L"]).expect("parsing should succeed");
         assert_eq!(parsed_info.config.follow, Follow::Always);
     }
 
     #[test]
     fn parse_p_flag() {
-        let parsed_info = parse_args(&["-P"])
-            .expect("parsing should succeed");
+        let parsed_info =
+            parse_args(&["-P"]).expect("parsing should succeed");
         assert_eq!(parsed_info.config.follow, Follow::Never);
     }
 
     #[test]
     fn parse_flag_then_double_dash() {
-        parse_args(&["-P", "--"])
-            .expect("parsing should succeed");
+        parse_args(&["-P", "--"]).expect("parsing should succeed");
     }
 
     #[test]

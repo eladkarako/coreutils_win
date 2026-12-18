@@ -12,9 +12,9 @@ use parser::{
 use smallvec::SmallVec;
 
 use crate::{
-    ir::{Arg, ArgTy, BuiltInVar, PlaceTy, Reg, RegWidth}, vm::types::Value,
-    CodeGen,
-    LoweringError,
+    CodeGen, LoweringError,
+    ir::{Arg, ArgTy, BuiltInVar, PlaceTy, Reg, RegWidth},
+    vm::types::Value,
 };
 
 #[derive(Clone, Debug, Default)]

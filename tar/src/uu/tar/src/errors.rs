@@ -7,7 +7,7 @@ use std::io;
 use std::io::Write;
 use std::path::PathBuf;
 use thiserror::Error;
-use uucore::error::{set_exit_code, strip_errno, UError, UResult};
+use uucore::error::{UError, UResult, set_exit_code, strip_errno};
 
 /// Error types for tar operations
 #[derive(Debug, Error)]

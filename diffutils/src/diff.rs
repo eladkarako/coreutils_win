@@ -3,8 +3,8 @@
 // For the full copyright and license information, please view the LICENSE-*
 // files that was distributed with this source code.
 
-use crate::color::{colorize, ColorWhen, Palette, PaletteError};
-use crate::params::{parse_params, Format, MissingFile, Params};
+use crate::color::{ColorWhen, Palette, PaletteError, colorize};
+use crate::params::{Format, MissingFile, Params, parse_params};
 use crate::utils::report_failure_to_read_input_file;
 use crate::{
     context_diff, dir_diff, ed_diff, ifdef_diff, normal_diff,
@@ -13,7 +13,7 @@ use crate::{
 use std::env::ArgsOs;
 use std::ffi::OsString;
 use std::fs;
-use std::io::{self, stdout, IsTerminal, Read, Write};
+use std::io::{self, IsTerminal, Read, Write, stdout};
 use std::iter::Peekable;
 use std::path::Path;
 use std::process::ExitCode;

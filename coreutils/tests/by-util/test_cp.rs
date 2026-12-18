@@ -1443,7 +1443,6 @@ fn test_cp_parents_with_permissions_copy_file() {
         .arg(file)
         .arg(dir)
         .succeeds();
-
 }
 
 #[test]
@@ -1464,7 +1463,6 @@ fn test_cp_parents_with_permissions_copy_dir() {
         .arg(dir2)
         .arg(dir1)
         .succeeds();
-
 }
 
 #[test]
@@ -1492,7 +1490,6 @@ fn test_cp_preserve_no_args() {
         .arg(dst_file)
         .arg("--preserve")
         .succeeds();
-
 }
 
 #[test]
@@ -1509,7 +1506,6 @@ fn test_cp_preserve_no_args_before_opts() {
         .arg(src_file)
         .arg(dst_file)
         .succeeds();
-
 }
 
 #[test]
@@ -1528,7 +1524,6 @@ fn test_cp_preserve_all() {
             .arg(dst_file)
             .arg(argument)
             .succeeds();
-
     }
 }
 
@@ -1580,7 +1575,6 @@ fn test_cp_preserve_links_case_1() {
     assert!(at.dir_exists("c"));
     assert!(at.plus("c").join("a").exists());
     assert!(at.plus("c").join("b").exists());
-
 }
 
 #[test]
@@ -1603,7 +1597,6 @@ fn test_cp_preserve_links_case_2() {
     assert!(at.dir_exists("c"));
     assert!(at.plus("c").join("a").exists());
     assert!(at.plus("c").join("b").exists());
-
 }
 
 #[test]
@@ -1625,7 +1618,6 @@ fn test_cp_preserve_links_case_3() {
     assert!(at.dir_exists("c"));
     assert!(at.plus("c").join("a").exists());
     assert!(at.plus("c").join("b").exists());
-
 }
 
 #[test]
@@ -1647,7 +1639,6 @@ fn test_cp_preserve_links_case_4() {
     assert!(at.dir_exists("c"));
     assert!(at.plus("c").join("a").exists());
     assert!(at.plus("c").join("b").exists());
-
 }
 
 #[test]
@@ -1668,7 +1659,6 @@ fn test_cp_preserve_links_case_5() {
     assert!(at.dir_exists("c"));
     assert!(at.plus("c").join("a").exists());
     assert!(at.plus("c").join("b").exists());
-
 }
 
 #[test]
@@ -1689,7 +1679,6 @@ fn test_cp_preserve_links_case_6() {
     assert!(at.dir_exists("c"));
     assert!(at.plus("c").join("a").exists());
     assert!(at.plus("c").join("b").exists());
-
 }
 
 #[test]
@@ -2094,8 +2083,8 @@ fn test_cp_dangling_symlink_inside_directory() {
       .arg("tmp")
       .fails()
       .stderr_only(concat!(
-          "cp: not writing through dangling symlink 'tmp\\README'\n",
-          "cp: not writing through dangling symlink 'tmp\\README'\n",
+      "cp: not writing through dangling symlink 'tmp\\README'\n",
+      "cp: not writing through dangling symlink 'tmp\\README'\n",
       ));
 }
 
@@ -2595,7 +2584,6 @@ fn test_preserve_hardlink_attributes_in_directory() {
     //
     // A hard link should have the same inode as the target file.
     at.file_exists("dest/src/link");
-
 }
 
 #[test]
@@ -2684,7 +2672,6 @@ fn test_cp_debug_sparse_auto() {
       .arg("a")
       .arg("b")
       .succeeds();
-
 }
 
 #[test]

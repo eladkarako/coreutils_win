@@ -257,7 +257,7 @@ fn big5_len(
 
 #[cfg(test)]
 mod tests {
-    use super::{is_unicode_blank, Encoding};
+    use super::{Encoding, is_unicode_blank};
 
     #[test]
     fn blank_len_ascii_is_encoding_independent() {

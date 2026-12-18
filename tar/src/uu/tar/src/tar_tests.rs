@@ -60,9 +60,7 @@ fn test_keystring_rejects_empty() {
 // --- expand_posix_keystring ---
 
 fn osvec(v: &[&str]) -> Vec<OsString> {
-    v.iter()
-     .map(OsString::from)
-     .collect()
+    v.iter().map(OsString::from).collect()
 }
 
 #[test]
@@ -139,8 +137,7 @@ fn test_expand_cbf() {
 #[test]
 fn test_uumain_dispatches_zstd_create_list_extract() {
     let tempdir = tempdir().unwrap();
-    let _guard =
-        operations::TestDirGuard::enter(tempdir.path());
+    let _guard = operations::TestDirGuard::enter(tempdir.path());
     fs::write("file.txt", "hello").unwrap();
 
     let create_args = vec![

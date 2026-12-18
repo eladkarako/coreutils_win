@@ -13,7 +13,7 @@ use std::fs::{self, Metadata};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use crate::diff::{compare_files, Outcome};
+use crate::diff::{Outcome, compare_files};
 use crate::params::{MissingFile, Params};
 use crate::utils::{
     fold_file_name_case, quote_file_name, quote_shell_argument,

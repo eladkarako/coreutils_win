@@ -290,10 +290,7 @@ impl<'a> LineReader<'a> {
                     cursor.get_line()?
                 {
                     let chunk = IOChunk::from_content(
-                        IOChunkContent::new_owned(
-                            line,
-                            has_newline,
-                        ),
+                        IOChunkContent::new_owned(line, has_newline),
                     );
                     Ok(Some(chunk))
                 } else {
@@ -484,8 +481,8 @@ mod tests {
 
     use std::io::{Seek, SeekFrom};
 
-    use tempfile::tempfile;
     use tempfile::NamedTempFile;
+    use tempfile::tempfile;
 
     #[test]
     fn test_owned_line_output() -> io::Result<()> {

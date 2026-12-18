@@ -5,7 +5,7 @@
 
 // spell-checker:ignore hashset Addrs addrs
 
-use std::io::{stdout, Write};
+use std::io::{Write, stdout};
 use std::net::ToSocketAddrs;
 use std::str;
 use std::{collections::hash_set::HashSet, ffi::OsString};

@@ -48,8 +48,8 @@ use self::access::AccessMatcher;
 use self::delete::DeleteMatcher;
 use self::empty::EmptyMatcher;
 use self::exec::{
-    check_path_for_relative_entries, MultiExecMatcher,
-    SingleExecMatcher,
+    MultiExecMatcher, SingleExecMatcher,
+    check_path_for_relative_entries,
 };
 use self::lname::LinkNameMatcher;
 use self::logical_matchers::{
@@ -72,13 +72,13 @@ use self::time::{
     NewerTimeMatcher, UsedMatcher,
 };
 use self::type_matcher::{TypeMatcher, XtypeMatcher};
-use ls::Ls;
 use ::regex::Regex;
+use ls::Ls;
 use std::{
     cell::Cell,
     error::Error,
     fs::{File, Metadata},
-    io::{self, stderr, Write},
+    io::{self, Write, stderr},
     path::{Path, PathBuf},
     rc::Rc,
     str::FromStr,
@@ -1539,8 +1539,8 @@ fn build_matcher_tree(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::find::tests::fix_up_slashes;
     use crate::find::tests::FakeDependencies;
+    use crate::find::tests::fix_up_slashes;
 
     /// Helper function for tests to get a [WalkEntry] object. root should
     /// probably be a string starting with `test_data/` (cargo's tests run with
@@ -2716,9 +2716,9 @@ mod tests {
             for &y in &y_options {
                 let eq: (String, String) =
                     (String::from(x), String::from(y));
-                let arg = parse_str_to_newer_args(
-                    &format!("-newer{x}{y}"),
-                )
+                let arg = parse_str_to_newer_args(&format!(
+                    "-newer{x}{y}"
+                ))
                     .unwrap();
                 assert_eq!(eq, arg);
             }

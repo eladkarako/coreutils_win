@@ -7,28 +7,28 @@
 
 use clap::builder::ValueParser;
 use clap::{Arg, ArgAction, Command};
-use memchr::{memchr_iter, memmem::Finder, Memchr3};
+use memchr::{Memchr3, memchr_iter, memmem::Finder};
 use std::cmp::Ordering;
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::{
-    self, stdin, stdout, BufRead, BufReader, BufWriter, Stdin, Write,
+    self, BufRead, BufReader, BufWriter, Stdin, Write, stdin, stdout,
 };
 use std::num::IntErrorKind;
 
 use uucore::diagnostics::OptionValue;
 use uucore::display::Quotable;
 use uucore::error::{
-    set_exit_code, FromIo, UError, UResult, USimpleError,
-    UUsageError,
+    FromIo, UError, UResult, USimpleError, UUsageError,
+    set_exit_code,
 };
 use uucore::i18n::collator::{
-    locale_cmp, should_use_locale_collation, try_init_collator,
-    AlternateHandling, CollatorOptions,
+    AlternateHandling, CollatorOptions, locale_cmp,
+    should_use_locale_collation, try_init_collator,
 };
 use uucore::line_ending::LineEnding;
 use uucore::numeric_str_cmp::{
-    numeric_str_cmp, NumInfo, NumInfoParseSettings,
+    NumInfo, NumInfoParseSettings, numeric_str_cmp,
 };
 use uucore::{format_usage, show_error, translate};
 

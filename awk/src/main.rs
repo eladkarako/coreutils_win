@@ -7,7 +7,9 @@
 
 // This tree is Windows-only; see README.md.
 #[cfg(not(windows))]
-compile_error!("awk only supports Windows targets; build for *-pc-windows-msvc");
+compile_error!(
+    "awk only supports Windows targets; build for *-pc-windows-msvc"
+);
 
 mod cli;
 
@@ -19,7 +21,7 @@ use std::{
     env::args_os,
     error::Error,
     fs,
-    io::{stdout, BufWriter, Write},
+    io::{BufWriter, Write, stdout},
     mem::take,
 };
 
@@ -31,8 +33,8 @@ use crate::{
     cli::{Args, KeyValue},
     event::AwkRt,
     utils::{
-        ensure_consistent_panic, exit_err, AWK_FATAL_CODE,
-        EXIT_FAILURE,
+        AWK_FATAL_CODE, EXIT_FAILURE, ensure_consistent_panic,
+        exit_err,
     },
 };
 
@@ -106,7 +108,7 @@ fn uu_main() -> Result<(), Box<dyn Error>> {
     // program source for that file (`-f` / `--source` / CLI), not `args.code`.
     if args.debug.is_some() {
         use comfy_table::{
-            presets::UTF8_FULL_CONDENSED, ContentArrangement, Table,
+            ContentArrangement, Table, presets::UTF8_FULL_CONDENSED,
         };
         use parser::AriadneSpan;
 

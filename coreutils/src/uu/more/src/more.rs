@@ -7,16 +7,18 @@ use std::{
     ffi::OsString,
     fs::File,
     io::{
-        stdin, stdout, BufRead, BufReader, IsTerminal as _, Stdin,
-        Stdout, Write,
+        BufRead, BufReader, IsTerminal as _, Stdin, Stdout, Write,
+        stdin, stdout,
     },
     panic::set_hook,
     path::{Path, PathBuf},
     time::Duration,
 };
 
-use clap::{value_parser, Arg, ArgAction, ArgMatches, Command};
+use clap::{Arg, ArgAction, ArgMatches, Command, value_parser};
 use crossterm::{
+    ExecutableCommand,
+    QueueableCommand,
     cursor::{Hide, MoveTo, Show},
     event::{
         self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers,
@@ -26,12 +28,10 @@ use crossterm::{
         self, Clear, ClearType, EnterAlternateScreen,
         LeaveAlternateScreen,
     },
-    ExecutableCommand,
-    QueueableCommand,
 };
 
 use uucore::error::{
-    strip_errno, UResult, USimpleError, UUsageError,
+    UResult, USimpleError, UUsageError, strip_errno,
 };
 use uucore::format_usage;
 use uucore::{display::Quotable, show};

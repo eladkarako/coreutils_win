@@ -7,13 +7,13 @@
 //! based on the command line options
 
 use crate::cli::options;
-use clap::{parser::ValueSource, ArgMatches};
+use clap::{ArgMatches, parser::ValueSource};
 use std::ffi::OsString;
 use uucore::{
     diagnostics::OptionValue,
     display::Quotable,
     parser::parse_size::{
-        parse_size_u64, parse_size_u64_max, ParseSizeError,
+        ParseSizeError, parse_size_u64, parse_size_u64_max,
     },
     translate,
 };

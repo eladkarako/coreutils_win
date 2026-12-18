@@ -7,15 +7,15 @@ use bumpalo::{collections::Vec, vec};
 use lexer::{Span, Token};
 
 use crate::{
+    ArrayPlace, IdentifierExt, Lexer, Parser, Result,
     ast::{
         ArrayOperator, Atom, BinaryOperator, BinaryPlaceOperator,
         BindingPower, BuiltinFunction, Expr, ExprNode, Getline,
         Place, Redirection, Ternary, UnaryOperator,
         UnaryPlaceOperator, Variable, WriteKind,
-    }, diagnostics::ParsingError, lex::{SpanExt, TokenExt}, ArrayPlace, IdentifierExt,
-    Lexer,
-    Parser,
-    Result,
+    },
+    diagnostics::ParsingError,
+    lex::{SpanExt, TokenExt},
 };
 
 fn extend_operator_expects_variable(

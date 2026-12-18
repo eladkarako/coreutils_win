@@ -6,12 +6,12 @@
 use std::fmt::{Debug, Formatter, Result};
 
 use crate::{
+    ArrayPlace,
     ast::{
         Atom, Body, Expr, ExprNode, Getline, Identifier, Place,
         Redirection, RulePattern, SimpleStatement, Statement,
         Variable,
     },
-    ArrayPlace,
 };
 
 const PRETTY_PRINT_INDENT: usize = 2;

@@ -6,7 +6,7 @@
 use clap::Command;
 use std::ffi::OsString;
 use std::path::Path;
-use uu_ls::{options, Config};
+use uu_ls::{Config, options};
 use uucore::error::UResult;
 use uucore::{format_usage, translate};
 

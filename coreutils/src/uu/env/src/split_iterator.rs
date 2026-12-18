@@ -21,14 +21,14 @@
 
 use std::borrow::Cow;
 
-use crate::native_int_str::from_native_int_representation;
+use crate::EnvError;
 use crate::native_int_str::NativeCharInt;
 use crate::native_int_str::NativeIntStr;
 use crate::native_int_str::NativeIntString;
+use crate::native_int_str::from_native_int_representation;
 use crate::string_expander::StringExpander;
 use crate::string_parser::StringParser;
 use crate::variable_parser::VariableParser;
-use crate::EnvError;
 
 const BACKSLASH: char = '\\';
 const DOUBLE_QUOTES: char = '\"';

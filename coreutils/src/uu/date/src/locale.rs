@@ -80,6 +80,9 @@ mod tests {
     /// timezone.
     #[test]
     fn test_default_format_without_date_fmt() {
-        assert_eq!(super::get_locale_default_format(), POSIX_DEFAULT_FORMAT);
+        assert_eq!(
+            super::get_locale_default_format(),
+            POSIX_DEFAULT_FORMAT
+        );
     }
 }

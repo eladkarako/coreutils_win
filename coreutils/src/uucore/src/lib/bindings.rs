@@ -52,67 +52,100 @@ pub type LPCWSTR = *const u16;
 pub type LPWSTR = *mut u16;
 
 pub const TRUE: BOOL = 1;
+
 pub const FALSE: BOOL = 0;
 
 pub const MAX_PATH: u32 = 260;
+
 pub const UNLEN: u32 = 256;
 
 pub const INVALID_HANDLE_VALUE: HANDLE = -1isize as HANDLE;
 
 pub const ERROR_SUCCESS: u32 = 0;
+
 pub const NO_ERROR: u32 = 0;
+
 pub const ERROR_INVALID_FUNCTION: u32 = 1;
+
 pub const ERROR_PATH_NOT_FOUND: u32 = 3;
+
 pub const ERROR_ACCESS_DENIED: u32 = 5;
+
 pub const ERROR_NOT_ENOUGH_MEMORY: u32 = 8;
+
 pub const ERROR_NO_MORE_FILES: u32 = 18;
+
 pub const ERROR_NOT_SUPPORTED: u32 = 50;
+
 pub const ERROR_INVALID_PARAMETER: u32 = 87;
+
 pub const ERROR_MORE_DATA: u32 = 234;
 
 pub const FILE_ATTRIBUTE_SPARSE_FILE: u32 = 0x0000_0200;
+
 pub const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+
 pub const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+
 pub const FILE_FLAG_SEQUENTIAL_SCAN: u32 = 0x0800_0000;
+
 pub const FSCTL_SET_SPARSE: u32 = 0x0009_00c4;
 
 /// Access right requested when probing whether a file can be deleted.
 pub const DELETE: u32 = 0x0001_0000;
+
 pub const FILE_SHARE_READ: u32 = 1;
+
 pub const FILE_SHARE_WRITE: u32 = 2;
 
 pub const SEM_FAILCRITICALERRORS: u32 = 0x0001;
+
 pub const DRIVE_REMOTE: u32 = 4;
+
 pub const DRIVE_FIXED: u32 = 3;
 
 pub const DETACHED_PROCESS: u32 = 0x0000_0008;
 
 pub const ABOVE_NORMAL_PRIORITY_CLASS: u32 = 0x0000_8000;
+
 pub const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
+
 pub const HIGH_PRIORITY_CLASS: u32 = 0x0000_0080;
+
 pub const IDLE_PRIORITY_CLASS: u32 = 0x0000_0040;
+
 pub const NORMAL_PRIORITY_CLASS: u32 = 0x0000_0020;
+
 pub const REALTIME_PRIORITY_CLASS: u32 = 0x0000_0100;
 
 pub const PROCESS_SYNCHRONIZE: u32 = 0x0010_0000;
+
 pub const WAIT_OBJECT_0: u32 = 0;
+
 pub const WAIT_FAILED: u32 = 0xFFFF_FFFF;
 
 pub const FILE_NAME_INFO_CLASS: i32 = 2;
+
 pub const FILE_STANDARD_INFO_CLASS: i32 = 1;
+
 pub const FILE_ID_INFO_CLASS: i32 = 18;
 
 /// `GetFinalPathNameByHandleW` flags.
 pub const FILE_NAME_NORMALIZED: u32 = 0;
+
 pub const FILE_NAME_OPENED: u32 = 8;
+
 pub const VOLUME_NAME_NT: u32 = 2;
 
 pub const CP_UTF8: u32 = 65_001;
+
 pub const MUI_LANGUAGE_NAME: u32 = 0x0000_0008;
+
 pub const MUI_MERGE_USER_FALLBACK: u32 = 0x0000_0020;
 
 /// `WTS_INFO_CLASS::WTSUserName`.
 pub const WTS_USER_NAME: i32 = 5;
+
 pub const WTS_CURRENT_SERVER_HANDLE: HANDLE = std::ptr::null_mut();
 
 /// Win32 `FILETIME`.
@@ -259,10 +292,17 @@ unsafe extern "system" {
     ) -> BOOL;
 
     #[link_name = "FindFirstVolumeW"]
-    pub fn find_first_volume_w(name: LPWSTR, length: DWORD) -> HANDLE;
+    pub fn find_first_volume_w(
+        name: LPWSTR,
+        length: DWORD,
+    ) -> HANDLE;
 
     #[link_name = "FindNextVolumeW"]
-    pub fn find_next_volume_w(handle: HANDLE, name: LPWSTR, length: DWORD) -> BOOL;
+    pub fn find_next_volume_w(
+        handle: HANDLE,
+        name: LPWSTR,
+        length: DWORD,
+    ) -> BOOL;
 
     #[link_name = "FindVolumeClose"]
     pub fn find_volume_close(handle: HANDLE) -> BOOL;
@@ -274,10 +314,16 @@ unsafe extern "system" {
     pub fn get_drive_type_w(root: LPCWSTR) -> DWORD;
 
     #[link_name = "GetUserNameW"]
-    pub fn get_user_name_w(buffer: LPWSTR, length: *mut DWORD) -> BOOL;
+    pub fn get_user_name_w(
+        buffer: LPWSTR,
+        length: *mut DWORD,
+    ) -> BOOL;
 
     #[link_name = "SetThreadErrorMode"]
-    pub fn set_thread_error_mode(new_mode: DWORD, old_mode: *mut DWORD) -> BOOL;
+    pub fn set_thread_error_mode(
+        new_mode: DWORD,
+        old_mode: *mut DWORD,
+    ) -> BOOL;
 
     #[link_name = "GetFinalPathNameByHandleW"]
     pub fn get_final_path_name_by_handle_w(
@@ -295,7 +341,10 @@ unsafe extern "system" {
     ) -> HANDLE;
 
     #[link_name = "WaitForSingleObject"]
-    pub fn wait_for_single_object(handle: HANDLE, milliseconds: DWORD) -> DWORD;
+    pub fn wait_for_single_object(
+        handle: HANDLE,
+        milliseconds: DWORD,
+    ) -> DWORD;
 
     #[link_name = "CloseHandle"]
     pub fn close_handle(handle: HANDLE) -> BOOL;
@@ -387,13 +436,17 @@ pub struct Win32Error(anyhow::Error);
 impl Win32Error {
     /// Capture `GetLastError` and describe the operation that failed.
     pub fn last(operation: &str) -> Self {
-        let error = anyhow::Error::new(last_error()).context(format!("{operation} failed"));
+        let error = anyhow::Error::new(last_error())
+            .context(format!("{operation} failed"));
         Self(error)
     }
 }
 
 impl std::fmt::Display for Win32Error {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt(
+        &self,
+        f: &mut std::fmt::Formatter<'_>,
+    ) -> std::fmt::Result {
         std::fmt::Display::fmt(&self.0, f)
     }
 }
@@ -427,7 +480,10 @@ pub fn cvt_handle(handle: HANDLE) -> io::Result<HANDLE> {
 
 /// [`cvt_bool`] with the failing operation attached through `anyhow`.
 #[inline]
-pub fn cvt_bool_ctx(operation: &str, ok: BOOL) -> WinResult<()> {
+pub fn cvt_bool_ctx(
+    operation: &str,
+    ok: BOOL,
+) -> WinResult<()> {
     if ok == FALSE {
         Err(Win32Error::last(operation))
     } else {
@@ -437,7 +493,10 @@ pub fn cvt_bool_ctx(operation: &str, ok: BOOL) -> WinResult<()> {
 
 /// [`cvt_handle`] with the failing operation attached through `anyhow`.
 #[inline]
-pub fn cvt_handle_ctx(operation: &str, handle: HANDLE) -> WinResult<HANDLE> {
+pub fn cvt_handle_ctx(
+    operation: &str,
+    handle: HANDLE,
+) -> WinResult<HANDLE> {
     if handle.is_null() || handle == INVALID_HANDLE_VALUE {
         Err(Win32Error::last(operation))
     } else {
@@ -447,11 +506,20 @@ pub fn cvt_handle_ctx(operation: &str, handle: HANDLE) -> WinResult<HANDLE> {
 
 /// Converts an [`io::Result`] into an [`anyhow::Result`], attaching context.
 #[inline]
-pub fn io_context<T>(operation: &str, result: io::Result<T>) -> anyhow::Result<T> {
-    result.map_err(|error| anyhow::Error::new(error).context(format!("{operation} failed")))
+pub fn io_context<T>(
+    operation: &str,
+    result: io::Result<T>,
+) -> anyhow::Result<T> {
+    result.map_err(|error| {
+        anyhow::Error::new(error)
+            .context(format!("{operation} failed"))
+    })
 }
 
 /// Encode an OS string as NUL-terminated UTF-16.
 pub fn wide_null(value: &OsStr) -> Vec<u16> {
-    value.encode_wide().chain(std::iter::once(0)).collect()
+    value
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect()
 }

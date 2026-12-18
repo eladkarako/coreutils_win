@@ -13,8 +13,8 @@ use clap::parser::ValueSource;
 use clap::{Arg, ArgAction, ArgMatches, Command, ValueHint};
 
 use uucore::checksum::compute::{
-    perform_checksum_computation, ChecksumComputeOptions,
-    OutputFormat,
+    ChecksumComputeOptions, OutputFormat,
+    perform_checksum_computation,
 };
 use uucore::checksum::validate::{
     self, ChecksumTool, ChecksumValidateOptions, ChecksumVerbose,

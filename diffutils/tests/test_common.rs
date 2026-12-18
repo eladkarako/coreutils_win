@@ -9,9 +9,7 @@ use uutests::util::TestScenario;
 const NOT_FOUND: &str = "The system cannot find the file specified.";
 
 #[rstest]
-fn unknown_param(
-    #[values("diff", "cmp")] utility: &str
-) {
+fn unknown_param(#[values("diff", "cmp")] utility: &str) {
     TestScenario::new(utility)
         .ucmd()
         .arg("--foobar")

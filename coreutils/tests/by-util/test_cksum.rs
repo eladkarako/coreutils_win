@@ -2864,7 +2864,7 @@ mod cksum_check_mode {
     }
 
     #[test]
-#[ignore = "/dev/null is only available on UNIX"]
+    #[ignore = "/dev/null is only available on UNIX"]
     fn test_untagged_base64_matching_tag() {
         let (at, mut ucmd) = at_and_ucmd!();
 
@@ -2884,7 +2884,7 @@ mod cksum_check_mode {
     }
 
     #[test]
-#[ignore = "Awkward filename is not supported on windows"]
+    #[ignore = "Awkward filename is not supported on windows"]
     fn test_awkward_filename() {
         let ts = TestScenario::new(util_name!());
         let at = &ts.fixtures;

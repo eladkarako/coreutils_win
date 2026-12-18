@@ -5,7 +5,7 @@
 
 //! Benchmarks for `ptx`.
 
-use divan::{black_box, Bencher};
+use divan::{Bencher, black_box};
 use std::ffi::OsStr;
 use uu_ptx::uumain;
 use uucore::benchmark::{

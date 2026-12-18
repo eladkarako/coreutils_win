@@ -188,8 +188,8 @@ impl InPlace {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use assert_fs::fixture::PathChild;
     use assert_fs::TempDir;
+    use assert_fs::fixture::PathChild;
     use std::fs;
     use std::io::{Read, Write};
     use std::path::Path;

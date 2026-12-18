@@ -11,12 +11,12 @@ use std::num::IntErrorKind;
 
 use os_display::Quotable;
 
-use crate::error::{strip_errno, UError, UResult};
+use crate::error::{UError, UResult, strip_errno};
 use crate::sum::{
-    Blake2b, Blake3, Bsd, Crc, Digest, DigestOutput, DigestWriter,
-    Md5, Sha1, Sha224, Sha256, Sha384, Sha3_224, Sha3_256,
-    Sha3_384, Sha3_512, Sha512, Shake128, Shake256, Sm3, SysV, Xxh3,
-    CRC32B,
+    Blake2b, Blake3, Bsd, CRC32B, Crc, Digest, DigestOutput,
+    DigestWriter, Md5, Sha1, Sha3_224, Sha3_256, Sha3_384, Sha3_512,
+    Sha224, Sha256, Sha384, Sha512, Shake128, Shake256, Sm3, SysV,
+    Xxh3,
 };
 use crate::{show_error, translate, translate_text};
 
@@ -119,7 +119,7 @@ impl AlgoKind {
     pub fn from_cksum(algo: impl AsRef<str>) -> UResult<Self> {
         use AlgoKind::{
             Blake2b, Blake3, Bsd, Crc, Crc32b, Md5, Sha1, Sha2,
-            Sha224, Sha256, Sha3, Sha384, Sha512, Shake128,
+            Sha3, Sha224, Sha256, Sha384, Sha512, Shake128,
             Shake256, Sm3, Sysv, Xxh3,
         };
         Ok(match algo.as_ref() {
@@ -157,7 +157,7 @@ impl AlgoKind {
     /// Parses an algo kind from a string, accepting standalone binary names.
     pub fn from_bin_name(algo: impl AsRef<str>) -> UResult<Self> {
         use AlgoKind::{
-            Blake2b, Md5, Sha1, Sha224, Sha256, Sha3, Sha384, Sha512,
+            Blake2b, Md5, Sha1, Sha3, Sha224, Sha256, Sha384, Sha512,
         };
         Ok(match algo.as_ref() {
             "md5sum" => Md5,
@@ -182,7 +182,7 @@ impl AlgoKind {
     pub fn to_uppercase(self) -> &'static str {
         use AlgoKind::{
             Blake2b, Blake3, Bsd, Crc, Crc32b, Md5, Sha1, Sha2,
-            Sha224, Sha256, Sha3, Sha384, Sha512, Shake128,
+            Sha3, Sha224, Sha256, Sha384, Sha512, Shake128,
             Shake256, Sm3, Sysv, Xxh3,
         };
         match self {
@@ -216,7 +216,7 @@ impl AlgoKind {
     pub fn to_lowercase(self) -> &'static str {
         use AlgoKind::{
             Blake2b, Blake3, Bsd, Crc, Crc32b, Md5, Sha1, Sha2,
-            Sha224, Sha256, Sha3, Sha384, Sha512, Shake128,
+            Sha3, Sha224, Sha256, Sha384, Sha512, Shake128,
             Shake256, Sm3, Sysv, Xxh3,
         };
         match self {

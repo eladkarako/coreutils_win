@@ -7,10 +7,10 @@ use clap::builder::ValueParser;
 use clap::{Arg, ArgAction, Command};
 use std::env;
 use std::ffi::{OsStr, OsString};
-use std::io::{stdout, StdoutLock, Write};
+use std::io::{StdoutLock, Write, stdout};
 use uucore::error::UResult;
 use uucore::format::{
-    parse_escape_only, EscapeSet, FormatChar, OctalParsing,
+    EscapeSet, FormatChar, OctalParsing, parse_escape_only,
 };
 use uucore::{crate_version, format_usage, os_str_as_bytes};
 

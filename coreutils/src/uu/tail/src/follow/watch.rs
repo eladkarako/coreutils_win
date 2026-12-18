@@ -8,7 +8,7 @@
 use crate::args::{FollowMode, Settings};
 use crate::follow::files::{FileHandling, PathData};
 use crate::paths::{
-    stdin_is_regular, Input, InputKind, MetadataExtTail, PathExtTail,
+    Input, InputKind, MetadataExtTail, PathExtTail, stdin_is_regular,
 };
 use crate::{platform, text};
 use notify::{
@@ -16,9 +16,9 @@ use notify::{
 };
 use std::io::BufRead;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{self, channel, Receiver};
+use std::sync::mpsc::{self, Receiver, channel};
 use uucore::display::Quotable;
-use uucore::error::{set_exit_code, UResult, USimpleError};
+use uucore::error::{UResult, USimpleError, set_exit_code};
 
 use uucore::{translate, translate_text};
 

@@ -146,7 +146,7 @@ pub fn operands(args: &[OsString]) -> Option<Vec<OsString>> {
 }
 
 pub use crate::features::diagnostics_boundary::{
-    char_span, floor_boundary, list_items, OptionValue, ValueOptions,
+    OptionValue, ValueOptions, char_span, floor_boundary, list_items,
 };
 
 /// The error to raise for something a caret may have just explained.

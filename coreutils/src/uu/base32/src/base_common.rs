@@ -12,12 +12,12 @@ use std::io::{self, BufRead, BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use uucore::display::Quotable;
 use uucore::encoding::{
-    Base32Wrapper, Base58Wrapper, Base64Wrapper, EncodingWrapper, Format,
-    SupportsFastDecodeAndEncode, Z85Wrapper, BASE2LSBF, BASE2MSBF, BASE32,
-    BASE32HEX, HEXUPPER_PERMISSIVE,
+    BASE2LSBF, BASE2MSBF, BASE32, BASE32HEX, Base32Wrapper,
+    Base58Wrapper, Base64Wrapper, EncodingWrapper, Format,
+    HEXUPPER_PERMISSIVE, SupportsFastDecodeAndEncode, Z85Wrapper,
 };
 use uucore::error::{
-    strip_errno, FromIo, UResult, USimpleError, UUsageError,
+    FromIo, UResult, USimpleError, UUsageError, strip_errno,
 };
 use uucore::format_usage;
 use uucore::translate;
@@ -618,7 +618,8 @@ pub mod fast_encode {
         const ENCODE_CHUNK_BYTES: usize = 256 * 1024;
         const MAX_BATCH_BYTES: usize = 8 * 1024 * 1024;
 
-        let quantum = supports_fast_decode_and_encode.unpadded_multiple();
+        let quantum =
+            supports_fast_decode_and_encode.unpadded_multiple();
         let encode_in_chunks_of_size =
             (ENCODE_CHUNK_BYTES / quantum).max(1) * quantum;
 
@@ -644,14 +645,17 @@ pub mod fast_encode {
         // workers, so read the stream once and encode it in a single pass.
         if encode_in_chunks_of_size > MAX_BATCH_BYTES {
             let mut all = Vec::new();
-            input.read_to_end(&mut all).map_err(|err| {
-                USimpleError::new(1, super::format_read_error(&err))
-            })?;
+            input
+                .read_to_end(&mut all)
+                .map_err(|err| {
+                    USimpleError::new(
+                        1,
+                        super::format_read_error(&err),
+                    )
+                })?;
 
-            supports_fast_decode_and_encode.encode_to_vec_deque(
-                &all,
-                &mut encoded_buffer,
-            )?;
+            supports_fast_decode_and_encode
+                .encode_to_vec_deque(&all, &mut encoded_buffer)?;
 
             write_to_output(
                 &mut line_wrapping,
@@ -679,9 +683,8 @@ pub mod fast_encode {
                     Ok(0) => eof = true,
                     Ok(n) => filled += n,
                     Err(err)
-                        if err.kind() == io::ErrorKind::Interrupted =>
-                    {
-                    }
+                    if err.kind()
+                        == io::ErrorKind::Interrupted => {}
                     Err(err) => {
                         return Err(USimpleError::new(
                             1,
@@ -882,8 +885,7 @@ pub mod fast_decode {
             let pieces = workers.min(blocks);
 
             if pieces > 1 {
-                let piece =
-                    blocks.div_ceil(pieces) * valid_multiple;
+                let piece = blocks.div_ceil(pieces) * valid_multiple;
                 let decoded: Vec<UResult<Vec<u8>>> = buffer
                     [..aligned_take]
                     .par_chunks(piece)
@@ -1065,7 +1067,9 @@ pub mod fast_decode {
             if supports_partial_decode {
                 // GNU keeps the successfully decoded prefix visible even when
                 // the stream turns out to be invalid later on.
-                if buffer.len() >= decode_in_chunks_of_size || corrupt {
+                if buffer.len() >= decode_in_chunks_of_size
+                    || corrupt
+                {
                     flush_ready_chunks(
                         &mut buffer,
                         decode_in_chunks_of_size,

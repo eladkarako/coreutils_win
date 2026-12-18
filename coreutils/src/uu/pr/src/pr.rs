@@ -9,9 +9,9 @@ use clap::{Arg, ArgAction, ArgMatches, Command};
 use itertools::Itertools;
 use regex::Regex;
 use std::ffi::{OsStr, OsString};
-use std::fs::{metadata, File};
+use std::fs::{File, metadata};
 use std::io::{
-    self, stderr, stdin, stdout, BufRead, BufReader, Read, Write,
+    self, BufRead, BufReader, Read, Write, stderr, stdin, stdout,
 };
 use std::num::IntErrorKind;
 use std::path::PathBuf;
@@ -20,10 +20,10 @@ use std::string::FromUtf8Error;
 use std::time::SystemTime;
 
 use uucore::display::Quotable;
-use uucore::error::{set_exit_code, strip_errno, UResult};
+use uucore::error::{UResult, set_exit_code, strip_errno};
 use uucore::format_usage;
 use uucore::time::{
-    format, format_system_time, FormatSystemTimeFallback,
+    FormatSystemTimeFallback, format, format_system_time,
 };
 use uucore::{show_error, translate};
 
@@ -1401,7 +1401,7 @@ impl<R: BufRead> LineScanner<R> {
     /// `None` means the input is exhausted. A line with no delimiter is the
     /// final, unterminated line of the input.
     fn next_line(
-        &mut self,
+        &mut self
     ) -> io::Result<Option<(Vec<u8>, Option<u8>)>> {
         if self.eof {
             return Ok(None);
@@ -1409,9 +1409,11 @@ impl<R: BufRead> LineScanner<R> {
         loop {
             let available = match self.reader.fill_buf() {
                 Ok(buf) => buf,
-                Err(err) if err.kind() == io::ErrorKind::Interrupted => {
-                    continue;
-                }
+                Err(err)
+                if err.kind() == io::ErrorKind::Interrupted =>
+                    {
+                        continue;
+                    }
                 Err(err) => return Err(err),
             };
             if available.is_empty() {
@@ -1419,7 +1421,10 @@ impl<R: BufRead> LineScanner<R> {
                 if self.line.is_empty() {
                     return Ok(None);
                 }
-                return Ok(Some((std::mem::take(&mut self.line), None)));
+                return Ok(Some((
+                    std::mem::take(&mut self.line),
+                    None,
+                )));
             }
             let Some(index) = memchr::memchr2(FF, NL, available)
             else {
@@ -1428,7 +1433,8 @@ impl<R: BufRead> LineScanner<R> {
                 self.reader.consume(len);
                 continue;
             };
-            self.line.extend_from_slice(&available[..index]);
+            self.line
+                .extend_from_slice(&available[..index]);
             let delimiter = available[index];
             self.reader.consume(index + 1);
             return Ok(Some((
@@ -1484,9 +1490,9 @@ impl<'a, R: BufRead> PageReader<'a, R> {
     ) -> bool {
         self.options.start_page <= page_num + 1
             && self
-                .options
-                .end_page
-                .is_none_or(|end| page_num < end)
+            .options
+            .end_page
+            .is_none_or(|end| page_num < end)
     }
 
     /// Finish the current page, keeping it only when it is in the requested
@@ -1510,14 +1516,18 @@ impl<'a, R: BufRead> PageReader<'a, R> {
     }
 
     /// Read until the next printable page is complete, or the input ends.
-    fn next_page(&mut self) -> Result<Option<NumberedPage>, PrError> {
+    fn next_page(
+        &mut self
+    ) -> Result<Option<NumberedPage>, PrError> {
         if self.done {
             return Ok(None);
         }
         let lines_needed = lines_to_read_for_page(self.options);
         loop {
-            let Some((line, delimiter)) =
-                self.scanner.next_line().map_err(PrError::Read)?
+            let Some((line, delimiter)) = self
+                .scanner
+                .next_line()
+                .map_err(PrError::Read)?
             else {
                 return Ok(self.finish_input());
             };
@@ -1616,20 +1626,21 @@ fn mpr(
 
     let mut readers = Vec::with_capacity(paths.len());
     for (file_id, path) in paths.iter().enumerate() {
-        let reader: Box<dyn BufRead> = if shared_stdin
-            && *path == FILE_STDIN
-        {
-            let data = if let Some(data) = stdin_data.take() {
-                data
+        let reader: Box<dyn BufRead> =
+            if shared_stdin && *path == FILE_STDIN {
+                let data = if let Some(data) = stdin_data.take() {
+                    data
+                } else {
+                    let mut data = Vec::new();
+                    stdin()
+                        .read_to_end(&mut data)
+                        .map_err(PrError::Read)?;
+                    data
+                };
+                Box::new(io::Cursor::new(data))
             } else {
-                let mut data = Vec::new();
-                stdin().read_to_end(&mut data).map_err(PrError::Read)?;
-                data
+                open_reader(path)?
             };
-            Box::new(io::Cursor::new(data))
-        } else {
-            open_reader(path)?
-        };
         readers.push(PageReader::new(reader, options, file_id));
     }
 
@@ -1649,7 +1660,9 @@ fn mpr(
         .min()
     {
         let mut lines = Vec::new();
-        for (reader, slot) in readers.iter_mut().zip(pending.iter_mut())
+        for (reader, slot) in readers
+            .iter_mut()
+            .zip(pending.iter_mut())
         {
             while let Some((page_num, _)) = slot.as_ref() {
                 if *page_num != next_page {

@@ -7,8 +7,8 @@
 
 //! Utilities for parsing numbers in various formats
 
-use bigdecimal::num_bigint::{BigInt, BigUint, Sign};
 use bigdecimal::BigDecimal;
+use bigdecimal::num_bigint::{BigInt, BigUint, Sign};
 use num_traits::{Signed, ToPrimitive, Zero};
 
 use crate::extendedbigdecimal::ExtendedBigDecimal;

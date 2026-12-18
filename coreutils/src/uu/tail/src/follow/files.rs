@@ -8,7 +8,7 @@
 use crate::args::Settings;
 use crate::chunks::BytesChunkBuffer;
 use crate::open_file;
-use crate::paths::{stdout_writer, HeaderPrinter, PathExtTail};
+use crate::paths::{HeaderPrinter, PathExtTail, stdout_writer};
 use crate::read::ReadAvailable;
 use crate::text;
 use rustc_hash::{FxBuildHasher, FxHashMap};

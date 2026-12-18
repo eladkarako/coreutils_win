@@ -405,8 +405,8 @@ mod tests {
     use std::io::{BufRead, BufReader};
 
     use crate::take::{
-        copy_all_but_n_bytes, copy_all_but_n_lines, take_lines,
-        TakeAllBuffer, TakeAllLinesBuffer,
+        TakeAllBuffer, TakeAllLinesBuffer, copy_all_but_n_bytes,
+        copy_all_but_n_lines, take_lines,
     };
 
     #[test]
@@ -447,10 +447,7 @@ mod tests {
 
         assert!(take_all_buffer.is_empty());
         assert_eq!(take_all_buffer.remaining_bytes(), 0);
-        assert_eq!(
-            take_all_buffer.remaining_buffer(),
-            b""
-        );
+        assert_eq!(take_all_buffer.remaining_buffer(), b"");
     }
 
     #[test]
@@ -478,10 +475,7 @@ mod tests {
 
         assert!(take_all_buffer.is_empty());
         assert_eq!(take_all_buffer.remaining_bytes(), 0);
-        assert_eq!(
-            take_all_buffer.remaining_buffer(),
-            b""
-        );
+        assert_eq!(take_all_buffer.remaining_buffer(), b"");
 
         // Now do a write_all on an empty TakeAllBuffer. Confirm correct behavior.
         let mut output_reader = std::io::Cursor::new(vec![0x10; 0]);
@@ -535,10 +529,7 @@ mod tests {
         );
         assert!(take_all_buffer.is_empty());
         assert_eq!(take_all_buffer.remaining_bytes(), 0);
-        assert_eq!(
-            take_all_buffer.remaining_buffer(),
-            b""
-        );
+        assert_eq!(take_all_buffer.remaining_buffer(), b"");
 
         // Write 1 more byte - i.e. confirm behavior on already empty buffer.
         let mut output_reader = std::io::Cursor::new(vec![0x10; 0]);
@@ -550,10 +541,7 @@ mod tests {
         assert_eq!(output_reader.get_ref().as_slice().len(), 0);
         assert!(take_all_buffer.is_empty());
         assert_eq!(take_all_buffer.remaining_bytes(), 0);
-        assert_eq!(
-            take_all_buffer.remaining_buffer(),
-            b""
-        );
+        assert_eq!(take_all_buffer.remaining_buffer(), b"");
     }
 
     #[test]
@@ -585,10 +573,7 @@ mod tests {
             .unwrap();
         assert_eq!(write_result.bytes, 2);
         assert_eq!(write_result.terminated_lines, lines_to_write);
-        assert_eq!(
-            output_reader.get_ref().as_slice(),
-            b"a\n"
-        );
+        assert_eq!(output_reader.get_ref().as_slice(), b"a\n");
         assert!(!take_all_lines_buffer.is_empty());
         assert_eq!(take_all_lines_buffer.terminated_lines(), 2);
 
@@ -604,10 +589,7 @@ mod tests {
             .unwrap();
         assert_eq!(write_result.bytes, 2);
         assert_eq!(write_result.terminated_lines, lines_to_write);
-        assert_eq!(
-            output_reader.get_ref().as_slice(),
-            b"b\n"
-        );
+        assert_eq!(output_reader.get_ref().as_slice(), b"b\n");
         assert!(!take_all_lines_buffer.is_empty());
         assert_eq!(take_all_lines_buffer.terminated_lines(), 1);
 
@@ -623,10 +605,7 @@ mod tests {
             .unwrap();
         assert_eq!(write_result.bytes, 5);
         assert_eq!(write_result.terminated_lines, 1);
-        assert_eq!(
-            output_reader.get_ref().as_slice(),
-            b"c\ndef"
-        );
+        assert_eq!(output_reader.get_ref().as_slice(), b"c\ndef");
         assert!(take_all_lines_buffer.is_empty());
         assert_eq!(take_all_lines_buffer.terminated_lines(), 0);
 

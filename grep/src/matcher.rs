@@ -10,9 +10,9 @@ use onig::{
     SyntaxOperator,
 };
 use onig_sys::{
-    OnigEncCtype_ONIGENC_CTYPE_WORD,
-    OnigEncoding, OnigEncodingASCII,
-    OnigEncodingUTF8, ONIGERR_EMPTY_RANGE_IN_CHAR_CLASS,
+    ONIGERR_EMPTY_RANGE_IN_CHAR_CLASS,
+    OnigEncCtype_ONIGENC_CTYPE_WORD, OnigEncoding,
+    OnigEncodingASCII, OnigEncodingUTF8,
 };
 use parking_lot::Mutex;
 use std::ptr::{null, null_mut};
@@ -624,7 +624,9 @@ impl OnigRegex {
             num_of_elements: 5,
             pattern_enc: encoding,
             target_enc: encoding,
-            syntax: std::ptr::from_ref::<Syntax>(syntax).cast_mut().cast::<onig_sys::OnigSyntaxType>(),
+            syntax: std::ptr::from_ref::<Syntax>(syntax)
+                .cast_mut()
+                .cast::<onig_sys::OnigSyntaxType>(),
             option: options.bits(),
             case_fold_flag,
         };
@@ -729,7 +731,8 @@ fn region_ptr(
     region: Option<&mut Region>
 ) -> *mut onig_sys::OnigRegion {
     region.map_or(null_mut(), |r| {
-        std::ptr::from_mut::<Region>(r).cast::<onig_sys::OnigRegion>()
+        std::ptr::from_mut::<Region>(r)
+            .cast::<onig_sys::OnigRegion>()
     })
 }
 

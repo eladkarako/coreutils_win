@@ -39,45 +39,47 @@ struct Env {
     ucmd: UCommand,
     at.mkdir("subdir");
     // Note: on Windows this requires admin permissions
-    at.symlink_dir("subdir", "symdir");
+    at.symlink_dir("subdir",
+    "symdir");
     let root = PathBuf::from(at.root_dir_resolved());
     ucmd.current_dir(root.join("symdir"));
 
     Env {
-        ucmd,
-        ucmd.arg("-L")
-            .env("PWD", "/somefakedir")
-            .succeeds()
-            .stdout_is(at.root_dir_resolved() + "\n");
-    }
+    ucmd,
+    ucmd.arg("-L")
+    .env("PWD",
+    "/somefakedir")
+    .succeeds()
+    .stdout_is(at.root_dir_resolved() + "\n");
+}
 
-    #[test]
-    fn test_wrong_logical() {
-        let mut env = symlinked_env();
-        env.ucmd
-           .arg("-L")
-           .env("PWD", env.root)
-           .succeeds()
-           .stdout_is(env.subdir + "\n");
-    }
+#[test]
+fn test_wrong_logical() {
+    let mut env = symlinked_env();
+    env.ucmd
+       .arg("-L")
+       .env("PWD", env.root)
+       .succeeds()
+       .stdout_is(env.subdir + "\n");
+}
 
-    #[test]
-    fn test_redundant_logical() {
-        let mut env = symlinked_env();
-        env.ucmd
-           .arg("-L")
-           .env("PWD", Path::new(&env.symdir).join("."))
-           .succeeds()
-           .stdout_is(env.subdir + "\n");
-    }
+#[test]
+fn test_redundant_logical() {
+    let mut env = symlinked_env();
+    env.ucmd
+       .arg("-L")
+       .env("PWD", Path::new(&env.symdir).join("."))
+       .succeeds()
+       .stdout_is(env.subdir + "\n");
+}
 
-    #[test]
-    fn test_relative_logical() {
-        let mut env = symlinked_env();
-        env.ucmd
-           .arg("-L")
-           .env("PWD", ".")
-           .succeeds()
-           .stdout_is(env.subdir + "\n");
-    }
+#[test]
+fn test_relative_logical() {
+    let mut env = symlinked_env();
+    env.ucmd
+       .arg("-L")
+       .env("PWD", ".")
+       .succeeds()
+       .stdout_is(env.subdir + "\n");
+}
 }

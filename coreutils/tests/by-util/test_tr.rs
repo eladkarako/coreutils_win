@@ -32,7 +32,6 @@ fn test_invalid_input() {
         .args(&["1", "1", "<", "."])
         .fails_with_code(1)
         .stderr_contains("tr: extra operand '<'");
-
 }
 
 #[rstest]

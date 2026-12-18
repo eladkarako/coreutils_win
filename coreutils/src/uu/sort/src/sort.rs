@@ -34,7 +34,7 @@ use custom_str_cmp::{custom_str_cmp, custom_str_key};
 use ext_sort::ext_sort;
 use foldhash::fast::FoldHasher;
 use foldhash::{HashMap, SharedSeed};
-use rand::{rng, RngExt as _};
+use rand::{RngExt as _, rng};
 use rayon::slice::ParallelSliceMut;
 use std::cmp::Ordering;
 use std::env;
@@ -42,7 +42,7 @@ use std::ffi::{OsStr, OsString};
 use std::fs::{File, OpenOptions};
 use std::hash::{Hash, Hasher};
 use std::io::{
-    stdin, stdout, BufRead, BufReader, BufWriter, Read, Write,
+    BufRead, BufReader, BufWriter, Read, Write, stdin, stdout,
 };
 use std::num::IntErrorKind;
 use std::ops::Range;
@@ -61,8 +61,8 @@ use uucore::i18n::collator::{compute_sort_key_utf8, locale_cmp};
 use uucore::i18n::datetime::get_locale_months;
 use uucore::line_ending::LineEnding;
 use uucore::numeric_str_cmp::{
-    human_numeric_str_cmp, is_blank, locale_decimal_pt, numeric_str_cmp,
-    NumInfo, NumInfoParseSettings,
+    NumInfo, NumInfoParseSettings, human_numeric_str_cmp, is_blank,
+    locale_decimal_pt, numeric_str_cmp,
 };
 use uucore::parser::num_parser::{
     ExtendedParser, ExtendedParserError,

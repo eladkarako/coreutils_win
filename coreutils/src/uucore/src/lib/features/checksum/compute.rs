@@ -11,8 +11,8 @@ use std::io;
 use std::path::Path;
 
 use crate::checksum::{
-    digest_reader, escape_filename, AlgoKind, ChecksumError,
-    ReadingMode, SizedAlgoKind,
+    AlgoKind, ChecksumError, ReadingMode, SizedAlgoKind,
+    digest_reader, escape_filename,
 };
 use crate::error::{FromIo, UResult, USimpleError};
 use crate::line_ending::LineEnding;

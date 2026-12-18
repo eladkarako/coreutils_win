@@ -8,17 +8,17 @@
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::{
-    self, stdin, stdout, BufReader, BufWriter, Read, Write,
+    self, BufReader, BufWriter, Read, Write, stdin, stdout,
 };
 use std::num::IntErrorKind;
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 
-use clap::{builder::ValueParser, Arg, ArgAction, Command};
+use clap::{Arg, ArgAction, Command, builder::ValueParser};
 use rand::{
-    rngs::{SmallRng, SysRng}, seq::{IndexedRandom, SliceRandom},
-    RngExt as _,
-    SeedableRng,
+    RngExt as _, SeedableRng,
+    rngs::{SmallRng, SysRng},
+    seq::{IndexedRandom, SliceRandom},
 };
 
 use uucore::display::{OsWrite, Quotable};

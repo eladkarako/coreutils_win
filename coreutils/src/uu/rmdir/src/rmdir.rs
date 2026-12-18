@@ -12,7 +12,7 @@ use std::fs::{read_dir, remove_dir};
 use std::io::{self, Write};
 use std::path::Path;
 use uucore::display::Quotable;
-use uucore::error::{set_exit_code, strip_errno, FromIo, UResult};
+use uucore::error::{FromIo, UResult, set_exit_code, strip_errno};
 use uucore::translate;
 
 use uucore::{format_usage, show_error};

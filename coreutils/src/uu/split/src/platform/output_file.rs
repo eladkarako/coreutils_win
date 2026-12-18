@@ -9,7 +9,7 @@ use std::fs::{File, OpenOptions};
 use std::io::{Error, ErrorKind, Result};
 use std::path::Path;
 use uucore::display::Quotable;
-use uucore::fs::{infos_refer_to_same_file, FileInformation};
+use uucore::fs::{FileInformation, infos_refer_to_same_file};
 use uucore::translate;
 
 /// Open an output file: create or truncate it when `is_new`, otherwise

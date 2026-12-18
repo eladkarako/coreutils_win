@@ -9,15 +9,15 @@ use std::cmp::Ordering;
 use std::ffi::OsString;
 use std::fs::File;
 use std::io::{
-    self, stderr, stdin, BufRead, BufReader, BufWriter, Stdin, Write,
+    self, BufRead, BufReader, BufWriter, Stdin, Write, stderr, stdin,
 };
 use std::sync::mpsc;
 use uucore::display::Quotable;
 use uucore::error::{FromIo, UResult, USimpleError};
 use uucore::format_usage;
 use uucore::i18n::collator::{
-    locale_cmp, should_use_locale_collation, try_init_collator,
-    AlternateHandling, CollatorOptions,
+    AlternateHandling, CollatorOptions, locale_cmp,
+    should_use_locale_collation, try_init_collator,
 };
 use uucore::line_ending::LineEnding;
 use uucore::translate;

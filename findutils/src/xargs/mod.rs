@@ -13,7 +13,7 @@ use std::{
     process::Stdio,
 };
 
-use clap::{crate_version, error::ErrorKind, Arg, ArgAction};
+use clap::{Arg, ArgAction, crate_version, error::ErrorKind};
 use uucore::error::strip_errno;
 use uucore::quoting_style::locale_aware_shell_escape;
 

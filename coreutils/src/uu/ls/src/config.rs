@@ -9,7 +9,7 @@
 use std::{
     borrow::Cow,
     ffi::{OsStr, OsString},
-    io::{stdout, IsTerminal},
+    io::{IsTerminal, stdout},
     num::IntErrorKind,
 };
 
@@ -28,17 +28,17 @@ use uucore::{
         parse_block_size, parse_glob,
         parse_size::parse_size_non_zero_u64,
     },
-    quoting_style::{quoting_style_from_env, QuotingStyle},
+    quoting_style::{QuotingStyle, quoting_style_from_env},
     show_error, show_warning,
     time::format,
     translate,
 };
 
 use crate::{
-    colors::{validate_ls_colors_env, LsColorsParseError},
+    LsError,
+    colors::{LsColorsParseError, validate_ls_colors_env},
     display::{Format, IndicatorStyle, LongFormat},
     options::QUOTING_STYLE,
-    LsError,
 };
 
 pub mod options {

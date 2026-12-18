@@ -13,8 +13,8 @@ use num_bigint::BigUint;
 use std::collections::VecDeque;
 
 pub use crate::features::codec::{
-    Encoding, BASE2LSBF, BASE2MSBF, BASE32, BASE32HEX, BASE64, BASE64URL,
-    HEXUPPER, HEXUPPER_PERMISSIVE,
+    BASE2LSBF, BASE2MSBF, BASE32, BASE32HEX, BASE64, BASE64URL,
+    Encoding, HEXUPPER, HEXUPPER_PERMISSIVE,
 };
 
 /// Base64 packing on top of the shared table-driven codec.
@@ -460,12 +460,16 @@ impl Z85Wrapper {
     /// Decode a padded tail group: the leading `#` symbols mark how many of
     /// the four bytes are missing, and the remaining value must fit.
     fn decode_tail(input: &[u8]) -> Result<Vec<u8>, ()> {
-        let missing = input.iter().take_while(|&&b| b == b'#').count();
+        let missing = input
+            .iter()
+            .take_while(|&&b| b == b'#')
+            .count();
         if missing > 3 {
             return Err(());
         }
 
-        let bytes = Self::decode_group(&input[missing..])?.to_be_bytes();
+        let bytes =
+            Self::decode_group(&input[missing..])?.to_be_bytes();
         let limit = 1u64 << (8 * (4 - missing));
         let value = u64::from(u32::from_be_bytes(bytes));
         if value >= limit {
@@ -486,7 +490,9 @@ impl SupportsFastDecodeAndEncode for Z85Wrapper {
         input: &[u8],
         output: &mut Vec<u8>,
     ) -> UResult<()> {
-        if input.first() == Some(&b'#') || !input.len().is_multiple_of(5) {
+        if input.first() == Some(&b'#')
+            || !input.len().is_multiple_of(5)
+        {
             return Err(USimpleError::new(
                 1,
                 translate!("encoding-error-invalid-input"),
@@ -588,7 +594,10 @@ impl SupportsFastDecodeAndEncode for EncodingWrapper {
         }
 
         result.map_err(|()| {
-            USimpleError::new(1, translate!("encoding-error-invalid-input"))
+            USimpleError::new(
+                1,
+                translate!("encoding-error-invalid-input"),
+            )
         })
     }
 
@@ -602,7 +611,8 @@ impl SupportsFastDecodeAndEncode for EncodingWrapper {
         output: &mut VecDeque<u8>,
     ) -> UResult<()> {
         let mut encoded = Vec::with_capacity(
-            self.encoding.encode_len(input.len(), true),
+            self.encoding
+                .encode_len(input.len(), true),
         );
 
         self.encoding.encode_append(

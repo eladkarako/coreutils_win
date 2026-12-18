@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 
 use icu_collator::{self, CollatorBorrowed};
 
-use crate::i18n::{get_collating_locale, DEFAULT_LOCALE};
+use crate::i18n::{DEFAULT_LOCALE, get_collating_locale};
 
 pub use icu_collator::options::{
     AlternateHandling, CaseLevel, CollatorOptions, MaxVariable,
@@ -73,7 +73,7 @@ pub fn should_use_locale_collation() -> bool {
 /// }
 /// ```
 pub fn init_locale_collation() -> bool {
-    use crate::i18n::{get_locale_encoding, UEncoding};
+    use crate::i18n::{UEncoding, get_locale_encoding};
 
     // Use ICU collation only for UTF-8 locales that are NOT C/POSIX
     // (e.g. en_US.UTF-8, but not C.UTF-8 — C still uses byte comparison)

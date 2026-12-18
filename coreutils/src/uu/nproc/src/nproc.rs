@@ -7,9 +7,9 @@
 
 use clap::{Arg, ArgAction, Command};
 use std::env;
-use std::io::{stdout, Write};
+use std::io::{Write, stdout};
 use uucore::{
-    error::{strip_errno, UResult, USimpleError},
+    error::{UResult, USimpleError, strip_errno},
     format_usage, translate,
 };
 

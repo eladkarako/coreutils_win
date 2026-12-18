@@ -1221,7 +1221,6 @@ fn test_force_ln_existing_hard_link_entry() {
     assert!(at.file_exists("dir/file"));
     assert_eq!(at.read("file"), "hardlink\n");
     assert_eq!(at.read("dir/file"), "hardlink\n");
-
 }
 
 #[test]
@@ -1251,7 +1250,6 @@ fn test_ln_seen_file() {
     assert!(at.plus("b").join("f").exists());
     // a/f still exists
     assert!(at.plus("a").join("f").exists());
-
 }
 
 #[test]

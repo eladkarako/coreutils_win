@@ -6,7 +6,7 @@
 use super::*;
 use std::io::{self, Write};
 use tar_crate::Archive;
-use tempfile::{tempdir, TempDir};
+use tempfile::{TempDir, tempdir};
 
 struct FailFlushWriter;
 

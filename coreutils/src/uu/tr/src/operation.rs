@@ -7,13 +7,13 @@
 
 use crate::unicode_table;
 use nom::{
-    branch::alt, bytes::complete::{tag, take, take_till, take_until},
+    IResult, Parser,
+    branch::alt,
+    bytes::complete::{tag, take, take_till, take_until},
     character::complete::one_of,
     combinator::{map, map_opt, peek, recognize, value},
     multi::many_m_n,
     sequence::{delimited, preceded, separated_pair, terminated},
-    IResult,
-    Parser,
 };
 use std::{
     char,

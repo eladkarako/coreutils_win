@@ -125,7 +125,8 @@ impl Encoding {
         pad: bool,
     ) -> usize {
         if pad && self.padding.is_some() {
-            input_len.div_ceil(self.block_bytes()) * self.block_symbols()
+            input_len.div_ceil(self.block_bytes())
+                * self.block_symbols()
         } else {
             (8 * input_len).div_ceil(self.bits)
         }
@@ -136,7 +137,10 @@ impl Encoding {
     }
 
     /// Shift of the `index`th symbol inside a packed block.
-    const fn symbol_shift(&self, index: usize) -> usize {
+    const fn symbol_shift(
+        &self,
+        index: usize,
+    ) -> usize {
         if self.msb_first {
             self.bits * (self.block_symbols() - 1 - index)
         } else {
@@ -145,7 +149,10 @@ impl Encoding {
     }
 
     /// Shift of the `index`th byte inside a packed block.
-    const fn byte_shift(&self, index: usize) -> usize {
+    const fn byte_shift(
+        &self,
+        index: usize,
+    ) -> usize {
         let bytes = if self.msb_first {
             self.block_bytes() - 1 - index
         } else {
@@ -158,7 +165,10 @@ impl Encoding {
     /// Pack up to one whole block into the big (or little) endian integer
     /// the symbol and byte positions refer to.
     #[inline]
-    fn pack(&self, block: &[u8]) -> u64 {
+    fn pack(
+        &self,
+        block: &[u8],
+    ) -> u64 {
         let mut packed = 0u64;
         for (index, &byte) in block.iter().enumerate() {
             packed |= u64::from(byte) << self.byte_shift(index);
@@ -202,7 +212,11 @@ impl Encoding {
 
     /// Encode one whole block with the shortest path the base allows.
     #[inline]
-    fn encode_block(&self, block: &[u8], output: &mut Vec<u8>) {
+    fn encode_block(
+        &self,
+        block: &[u8],
+        output: &mut Vec<u8>,
+    ) {
         let symbols = self.symbols;
 
         if self.msb_first {
@@ -247,7 +261,8 @@ impl Encoding {
                 (1, 1) => {
                     for shift in (0..8).rev() {
                         output.push(
-                            symbols[usize::from(block[0] >> shift & 1)],
+                            symbols
+                                [usize::from(block[0] >> shift & 1)],
                         );
                     }
                     return;
@@ -256,7 +271,9 @@ impl Encoding {
             }
         } else if self.bits == 1 && block.len() == 1 {
             for shift in 0..8 {
-                output.push(symbols[usize::from(block[0] >> shift & 1)]);
+                output.push(
+                    symbols[usize::from(block[0] >> shift & 1)],
+                );
             }
             return;
         }
@@ -265,7 +282,11 @@ impl Encoding {
     }
 
     /// Shift-and-mask encoder used for partial blocks and unusual bases.
-    fn encode_block_generic(&self, block: &[u8], output: &mut Vec<u8>) {
+    fn encode_block_generic(
+        &self,
+        block: &[u8],
+        output: &mut Vec<u8>,
+    ) {
         let block_symbols = self.block_symbols();
         let bits = self.bits;
         let mask = self.mask();
@@ -277,19 +298,25 @@ impl Encoding {
             let mut remaining = block_symbols;
             for _ in 0..used {
                 remaining -= 1;
-                let value = ((packed >> (bits * remaining)) & mask) as usize;
+                let value =
+                    ((packed >> (bits * remaining)) & mask) as usize;
                 output.push(symbols[value]);
             }
         } else {
             for index in 0..used {
-                let value = ((packed >> (bits * index)) & mask) as usize;
+                let value =
+                    ((packed >> (bits * index)) & mask) as usize;
                 output.push(symbols[value]);
             }
         }
     }
 
     /// Encode `input` into a fresh buffer.
-    pub fn encode_to_vec(&self, input: &[u8], pad: bool) -> Vec<u8> {
+    pub fn encode_to_vec(
+        &self,
+        input: &[u8],
+        pad: bool,
+    ) -> Vec<u8> {
         let mut output = Vec::new();
         self.encode_append(input, &mut output, pad);
         output
@@ -357,7 +384,10 @@ impl Encoding {
         output.reserve(input.len() * self.bits / 8 + 1);
 
         if padded && self.padding.is_some() {
-            if !input.len().is_multiple_of(block_symbols) {
+            if !input
+                .len()
+                .is_multiple_of(block_symbols)
+            {
                 return Err(());
             }
 
@@ -377,10 +407,10 @@ impl Encoding {
             if let Some(block) = last {
                 let used = block.len()
                     - block
-                        .iter()
-                        .rev()
-                        .take_while(|&&byte| byte == padding)
-                        .count();
+                    .iter()
+                    .rev()
+                    .take_while(|&&byte| byte == padding)
+                    .count();
 
                 if used == 0 || self.bits * used % 8 >= self.bits {
                     return Err(());
@@ -516,7 +546,10 @@ impl Encoding {
     }
 
     /// Reject a tail whose unused low bits are not zero.
-    fn check_trailing_bits(&self, input: &[u8]) -> Result<(), ()> {
+    fn check_trailing_bits(
+        &self,
+        input: &[u8],
+    ) -> Result<(), ()> {
         if 8 % self.bits == 0 {
             return Ok(());
         }
@@ -601,10 +634,18 @@ impl Encoding {
     ///
     /// Every symbol is asserted to be ASCII when the encoding is built, so
     /// the bytes are always valid UTF-8.
-    pub fn encode_to_string(&self, input: &[u8], pad: bool) -> String {
+    pub fn encode_to_string(
+        &self,
+        input: &[u8],
+        pad: bool,
+    ) -> String {
         assert_ascii(self.symbols);
         // SAFETY: `symbols` only contains ASCII bytes, which are valid UTF-8.
-        unsafe { String::from_utf8_unchecked(self.encode_to_vec(input, pad)) }
+        unsafe {
+            String::from_utf8_unchecked(
+                self.encode_to_vec(input, pad),
+            )
+        }
     }
 }
 
@@ -612,12 +653,18 @@ impl Encoding {
 mod tests {
     use super::*;
 
-    fn round_trip(encoding: &Encoding, input: &[u8], padded: bool) {
+    fn round_trip(
+        encoding: &Encoding,
+        input: &[u8],
+        padded: bool,
+    ) {
         let encoded = encoding.encode_to_vec(input, padded);
         let mut decoded = Vec::new();
         encoding
             .decode_append(&encoded, &mut decoded, padded)
-            .unwrap_or_else(|()| panic!("decode failed for {encoded:?}"));
+            .unwrap_or_else(|()| {
+                panic!("decode failed for {encoded:?}")
+            });
         assert_eq!(decoded, input);
     }
 
@@ -642,7 +689,10 @@ mod tests {
 
     #[test]
     fn base64_url_vectors() {
-        assert_eq!(BASE64URL.encode_to_vec(&[0xfb, 0xff], true), b"-_8=");
+        assert_eq!(
+            BASE64URL.encode_to_vec(&[0xfb, 0xff], true),
+            b"-_8="
+        );
         round_trip(&BASE64URL, &[0xfb, 0xff, 0x00, 0x7f], true);
     }
 
@@ -666,7 +716,10 @@ mod tests {
 
     #[test]
     fn base32hex_vectors() {
-        assert_eq!(BASE32HEX.encode_to_vec(b"foobar", true), b"CPNMUOJ1E8======");
+        assert_eq!(
+            BASE32HEX.encode_to_vec(b"foobar", true),
+            b"CPNMUOJ1E8======"
+        );
         round_trip(&BASE32HEX, b"foobar", true);
     }
 
@@ -703,26 +756,38 @@ mod tests {
     #[test]
     fn decoding_accepts_unpadded_tails() {
         let mut decoded = Vec::new();
-        BASE64.decode_append(b"Zg", &mut decoded, false).unwrap();
+        BASE64
+            .decode_append(b"Zg", &mut decoded, false)
+            .unwrap();
         assert_eq!(decoded, b"f");
 
         let mut decoded = Vec::new();
-        BASE64.decode_append(b"Zm8", &mut decoded, false).unwrap();
+        BASE64
+            .decode_append(b"Zm8", &mut decoded, false)
+            .unwrap();
         assert_eq!(decoded, b"fo");
     }
 
     #[test]
     fn decoding_rejects_non_zero_trailing_bits() {
         let mut decoded = Vec::new();
-        assert!(BASE64.decode_append(b"Zh", &mut decoded, false).is_err());
+        assert!(
+            BASE64
+                .decode_append(b"Zh", &mut decoded, false)
+                .is_err()
+        );
     }
 
     #[test]
     fn decoding_rejects_bad_padding() {
-        for input in [&b"Zg="[..], &b"Zg==="[..], &b"===="[..], &b"Z==="[..]] {
+        for input in
+            [&b"Zg="[..], &b"Zg==="[..], &b"===="[..], &b"Z==="[..]]
+        {
             let mut decoded = Vec::new();
             assert!(
-                BASE64.decode_append(input, &mut decoded, true).is_err(),
+                BASE64
+                    .decode_append(input, &mut decoded, true)
+                    .is_err(),
                 "{input:?} must not decode"
             );
         }
@@ -731,6 +796,10 @@ mod tests {
     #[test]
     fn decoding_rejects_a_bad_symbol() {
         let mut decoded = Vec::new();
-        assert!(BASE64.decode_append(b"Zm9v*", &mut decoded, false).is_err());
+        assert!(
+            BASE64
+                .decode_append(b"Zm9v*", &mut decoded, false)
+                .is_err()
+        );
     }
 }

@@ -20,10 +20,10 @@ pub mod variable_parser;
 use clap::builder::ValueParser;
 use clap::{Arg, ArgAction, Command};
 use native_int_str::{
-    from_native_int_representation, from_native_int_representation_owned, get_single_native_int_value, Convert, NCvt,
-    NativeIntStr,
-    NativeIntString,
-    NativeStr,
+    Convert, NCvt, NativeIntStr, NativeIntString, NativeStr,
+    from_native_int_representation,
+    from_native_int_representation_owned,
+    get_single_native_int_value,
 };
 
 use std::borrow::Cow;
@@ -33,20 +33,20 @@ use std::env;
 
 use std::ffi::{OsStr, OsString};
 use std::io;
-use std::io::stderr;
 use std::io::Read as _;
 use std::io::Write as _;
+use std::io::stderr;
 
 use uucore::display::print_all_env_vars;
-use uucore::display::{print_all_env_vars_quoted, Quotable};
+use uucore::display::{Quotable, print_all_env_vars_quoted};
 use uucore::error::{
-    strip_errno, ExitCode, UError, UResult, USimpleError,
-    UUsageError,
+    ExitCode, UError, UResult, USimpleError, UUsageError,
+    strip_errno,
 };
 use uucore::i18n::get_ctype_encoding;
 use uucore::line_ending::LineEnding;
 use uucore::quoting_style::{
-    parser as qs_parser, quoting_style_or_tty_env, QuotingStyle,
+    QuotingStyle, parser as qs_parser, quoting_style_or_tty_env,
 };
 
 use uucore::translate;

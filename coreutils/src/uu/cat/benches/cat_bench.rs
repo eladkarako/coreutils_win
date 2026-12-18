@@ -1,4 +1,4 @@
-use divan::{black_box, Bencher};
+use divan::{Bencher, black_box};
 use uu_cat::uumain;
 use uucore::benchmark::{get_bench_args, setup_test_file};
 

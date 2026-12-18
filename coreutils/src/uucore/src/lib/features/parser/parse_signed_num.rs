@@ -11,8 +11,8 @@
 //! sign indicates different behavior (e.g., "first N" vs "last N" vs "starting from N").
 
 use super::parse_size::{
-    allow_list_with_all_suffixes, parse_size_u64, size_offset,
-    ParseSizeError, Parser,
+    ParseSizeError, Parser, allow_list_with_all_suffixes,
+    parse_size_u64, size_offset,
 };
 use crate::display::Quotable;
 

@@ -7,7 +7,7 @@
 
 use clap::{Arg, ArgAction, Command};
 
-use rand::{rngs::StdRng, seq::SliceRandom, RngExt as _};
+use rand::{RngExt as _, rngs::StdRng, seq::SliceRandom};
 use std::cell::RefCell;
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
@@ -978,7 +978,7 @@ fn do_remove(
 #[cfg(test)]
 mod tests {
     use crate::{
-        split_on_blocks, BLOCK_SIZE, OPTIMAL_IO_BLOCK_SIZE,
+        BLOCK_SIZE, OPTIMAL_IO_BLOCK_SIZE, split_on_blocks,
     };
 
     #[test]

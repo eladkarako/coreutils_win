@@ -35,7 +35,7 @@ pub fn operands(_args: &[OsString]) -> Option<Vec<OsString>> {
 // of this module that is not a no-op, so it is shared with the real one rather
 // than restated here.
 pub use crate::features::diagnostics_boundary::{
-    char_span, floor_boundary, list_items, OptionValue, ValueOptions,
+    OptionValue, ValueOptions, char_span, floor_boundary, list_items,
 };
 
 /// Always `false`: nothing is drawn to color.

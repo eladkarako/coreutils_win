@@ -14,8 +14,8 @@ mod parser;
 
 use clap::{Arg, ArgAction, Command};
 use rustc_hash::FxHashMap;
-use std::collections::hash_map::Entry;
 use std::collections::VecDeque;
+use std::collections::hash_map::Entry;
 use std::ffi::OsString;
 use std::fs::File;
 use std::fs::OpenOptions;

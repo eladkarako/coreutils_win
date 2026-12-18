@@ -15,7 +15,7 @@ mod platform;
 
 use clap::Command;
 use error::{ParseError, ParseErrorKind, ParseResult};
-use parser::{evaluate, BinaryOp, Evaluator, Operand, UnaryOp};
+use parser::{BinaryOp, Evaluator, Operand, UnaryOp, evaluate};
 use platform::fd_is_terminal;
 
 use std::cmp::Ordering;

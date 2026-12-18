@@ -9,14 +9,14 @@ use std::io::Write;
 use clap::{Arg, ArgAction, Command};
 
 use uucore::display::{
-    print_all_env_vars, print_all_env_vars_quoted, OsWrite,
+    OsWrite, print_all_env_vars, print_all_env_vars_quoted,
 };
 use uucore::error::UResult;
 use uucore::i18n::get_ctype_encoding;
 use uucore::line_ending::LineEnding;
 use uucore::quoting_style::{
-    escape_name, parser as qs_parser, quoting_style_or_tty_env,
-    QuotingStyle,
+    QuotingStyle, escape_name, parser as qs_parser,
+    quoting_style_or_tty_env,
 };
 use uucore::{format_usage, translate};
 

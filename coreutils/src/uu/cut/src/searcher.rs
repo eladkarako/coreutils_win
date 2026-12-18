@@ -76,10 +76,7 @@ mod exact_searcher_tests {
 
     #[test]
     fn test_multibyte_normal() {
-        test_multibyte(
-            b"...ab...ab...",
-            &[(3, 5), (8, 10)],
-        );
+        test_multibyte(b"...ab...ab...", &[(3, 5), (8, 10)]);
     }
 
     #[test]

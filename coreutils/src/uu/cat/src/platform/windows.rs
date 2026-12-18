@@ -8,7 +8,8 @@ use std::os::windows::ffi::OsStringExt;
 use std::os::windows::io::AsRawHandle;
 use std::path::PathBuf;
 use uucore::bindings::{
-    FILE_NAME_NORMALIZED, VOLUME_NAME_NT, get_final_path_name_by_handle_w,
+    FILE_NAME_NORMALIZED, VOLUME_NAME_NT,
+    get_final_path_name_by_handle_w,
 };
 use uucore::fs::FileInformation;
 

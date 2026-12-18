@@ -14,7 +14,7 @@
 //! More specifically, exponent can be understood so that the original number is in `(1..10)*10^exponent`.
 //! From that follows the constraints of this algorithm: It is able to compare numbers in ±(1*10^[`i64::MIN`]..10*10^[`i64::MAX`]).
 
-use crate::i18n::{self, decimal, UEncoding};
+use crate::i18n::{self, UEncoding, decimal};
 use std::{cmp::Ordering, ops::Range};
 
 const DECIMAL_PT: u8 = b'.';

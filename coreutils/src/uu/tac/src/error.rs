@@ -7,7 +7,7 @@
 
 use std::ffi::OsString;
 use uucore::display::Quotable;
-use uucore::error::{strip_errno, UError};
+use uucore::error::{UError, strip_errno};
 use uucore::{translate, translate_text};
 
 #[derive(Debug, thiserror::Error)]

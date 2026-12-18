@@ -25,23 +25,24 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
-use std::io::{stderr, BufRead, BufReader, BufWriter, Read, Write};
+use std::io::{BufRead, BufReader, BufWriter, Read, Write, stderr};
 use std::path::PathBuf;
 use std::sync::OnceLock;
 use uucore::display::Quotable;
 use uucore::error::FromIo;
-use uucore::error::{strip_errno, UError, UResult};
+use uucore::error::{UError, UResult, strip_errno};
+
+use uucore::bindings::{SYSTEMTIME, set_system_time};
 
 #[cfg(feature = "i18n-datetime")]
 use uucore::i18n::datetime::{
     localize_format_string, should_use_icu_locale,
 };
 use uucore::i18n::get_ctype_encoding;
-use uucore::quoting_style::{escape_bytes, QuotingStyle};
+use uucore::quoting_style::{QuotingStyle, escape_bytes};
 use uucore::translate;
 use uucore::translate_text;
 use uucore::{format_usage, show, show_if_err};
-use uucore::bindings::{SYSTEMTIME, set_system_time};
 
 use uucore::parser::shortcut_value_parser::ShortcutValueParser;
 
@@ -747,9 +748,7 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
             Err((input, _err)) => {
                 let _ = stdout.flush();
 
-                show!(DateError::InvalidDate {
-                    date: input
-                });
+                show!(DateError::InvalidDate { date: input });
             }
         }
     }

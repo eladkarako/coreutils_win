@@ -9,7 +9,7 @@ use clap::{Arg, ArgAction, ArgMatches, Command};
 use std::ffi::OsString;
 use std::fs::File;
 use std::io::{
-    stdin, stdout, BufReader, BufWriter, Read, Stdout, Write,
+    BufReader, BufWriter, Read, Stdout, Write, stdin, stdout,
 };
 use std::path::Path;
 use uucore::display::Quotable;

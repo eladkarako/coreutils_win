@@ -8,17 +8,17 @@
 use std::collections::BTreeMap;
 use std::fmt::Display;
 use std::io::BufRead;
-use std::io::{self, stdin, stdout, IsTerminal, Write};
+use std::io::{self, IsTerminal, Write, stdin, stdout};
 use std::iter::once;
 use std::num::IntErrorKind;
 
 use clap::{Arg, ArgAction, Command};
 use memchr::memchr3_iter;
 use num_bigint::BigUint;
-use num_prime::nt_funcs::{factorize128, factorize64, factors};
+use num_prime::nt_funcs::{factorize64, factorize128, factors};
 use uucore::display::Quotable;
 use uucore::error::{
-    set_exit_code, strip_errno, FromIo, UResult, USimpleError,
+    FromIo, UResult, USimpleError, set_exit_code, strip_errno,
 };
 use uucore::translate;
 use uucore::{format_usage, show_error, show_if_err};
@@ -70,9 +70,12 @@ fn compute_factors(
     let mut out = Vec::new();
     let result = match x {
         // use num_prime's factorize64 algorithm for u64 integers
-        Number::U64(x) if x > 1 => {
-            write_result(&mut out, &x, factorize64(x), print_exponents)
-        }
+        Number::U64(x) if x > 1 => write_result(
+            &mut out,
+            &x,
+            factorize64(x),
+            print_exponents,
+        ),
         Number::U64(x) => write_result(
             &mut out,
             &x,
@@ -80,16 +83,25 @@ fn compute_factors(
             print_exponents,
         ),
         // use num_prime's factorize128 algorithm for u128 integers
-        Number::U128(x) => {
-            write_result(&mut out, &x, factorize128(x), print_exponents)
-        }
+        Number::U128(x) => write_result(
+            &mut out,
+            &x,
+            factorize128(x),
+            print_exponents,
+        ),
         // use num_prime's fallible factorization for anything greater than u128::MAX
         Number::BigUint(x) => {
-            let (prime_factors, remaining) = factors(x.clone(), None);
+            let (prime_factors, remaining) =
+                factors(x.clone(), None);
             if remaining.is_some() {
                 return FactorOutcome::Incomplete;
             }
-            write_result(&mut out, &x, prime_factors, print_exponents)
+            write_result(
+                &mut out,
+                &x,
+                prime_factors,
+                print_exponents,
+            )
         }
     };
     debug_assert!(result.is_ok(), "writing to a Vec cannot fail");
@@ -108,8 +120,12 @@ fn emit_factors(
             // Handing BufWriter whole lines means it only ever writes out complete lines,
             // so parallel runs appending to one file never interleave mid-line.
             w.write_all(&bytes)
-                .and_then(|()| if flush_each { w.flush() } else { Ok(()) })
-                .map_err_context(|| translate!("factor-error-write-error"))
+             .and_then(|()| {
+                 if flush_each { w.flush() } else { Ok(()) }
+             })
+             .map_err_context(|| {
+                 translate!("factor-error-write-error")
+             })
         }
         FactorOutcome::Invalid => {
             // Keep the factors printed so far ahead of the error message.
@@ -355,8 +371,8 @@ pub fn uu_app() -> Command {
 
 #[cfg(test)]
 mod tests {
-    use crate::parse_num;
     use crate::Number;
+    use crate::parse_num;
 
     #[test]
     fn test_correct_parsing() {

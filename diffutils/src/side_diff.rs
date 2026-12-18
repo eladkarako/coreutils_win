@@ -418,12 +418,9 @@ pub fn diff<T: Write>(
 mod tests {
     const DEF_TAB_SIZE: usize = 4;
 
-    use super::*;
     use rstest::rstest;
 
     mod format_tabs_and_spaces {
-        use super::*;
-
         #[rstest]
         #[case::expanded_false(0, 5, false, b"\t ")]
         #[case::expanded_true(0, 5, true, b"     ")]
@@ -852,7 +849,10 @@ mod tests {
         }
 
         fn calc_lines(input: &[u8]) -> usize {
-            input.split(|&c| c == b'\n').count().saturating_sub(1)
+            input
+                .split(|&c| c == b'\n')
+                .count()
+                .saturating_sub(1)
         }
 
         #[rstest]
@@ -973,8 +973,6 @@ mod tests {
     }
 
     mod config {
-        use super::*;
-
         #[rstest]
         #[case::full_width_80_tab_4(80, 4, false, 37, 40, 38)]
         // (16 + 24 - 1) / 2 = 19.5

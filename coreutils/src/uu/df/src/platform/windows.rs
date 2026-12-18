@@ -15,8 +15,8 @@ use uucore::error::UResult;
 use uucore::fsext::{FsUsage, MountInfo};
 use uucore::translate;
 
-use crate::filesystem::{Filesystem, FsError};
 use crate::OPT_INODES;
+use crate::filesystem::{Filesystem, FsError};
 
 /// Windows has no call to flush every filesystem for `--sync`.
 pub(crate) fn sync() {}

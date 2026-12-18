@@ -26,8 +26,8 @@
 use std::cmp::Ordering;
 use std::ops::{Add, Neg};
 
-use bigdecimal::num_bigint::BigUint;
 use bigdecimal::BigDecimal;
+use bigdecimal::num_bigint::BigUint;
 use num_traits::{FromPrimitive, Signed, Zero};
 
 #[derive(Debug, Clone)]

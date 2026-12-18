@@ -470,11 +470,11 @@ fn test_verbose_or_silent() {
         .args(&["-v", "regfile"])
         .fails_with_code(1)
         .stderr_contains(
-    scene
-        .ucmd()
-        .args(&["-vs", "regfile"])
-        .fails_with_code(1)
-        .no_output();
+            scene
+                .ucmd()
+                .args(&["-vs", "regfile"])
+                .fails_with_code(1)
+                .no_output();
     scene
         .ucmd()
         .args(&["-sv", "regfile"])

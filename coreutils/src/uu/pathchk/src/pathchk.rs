@@ -11,7 +11,7 @@ use std::fs;
 use std::io::ErrorKind;
 use uucore::display::Quotable;
 use uucore::error::strip_errno;
-use uucore::error::{set_exit_code, UResult};
+use uucore::error::{UResult, set_exit_code};
 use uucore::format_usage;
 use uucore::show_error;
 use uucore::translate;

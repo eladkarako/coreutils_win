@@ -567,7 +567,9 @@ pub mod testcmds {
             let output = Command::new(myself.cmd)
                 .arg("--version")
                 .output()
-                .unwrap_or_else(|_| panic!("`{} --version` failed", myself.cmd));
+                .unwrap_or_else(|_| {
+                    panic!("`{} --version` failed", myself.cmd)
+                });
             // Non-GNU versions have subtle differences. When some newlines are missing in some test
             // patches, the macOS version can even stall the whole test run.
             assert!(output.stdout.starts_with(b"GNU patch"));
@@ -606,8 +608,6 @@ pub mod testcmds {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     mod expand_tabs {
         use super::*;
         use pretty_assertions::assert_eq;
@@ -827,7 +827,6 @@ mod tests {
     }
 
     mod write_line {
-        use super::*;
         use pretty_assertions::assert_eq;
         use rstest::rstest;
 

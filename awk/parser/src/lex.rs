@@ -11,8 +11,8 @@ use lexer::{
 
 use super::Result;
 use crate::{
-    ast::{BuiltinFunction, Command, SpecialPattern}, ParsingError,
-    PlacingFunction,
+    ParsingError, PlacingFunction,
+    ast::{BuiltinFunction, Command, SpecialPattern},
 };
 
 pub struct Lexer<'a> {

@@ -3,10 +3,10 @@
 // For the full copyright and license information, please view the LICENSE
 // file that was distributed with this source code.
 
-use divan::{black_box, Bencher};
+use divan::{Bencher, black_box};
 use std::ffi::OsString;
 use std::io::sink;
-use uu_df::{uu_app, write_table, Filesystem, Options};
+use uu_df::{Filesystem, Options, uu_app, write_table};
 use uucore::fsext::{FsUsage, MountInfo};
 
 /// Build a fixed mount table so the measure does not depend on the mounts of

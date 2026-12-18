@@ -14,7 +14,9 @@ pub fn get_username() -> io::Result<OsString> {
     let mut buffer = [0_u16; BUF_LEN as usize];
     let mut len = BUF_LEN;
     // SAFETY: `buffer` has `len` writable UTF-16 units.
-    let ok = unsafe { get_user_name_w(buffer.as_mut_ptr(), &raw mut len) };
+    let ok = unsafe {
+        get_user_name_w(buffer.as_mut_ptr(), &raw mut len)
+    };
     cvt_bool(ok)?;
     Ok(OsString::from_wide(&buffer[..len as usize - 1]))
 }
