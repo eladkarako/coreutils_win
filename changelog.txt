@@ -1,3 +1,34 @@
+26.12.27
+========
+
+Version
+-------
+the workspace version is bumped to 26.12.27 in Cargo.toml and version.txt,
+so every binary and the Windows resources report 26.12.27.0
+local workspace path dependencies no longer carry stale 26.12.9 version pins;
+they inherit the single workspace version
+the changelog and README were updated for this revision
+
+Dependencies and build fixes
+----------------------------
+factor: replace the num-prime dependency with an in-tree factorization module
+  on num-bigint 0.5, num-integer and num-traits; num-prime and num-modular are
+  removed from the lockfile. The new module keeps deterministic Miller-Rabin
+  for u64, Miller-Rabin for BigUint, perfect-power detection and Pollard's rho
+  with Montgomery arithmetic for wide composites. bigdecimal 0.4 still uses
+  num-bigint 0.4 upstream for decimal arithmetic; seq now takes its BigUint
+  from bigdecimal's re-export instead of mixing a second num-bigint type.
+awk: replace the git indexmap-allocator-api dependency with crates.io
+  indexmap 2.15; SymbolTable now uses indexmap's default allocator instead of
+  threading the bump arena into the map constructor.
+Clippy/check gate: fixed warnings surfaced by the current toolchain
+  (BufReader around stdin, redundant lazy/closures, FromStr conversions,
+  unnecessary as_slice and missing imports in feature-gated test modules).
+The simplified batch shortcuts remain the supported entry points:
+  __01_clean.cmd, __02_update_upgrade.cmd, __03_build.cmd and
+  __04_repack_binaries.cmd. __03_build.cmd now selects the MSVC environment
+  with vcvarsall for each target before building.
+
 26.12.17
 + simplified shortcut scripts (d53df2c)
 

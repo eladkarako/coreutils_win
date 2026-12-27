@@ -8,8 +8,8 @@
 use std::ffi::{OsStr, OsString};
 use std::io::{BufWriter, Write, stdout};
 
+use bigdecimal::num_bigint::BigUint;
 use clap::{Arg, ArgAction, Command};
-use num_bigint::BigUint;
 use num_traits::ToPrimitive;
 use num_traits::Zero;
 

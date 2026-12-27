@@ -1749,7 +1749,7 @@ fn sort_entries(
                 None => {
                     // If it metadata cannot be determined, treat as a file.
                     get_metadata_with_deref_opt(&p.p_buf, true)
-                        .map_or_else(|_| false, |m| m.is_dir())
+                        .is_ok_and(|m| m.is_dir())
                 }
                 Some(ft) => ft.is_dir(),
             }

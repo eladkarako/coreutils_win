@@ -28,12 +28,15 @@ title pre-build check
 cargo check --workspace --all-targets
 
 title x86_64-pc-windows-msvc
+call "C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvarsall.bat" amd64
 cargo build --release --workspace --bins --target x86_64-pc-windows-msvc
 
 title i686-pc-windows-msvc
+call "C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvarsall.bat" amd64_x86
 cargo build --release --workspace --bins --target i686-pc-windows-msvc
 
 title aarch64-pc-windows-msvc
+call "C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvarsall.bat" amd64_arm64
 cargo build --release --workspace --bins --target aarch64-pc-windows-msvc
 
 timeout /t 10

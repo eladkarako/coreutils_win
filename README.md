@@ -48,14 +48,15 @@ cargo check -p sed --bins
 cargo check -p uu_ls --bins
 ```
 
-`__02_update_clean_build.cmd` runs the whole cycle unattended: it refreshes
-the toolchain and the lockfile, cleans `target/`, then enforces
+The shortcut scripts are small, self-contained batch files: `__01_clean.cmd`
+removes build output, `__02_update_upgrade.cmd` refreshes the toolchain and
+dependencies, `__03_build.cmd` runs the quality gate and release builds, and
+`__04_repack_binaries.cmd` packs the resulting executables. `__03_build.cmd`
+sets the US-English locale, enforces
 `cargo clippy --workspace --all-targets -- -D warnings` and
-`cargo check --workspace --all-targets` before building the release binaries
-for all three targets. Every stage aborts on the first error, and each
-finished tree is verified for the expected executables, the absence of the
-retired aggregators and the `FileVersion` from `version.txt`, so a broken tree
-cannot reach `__03_repack_binaries.cmd`.
+`cargo check --workspace --all-targets`, then builds the release binaries for
+all three targets (`x86_64`, `i686` and `aarch64`) with their MSVC
+environment. Every stage stops on the first error.
 
 </details>
 
@@ -140,7 +141,7 @@ manifest.
 | `resources/` | Application icon and Windows manifest |
 | `winres_build.rs`, `uu_winres_build.rs` | Shared Windows resource embedding |
 | `.cargo/config.toml` | Windows target, static CRT, linker and static-library settings |
-| `__01_update_clean.cmd`, `__02_update_clean_build.cmd`, `__03_repack_binaries.cmd` | Local maintenance scripts: toolchain and lockfile refresh, gated clean release build for the three targets, and zip packing |
+| `__01_clean.cmd`, `__02_update_upgrade.cmd`, `__03_build.cmd`, `__04_repack_binaries.cmd` | Simplified local shortcut scripts: clean, toolchain/dependency update, gated release build for the three targets, and zip packing |
 
 Non-code clutter was removed: every per-project `README`, `LICENSE`,
 `.gitignore`, pre-commit, codecov, markdownlint, codespell, editorconfig,
@@ -160,9 +161,16 @@ renovate, deny, clippy, rustfmt and dist configuration file, plus the
   live outside that directory.
 - **Local path dependencies.** `uucore`, `uucore_procs`, `uutests`,
   `uu_ls`, `uu_base32`, `uu_checksum_common` and `uu_tar` are
-  declared once as workspace path dependencies pinned to the workspace version.
-  Members consume them with `{ workspace = true }`, so no crate can silently
-  fall back to a crates.io release.
+  declared once as workspace path dependencies without stale per-entry version
+  pins. Members consume them with `{ workspace = true }`, so no crate can
+  silently fall back to a crates.io release, and every local crate inherits the
+  single workspace version.
+- **No compatibility pins or git dependencies.** `awk` uses crates.io
+  `indexmap` instead of the git `indexmap-allocator-api` fork. `factor` carries
+  an in-tree factorization module on `num-bigint` 0.5 instead of `num-prime`,
+  removing `num-prime` and `num-modular` from the lockfile. (`bigdecimal` 0.4
+  still depends on `num-bigint` 0.4 upstream for decimal arithmetic; `seq` uses
+  the type re-exported by `bigdecimal` so the two views are not mixed.)
 - **One edition and version.** Every member inherits `edition = "2024"`,
   `rust-version` and `version` from the workspace.
 - **One lockfile.** The per-project lockfiles were removed in favour of the
@@ -185,8 +193,8 @@ renovate, deny, clippy, rustfmt and dist configuration file, plus the
 - **Shared Windows resources.** Icon, application manifest and version
   information are embedded into every executable.
 - **One version everywhere.** `version.txt` is the only source of the release
-  version, and the Windows resource block adds the fourth component
-  (`26.12.9.0`).
+  version (currently `26.12.27`), and the Windows resource block adds the
+  fourth component (`26.12.27.0`).
 - **No Unix-only utilities.** Utilities tied to Unix kernel interfaces were
   deleted at the source level.
 
@@ -262,7 +270,10 @@ Safe helpers keep the unsafe surface small:
 - **`factor` parallelism.** Independent command-line numbers are factored on the
   `rayon` pool; each number is formatted into its own buffer and the ready lines
   are written in argument order, so stdout is byte-identical to the serial run.
-  Standard input stays sequential because it is read incrementally.
+  Standard input stays sequential because it is read incrementally. The
+  factorizer itself is in-tree on `num-bigint` 0.5: deterministic Miller-Rabin
+  for `u64`, Miller-Rabin over `BigUint`, perfect-power detection and Pollard's
+  rho with Montgomery arithmetic for wider values.
 - **Pipelined `cat`.** For regular files the unbuffered copy loop reads the next
   64 KiB block on a scoped reader thread while the main thread writes and flushes
   the previous one, with two recycled buffers. Standard input keeps the serial
@@ -360,7 +371,7 @@ pre-commit, codecov and markdownlint files were removed.
   `.0`-suffixed resource version.
 - Unit and integration tests are run selectively while the Windows-only tree is
   finalized (for example
-  `cargo test -p tar@26.12.9 --test tests`).
+  `cargo test -p tar --test tests`).
 
 </details>
 

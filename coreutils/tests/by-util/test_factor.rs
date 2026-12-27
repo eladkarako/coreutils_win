@@ -217,7 +217,25 @@ fn test_random() {
         f64::from(u32::try_from(NUM_PRIMES).unwrap())
             .log2()
             .ceil();
-    let primes = num_prime::nt_funcs::nprimes(NUM_PRIMES);
+    let primes = {
+        const LIMIT: usize = 104_729;
+        let mut is_composite = vec![false; LIMIT + 1];
+        let mut primes = Vec::with_capacity(NUM_PRIMES);
+        for candidate in 2..=LIMIT {
+            if !is_composite[candidate] {
+                primes.push(candidate as u64);
+                if candidate * candidate <= LIMIT {
+                    for multiple in
+                        (candidate * candidate..=LIMIT).step_by(candidate)
+                    {
+                        is_composite[multiple] = true;
+                    }
+                }
+            }
+        }
+        primes.truncate(NUM_PRIMES);
+        primes
+    };
 
     let rng_seed = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)

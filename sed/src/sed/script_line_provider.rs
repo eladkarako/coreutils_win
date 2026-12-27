@@ -144,7 +144,7 @@ impl ScriptLineProvider {
                     self.state = State::Active {
                         index: next_index,
                         reader: Box::new(
-                            BufReader::new(io::stdin()),
+                            io::stdin().lock(),
                         ),
                         input_name: "<stdin>".to_string(),
                         line_number: 0,
@@ -216,7 +216,7 @@ impl ScriptLineProvider {
                 input_name: input_name.to_string(),
                 line_number,
                 index: 0,
-                reader: Box::new(BufReader::new(io::stdin())),
+                reader: Box::new(io::stdin().lock()),
             },
         }
     }

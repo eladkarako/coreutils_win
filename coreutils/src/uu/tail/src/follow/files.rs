@@ -228,15 +228,11 @@ impl FileHandling {
         path: &Path,
         verbose: bool,
     ) -> bool {
-        if verbose {
-            if let Some(ref last) = self.last {
-                !last.eq(&path)
-            } else {
-                true
-            }
-        } else {
-            false
-        }
+        verbose
+            && self
+                .last
+                .as_ref()
+                .is_none_or(|last| last.as_path() != path)
     }
 }
 

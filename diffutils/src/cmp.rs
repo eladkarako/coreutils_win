@@ -292,7 +292,7 @@ fn prepare_reader(
     params: &Params,
 ) -> Result<Box<dyn BufRead>, String> {
     let mut reader: Box<dyn BufRead> = if path == "-" {
-        Box::new(BufReader::new(io::stdin()))
+        Box::new(io::stdin().lock())
     } else {
         let file = fs::File::open(path).map_err(|e| {
             format_failure_to_read_input_file(

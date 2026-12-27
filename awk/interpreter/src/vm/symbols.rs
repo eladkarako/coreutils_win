@@ -8,8 +8,7 @@
 use std::{iter::once, mem::take};
 
 use ahash::RandomState;
-use bumpalo::Bump;
-use indexmap_allocator_api::IndexMap;
+use indexmap::IndexMap;
 use itertools::Itertools;
 use memchr::{memchr_iter, memchr3_iter};
 use minrx::RegexError;
@@ -26,15 +25,15 @@ use crate::{
 };
 
 #[derive(Debug)]
-pub(super) struct RawSymbolTable<'a, T>(
-    IndexMap<Identifier, T, RandomState, &'a Bump>,
+pub(super) struct RawSymbolTable<T>(
+    IndexMap<Identifier, T, RandomState>,
 );
 
 #[derive(Debug)]
 #[allow(dead_code)]
 pub struct SymbolTable<'a> {
-    pub(super) user: RawSymbolTable<'a, Value<'a>>,
-    pub(super) functions: RawSymbolTable<'a, Option<Function>>,
+    pub(super) user: RawSymbolTable<Value<'a>>,
+    pub(super) functions: RawSymbolTable<Option<Function>>,
     // Built-in variables as dedicated fields. `ENVIRON`, `PROCINFO`, `SYMTAB`, and
     // `FUNCTAB` are intentionally omitted — they will be separate instructions.
     /// Number of elements in `ARGV`. Set from the CLI at startup; the program may
@@ -130,9 +129,9 @@ enum SplitMode {
     Fieldwidths,
 }
 
-impl<'a, T> RawSymbolTable<'a, T> {
-    pub(super) fn new_in(arena: &'a Bump) -> Self {
-        Self(IndexMap::new_in(arena))
+impl<T> RawSymbolTable<T> {
+    pub(super) fn new() -> Self {
+        Self(IndexMap::with_hasher(RandomState::new()))
     }
 
     pub(super) fn register(
@@ -212,10 +211,10 @@ impl<'a, T> RawSymbolTable<'a, T> {
 }
 
 impl<'a> SymbolTable<'a> {
-    pub fn new_in(arena: &'a Bump) -> Self {
+    pub fn new() -> Self {
         Self {
-            user: RawSymbolTable::new_in(arena),
-            functions: RawSymbolTable::new_in(arena),
+            user: RawSymbolTable::new(),
+            functions: RawSymbolTable::new(),
             // Static / well-known defaults; I/O-driven values stay at their
             // pre-input zeros/empties until the reader wires them up.
             argc: Value::new_int(0),
@@ -964,8 +963,7 @@ mod tests {
 
     #[test]
     fn symbol_table_builtin_defaults() {
-        let arena = Bump::new();
-        let st = SymbolTable::new_in(&arena);
+        let st = SymbolTable::new();
 
         assert_eq!(st.argc, Value::new_int(0));
         assert_eq!(st.argind, Value::new_int(0));
@@ -996,8 +994,7 @@ mod tests {
 
     #[test]
     fn set_argc_argv_populates_argc_and_argv() {
-        let arena = Bump::new();
-        let mut st = SymbolTable::new_in(&arena);
+        let mut st = SymbolTable::new();
         st.set_argc_argv([b"awk".as_slice(), b"a.txt", b"b.txt"]);
 
         assert_eq!(st.argc, Value::new_int(3));

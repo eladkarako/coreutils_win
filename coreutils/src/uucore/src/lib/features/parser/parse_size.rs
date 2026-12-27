@@ -537,7 +537,10 @@ pub fn parse_size_non_zero_u64(
 }
 
 /// Same as `parse_size_u64()` - deprecated
-#[deprecated = "Please use parse_size_u64(size: &str) -> Result<u64, ParseSizeError> OR parse_size_u128(size: &str) -> Result<u128, ParseSizeError> instead."]
+#[deprecated(
+    since = "0.0.0",
+    note = "Please use parse_size_u64(size: &str) -> Result<u64, ParseSizeError> OR parse_size_u128(size: &str) -> Result<u128, ParseSizeError> instead."
+)]
 pub fn parse_size(size: &str) -> Result<u64, ParseSizeError> {
     parse_size_u64(size)
 }

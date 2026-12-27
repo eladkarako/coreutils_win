@@ -724,6 +724,8 @@ fn eat_number(
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     mod resolve_asterisk_width {
         use super::*;
         use crate::format::FormatArgument;

@@ -166,6 +166,8 @@ mod tests {
     use std::fs;
     use tempfile::NamedTempFile;
 
+    use super::{NamedWriter, ScriptLocation};
+
     #[rstest]
     #[case::appends_newline(true, b"a\xE9\n")]
     #[case::appends_no_newline(false, b"a\xE9")]

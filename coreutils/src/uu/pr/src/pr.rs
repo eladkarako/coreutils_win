@@ -1334,7 +1334,7 @@ fn build_options(
 /// If `name` is `"-"`, then read from standard input.
 fn open_reader(name: &OsStr) -> Result<Box<dyn BufRead>, PrError> {
     if name == "-" {
-        Ok(Box::new(BufReader::new(stdin())))
+        Ok(Box::new(stdin().lock()))
     } else {
         let path = PathBuf::from(name);
         let file = File::open(&path)

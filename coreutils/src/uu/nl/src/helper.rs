@@ -50,7 +50,7 @@ pub fn parse_options(
     match opts
         .get_one::<String>(options::HEADER_NUMBERING)
         .map(String::as_str)
-        .map(TryInto::try_into)
+        .map(str::parse)
     {
         None => {}
         Some(Ok(style)) => settings.header_numbering = style,
@@ -59,7 +59,7 @@ pub fn parse_options(
     match opts
         .get_one::<String>(options::BODY_NUMBERING)
         .map(String::as_str)
-        .map(TryInto::try_into)
+        .map(str::parse)
     {
         None => {}
         Some(Ok(style)) => settings.body_numbering = style,
@@ -68,7 +68,7 @@ pub fn parse_options(
     match opts
         .get_one::<String>(options::FOOTER_NUMBERING)
         .map(String::as_str)
-        .map(TryInto::try_into)
+        .map(str::parse)
     {
         None => {}
         Some(Ok(style)) => settings.footer_numbering = style,

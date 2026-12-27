@@ -193,7 +193,7 @@ impl Files0Paths {
         let (reader, source): (Box<dyn BufRead>, _) = if name == "-"
         {
             (
-                Box::new(BufReader::new(io::stdin())),
+                Box::new(io::stdin().lock()),
                 "(standard input)".to_string(),
             )
         } else {

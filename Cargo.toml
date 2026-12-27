@@ -33,7 +33,7 @@ homepage = "https://github.com/uutils/coreutils"
 keywords = ["coreutils", "uutils", "cross-platform", "cli", "utility"]
 license = "MIT"
 readme = "README.md"
-version = "26.12.17"
+version = "26.12.27"
 
 [workspace.dependencies]
 ansi-width = "0.1.1"
@@ -60,6 +60,7 @@ glob = "0.3.4"
 half = "2.7.1"
 hashbrown = "0.17.2"
 hostname = "0.4"
+indexmap = "2.15.0"
 icu_calendar = { version = "2.4.0", default-features = false }
 icu_collator = { version = "2.4.1", default-features = false }
 icu_datetime = { version = "2.4.0", default-features = false }
@@ -81,7 +82,6 @@ nom = "8.0.0"
 notify = "9.0.0"
 num-bigint = "0.5.1"
 num-integer = "0.1.47"
-num-prime = "0.7.0"
 num-traits = "0.2.19"
 fancy-regex = { version = "0.21.0", default-features = false, features = [
     "std",
@@ -133,15 +133,15 @@ unic-langid = "0.9.6"
 fluent-syntax = "0.12.0"
 
 # Local crates. They are always consumed through `{ workspace = true }`, so
-# every member uses the path below and the shared 26.12.9 version. No member
-# names a registry version of these crates.
-uucore = { version = "26.12.9", path = "coreutils/src/uucore" }
-uucore_procs = { version = "26.12.9", path = "coreutils/src/uucore_procs" }
-uu_ls = { version = "26.12.9", path = "coreutils/src/uu/ls" }
-uu_base32 = { version = "26.12.9", path = "coreutils/src/uu/base32" }
-uu_checksum_common = { version = "26.12.9", path = "coreutils/src/uu/checksum_common" }
-uu_tar = { version = "26.12.9", path = "tar/src/uu/tar" }
-uutests = { version = "26.12.9", path = "coreutils/tests/uutests" }
+# every member uses the path below and inherits the shared workspace version.
+# No member names a registry version of these crates.
+uucore = { path = "coreutils/src/uucore" }
+uucore_procs = { path = "coreutils/src/uucore_procs" }
+uu_ls = { path = "coreutils/src/uu/ls" }
+uu_base32 = { path = "coreutils/src/uu/base32" }
+uu_checksum_common = { path = "coreutils/src/uu/checksum_common" }
+uu_tar = { path = "tar/src/uu/tar" }
+uutests = { path = "coreutils/tests/uutests" }
 
 # --- merged from awk ---
 either = "1.19.0"

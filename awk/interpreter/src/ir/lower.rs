@@ -81,7 +81,7 @@ impl<'a> CodeGen<'a> {
             arena,
             bc: Bytecode::with_capacity_in(64, arena),
             consts: Consts::new_in(arena),
-            symbols: SymbolTable::new_in(arena),
+            symbols: SymbolTable::new(),
             regs: RegAlloc::new(),
             current_metadata: MetaId::default(),
             break_exits: None,
@@ -1818,7 +1818,7 @@ impl<'a> Bytecode<'a> {
     ) -> Self {
         Self {
             code: Vec::with_capacity_in(cap, arena),
-            functions: SymbolTable::new_in(arena),
+            functions: SymbolTable::new(),
             metadata: StdVec::with_capacity(cap),
             begin_label: Label(0),
             begin_file_label: Label(0),

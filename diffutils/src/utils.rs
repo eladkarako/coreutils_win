@@ -608,6 +608,8 @@ pub mod testcmds {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     mod expand_tabs {
         use super::*;
         use pretty_assertions::assert_eq;
@@ -827,6 +829,7 @@ mod tests {
     }
 
     mod write_line {
+        use super::*;
         use pretty_assertions::assert_eq;
         use rstest::rstest;
 

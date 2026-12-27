@@ -15,13 +15,16 @@ use std::num::IntErrorKind;
 use clap::{Arg, ArgAction, Command};
 use memchr::memchr3_iter;
 use num_bigint::BigUint;
-use num_prime::nt_funcs::{factorize64, factorize128, factors};
 use uucore::display::Quotable;
 use uucore::error::{
     FromIo, UResult, USimpleError, set_exit_code, strip_errno,
 };
 use uucore::translate;
 use uucore::{format_usage, show_error, show_if_err};
+
+mod factorization;
+
+use factorization::{factorize_biguint, factorize_u128, factorize_u64};
 
 mod options {
     pub static EXPONENTS: &str = "exponents";
@@ -54,8 +57,6 @@ enum FactorOutcome {
     Line(Vec<u8>),
     /// The argument was not a number. Reported non-fatally, in position.
     Invalid,
-    /// A big integer could not be fully factored. Aborts the run.
-    Incomplete,
 }
 
 /// Factors `num_str`, formatting the result into a fresh buffer.
@@ -69,11 +70,10 @@ fn compute_factors(
 
     let mut out = Vec::new();
     let result = match x {
-        // use num_prime's factorize64 algorithm for u64 integers
         Number::U64(x) if x > 1 => write_result(
             &mut out,
             &x,
-            factorize64(x),
+            factorize_u64(x),
             print_exponents,
         ),
         Number::U64(x) => write_result(
@@ -82,20 +82,15 @@ fn compute_factors(
             BTreeMap::<u64, usize>::new(),
             print_exponents,
         ),
-        // use num_prime's factorize128 algorithm for u128 integers
         Number::U128(x) => write_result(
             &mut out,
             &x,
-            factorize128(x),
+            factorize_u128(x),
             print_exponents,
         ),
-        // use num_prime's fallible factorization for anything greater than u128::MAX
         Number::BigUint(x) => {
-            let (prime_factors, remaining) =
-                factors(x.clone(), None);
-            if remaining.is_some() {
-                return FactorOutcome::Incomplete;
-            }
+            let prime_factors =
+                factorize_biguint(x.clone());
             write_result(
                 &mut out,
                 &x,
@@ -137,10 +132,6 @@ fn emit_factors(
             // return Ok(). it's non-fatal and we should try the next number.
             Ok(())
         }
-        FactorOutcome::Incomplete => Err(USimpleError::new(
-            1,
-            translate!("factor-error-factorization-incomplete"),
-        )),
     }
 }
 

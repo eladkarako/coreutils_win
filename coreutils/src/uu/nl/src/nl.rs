@@ -11,6 +11,7 @@ use std::io::{
 };
 use std::num::{IntErrorKind, ParseIntError};
 use std::path::Path;
+use std::str::FromStr;
 use uucore::display::Quotable;
 use uucore::error::{FromIo, UResult, USimpleError};
 use uucore::{format_usage, show, translate};
@@ -87,10 +88,10 @@ enum NumberingStyle {
     Regex(Box<regex::bytes::Regex>),
 }
 
-impl TryFrom<&str> for NumberingStyle {
-    type Error = String;
+impl FromStr for NumberingStyle {
+    type Err = String;
 
-    fn try_from(s: &str) -> Result<Self, Self::Error> {
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s {
             "a" => Ok(Self::All),
             "t" => Ok(Self::NonEmpty),

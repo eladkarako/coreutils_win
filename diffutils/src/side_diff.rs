@@ -416,11 +416,15 @@ pub fn diff<T: Write>(
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     const DEF_TAB_SIZE: usize = 4;
 
     use rstest::rstest;
 
     mod format_tabs_and_spaces {
+        use super::*;
+
         #[rstest]
         #[case::expanded_false(0, 5, false, b"\t ")]
         #[case::expanded_true(0, 5, true, b"     ")]
@@ -966,13 +970,15 @@ mod tests {
         #[test]
         fn test_empty_files() {
             let params = generate_params();
-            let mut output = vec![];
+            let mut output: Vec<u8> = vec![];
             diff(b"", b"", &mut output, &params);
             assert_eq!(output, vec![]);
         }
     }
 
     mod config {
+        use super::*;
+
         #[rstest]
         #[case::full_width_80_tab_4(80, 4, false, 37, 40, 38)]
         // (16 + 24 - 1) / 2 = 19.5
