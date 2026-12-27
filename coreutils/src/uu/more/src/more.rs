@@ -7,31 +7,31 @@ use std::{
     ffi::OsString,
     fs::File,
     io::{
-        BufRead, BufReader, IsTerminal as _, Stdin, Stdout, Write,
-        stdin, stdout,
+        stdin, stdout, BufRead, BufReader, IsTerminal as _, Stdin,
+        Stdout, Write,
     },
     panic::set_hook,
     path::{Path, PathBuf},
     time::Duration,
 };
 
-use clap::{Arg, ArgAction, ArgMatches, Command, value_parser};
+use clap::{value_parser, Arg, ArgAction, ArgMatches, Command};
 use crossterm::{
-    ExecutableCommand,
-    QueueableCommand,
     cursor::{Hide, MoveTo, Show},
     event::{
         self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers,
-    }, // spell-checker:disable-line
+    },
     style::Attribute,
     terminal::{
         self, Clear, ClearType, EnterAlternateScreen,
         LeaveAlternateScreen,
-    },
+    }, // spell-checker:disable-line
+    ExecutableCommand,
+    QueueableCommand,
 };
 
 use uucore::error::{
-    UResult, USimpleError, UUsageError, strip_errno,
+    strip_errno, UResult, USimpleError, UUsageError,
 };
 use uucore::format_usage;
 use uucore::{display::Quotable, show};

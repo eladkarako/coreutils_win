@@ -7,7 +7,7 @@
 use std::borrow::Cow;
 use std::error::Error;
 use std::fs::{self, File};
-use std::io::{Write, stderr};
+use std::io::{stderr, Write};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -910,8 +910,8 @@ mod tests {
 
     use super::*;
     use crate::find::matchers::tests::get_dir_entry_for;
-    use crate::find::tests::FakeDependencies;
     use crate::find::tests::fix_up_slashes;
+    use crate::find::tests::FakeDependencies;
 
     use std::os::windows::fs::{symlink_dir, symlink_file};
 

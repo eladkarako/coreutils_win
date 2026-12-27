@@ -5,7 +5,7 @@
 
 use clap::Command;
 use platform_info::{PlatformInfo, PlatformInfoAPI, UNameAPI};
-use std::io::{Write, stdout};
+use std::io::{stdout, Write};
 use uucore::error::{UResult, USimpleError};
 use uucore::translate;
 

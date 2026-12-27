@@ -7,7 +7,7 @@ use clap::{Arg, ArgAction, Command};
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::{
-    self, BufRead, BufReader, BufWriter, Read, Write, stdout,
+    self, stdout, BufRead, BufReader, BufWriter, Read, Write,
 };
 use std::num::{IntErrorKind, ParseIntError};
 use std::path::Path;

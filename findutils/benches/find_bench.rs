@@ -15,9 +15,9 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use criterion::{
-    Criterion, black_box, criterion_group, criterion_main,
+    black_box, criterion_group, criterion_main, Criterion,
 };
-use findutils::find::{Dependencies, find_main};
+use findutils::find::{find_main, Dependencies};
 
 /// `Dependencies` implementation that throws output away. A fixed `now` keeps
 /// time-based matchers (`-newer`, `-mtime`, …) deterministic across runs.

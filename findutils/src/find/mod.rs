@@ -13,7 +13,7 @@ use matchers::{Follow, WalkEntry};
 use std::cell::RefCell;
 use std::error::Error;
 
-use std::io::{self, BufRead, BufReader, Write, stderr, stdout};
+use std::io::{self, stderr, stdout, BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::SystemTime;
@@ -735,8 +735,8 @@ mod tests {
 
     use std::os::windows::fs::symlink_file;
 
-    use crate::find::matchers::MatcherIO;
     use crate::find::matchers::time::ChangeTime;
+    use crate::find::matchers::MatcherIO;
 
     use super::*;
 

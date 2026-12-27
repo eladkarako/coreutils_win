@@ -6,20 +6,20 @@
 // spell-checker:ignore (ToDO) retcode
 
 use clap::{
-    Arg, ArgAction, ArgMatches, Command,
-    builder::{TypedValueParser, ValueParserFactory},
+    builder::{TypedValueParser, ValueParserFactory}, Arg, ArgAction, ArgMatches,
+    Command,
 };
 use std::{
     ffi::{OsStr, OsString},
-    io::{Write, stdout},
+    io::{stdout, Write},
     path::{Path, PathBuf},
 };
 use uucore::translate;
 use uucore::{
-    display::{Quotable, print_verbatim},
+    display::{print_verbatim, Quotable},
     error::{FromIo, UResult},
     format_usage,
-    fs::{MissingHandling, ResolveMode, canonicalize},
+    fs::{canonicalize, MissingHandling, ResolveMode},
     line_ending::LineEnding,
 };
 use uucore::{

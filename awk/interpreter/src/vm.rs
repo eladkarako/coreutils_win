@@ -28,7 +28,7 @@ use std::{
     vec::Vec as StdVec,
 };
 
-use bumpalo::{Bump, collections::Vec};
+use bumpalo::{collections::Vec, Bump};
 use parser::{
     AriadneSpan, Command, Identifier, MetaId, MetadataStore,
     Redirection, StaticInterner,
@@ -39,17 +39,17 @@ use smallvec::SmallVec;
 pub use symbols::SymbolTable;
 
 use crate::{
-    InterpreterError,
     ir::{
-        Arg, ArgTy, BuiltInVar, Instruction, IxWidth, Label,
-        PlaceTy, Reg, RegWidth, UserNonLocal,
-        lower::{Bytecode, CodeGen},
+        lower::{Bytecode, CodeGen}, Arg, ArgTy, BuiltInVar, Instruction, IxWidth,
+        Label, PlaceTy, Reg, RegWidth,
+        UserNonLocal,
     },
     vm::{
         io::{FilePath, IoRequest, IoResponse},
         symbols::Record,
         types::Value,
     },
+    InterpreterError,
 };
 
 pub type Result<T, E = InterpreterError> = std::result::Result<T, E>;

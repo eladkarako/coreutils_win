@@ -29,8 +29,8 @@ mod diffutils_cmp {
     #[cfg(not(codspeed))]
     use crate::binary;
     use crate::{
-        FILE_SIZE_KILO_BYTES,
         prepare::{get_context, str_to_options},
+        FILE_SIZE_KILO_BYTES,
     };
 
     #[divan::bench(args = FILE_SIZE_KILO_BYTES)]
@@ -121,8 +121,8 @@ mod diffutils_diff {
     #[cfg(not(codspeed))]
     use crate::binary;
     use crate::{
-        FILE_SIZE_KILO_BYTES, MB,
-        prepare::{get_context, str_to_options},
+        prepare::{get_context, str_to_options}, FILE_SIZE_KILO_BYTES,
+        MB,
     };
     use diffutilslib::{normal_diff, params};
     use divan::Bencher;

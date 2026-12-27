@@ -12,7 +12,7 @@
 mod bench {
     use std::path::{Path, PathBuf};
 
-    use criterion::{Criterion, black_box, criterion_group};
+    use criterion::{black_box, criterion_group, Criterion};
     use findutils::locate::locate_main;
     use findutils::updatedb::updatedb_main;
 

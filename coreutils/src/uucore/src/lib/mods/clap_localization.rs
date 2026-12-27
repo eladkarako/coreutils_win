@@ -21,7 +21,7 @@ use clap::{ArgMatches, Command, Error};
 use std::error::Error as StdError;
 use std::ffi::OsString;
 
-use std::io::{Write as _, stderr};
+use std::io::{stderr, Write as _};
 
 /// Color enum for consistent styling
 #[derive(Debug, Clone, Copy)]

@@ -5,7 +5,7 @@
 
 use std::sync::OnceLock;
 
-use icu_locale::{Locale, locale};
+use icu_locale::{locale, Locale};
 
 #[cfg(feature = "i18n-charmap")]
 pub mod charmap;
@@ -82,8 +82,8 @@ pub fn get_locale_from_os() -> (Locale, UEncoding) {
     use std::str;
 
     use crate::bindings::{
-        CP_UTF8, MUI_LANGUAGE_NAME, MUI_MERGE_USER_FALLBACK,
-        get_thread_preferred_ui_languages, wide_char_to_multi_byte,
+        get_thread_preferred_ui_languages, wide_char_to_multi_byte, CP_UTF8,
+        MUI_LANGUAGE_NAME, MUI_MERGE_USER_FALLBACK,
     };
 
     /// TODO(MSRV>=1.93): remove in favor of `slice::assume_init_ref`
@@ -185,7 +185,7 @@ mod tests {
     #[test]
     fn test_get_locale_from_os() {
         use crate::bindings::{
-            MUI_LANGUAGE_NAME, set_thread_preferred_ui_languages,
+            set_thread_preferred_ui_languages, MUI_LANGUAGE_NAME,
         };
         use icu_locale::locale;
         use std::ptr::null;

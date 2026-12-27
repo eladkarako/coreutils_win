@@ -7,7 +7,7 @@
 
 use clap::{Arg, ArgAction, Command};
 use std::ffi::OsString;
-use std::fs::{Metadata, OpenOptions, metadata};
+use std::fs::{metadata, Metadata, OpenOptions};
 use std::io::{self, ErrorKind, Seek, SeekFrom};
 
 use std::path::Path;
@@ -19,8 +19,8 @@ use uucore::show_if_err;
 use uucore::translate;
 
 use uucore::parser::parse_size::{
-    ParseSizeError, Parser, allow_list_with_all_suffixes,
-    size_offset,
+    allow_list_with_all_suffixes, size_offset, ParseSizeError,
+    Parser,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -550,9 +550,9 @@ fn parse_mode_and_size(
 
 #[cfg(test)]
 mod tests {
+    use crate::parse_mode_and_size;
     use crate::SizeCalculationError;
     use crate::TruncateMode;
-    use crate::parse_mode_and_size;
     use crate::{is_modifier, size_offset};
 
     /// The offset a caret counts has to be the one the parser skipped, or the

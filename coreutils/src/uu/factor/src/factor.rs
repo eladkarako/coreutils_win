@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Display;
 use std::io::BufRead;
-use std::io::{self, IsTerminal, Write, stdin, stdout};
+use std::io::{self, stdin, stdout, IsTerminal, Write};
 use std::iter::once;
 use std::num::IntErrorKind;
 
@@ -17,14 +17,16 @@ use memchr::memchr3_iter;
 use num_bigint::BigUint;
 use uucore::display::Quotable;
 use uucore::error::{
-    FromIo, UResult, USimpleError, set_exit_code, strip_errno,
+    set_exit_code, strip_errno, FromIo, UResult, USimpleError,
 };
 use uucore::translate;
 use uucore::{format_usage, show_error, show_if_err};
 
 mod factorization;
 
-use factorization::{factorize_biguint, factorize_u128, factorize_u64};
+use factorization::{
+    factorize_biguint, factorize_u128, factorize_u64,
+};
 
 mod options {
     pub static EXPONENTS: &str = "exponents";
@@ -89,8 +91,7 @@ fn compute_factors(
             print_exponents,
         ),
         Number::BigUint(x) => {
-            let prime_factors =
-                factorize_biguint(x.clone());
+            let prime_factors = factorize_biguint(x.clone());
             write_result(
                 &mut out,
                 &x,
@@ -362,8 +363,8 @@ pub fn uu_app() -> Command {
 
 #[cfg(test)]
 mod tests {
-    use crate::Number;
     use crate::parse_num;
+    use crate::Number;
 
     #[test]
     fn test_correct_parsing() {

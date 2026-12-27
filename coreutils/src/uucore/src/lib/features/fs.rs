@@ -17,15 +17,15 @@ use std::io::{Error, ErrorKind, Result as IOResult, Stdin};
 
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::io::AsRawHandle;
-use std::path::{Component, MAIN_SEPARATOR, Path, PathBuf};
+use std::path::{Component, Path, PathBuf, MAIN_SEPARATOR};
 
 use std::{env, fs};
 
 use crate::bindings::{
-    BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS,
-    FILE_FLAG_OPEN_REPARSE_POINT, FSCTL_SET_SPARSE, MAX_PATH,
-    cvt_bool, device_io_control, get_disk_free_space_w,
-    get_file_information_by_handle, get_volume_path_name_w,
+    cvt_bool, device_io_control,
+    get_disk_free_space_w, get_file_information_by_handle, get_volume_path_name_w,
+    BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+    FSCTL_SET_SPARSE, MAX_PATH,
 };
 
 /// Maximum number of symlinks followed while resolving a single path.
@@ -606,7 +606,7 @@ pub fn are_files_identical(
     path1: impl AsRef<Path>,
     path2: impl AsRef<Path>,
 ) -> IOResult<bool> {
-    use std::fs::{File, metadata};
+    use std::fs::{metadata, File};
     use std::io::{BufReader, ErrorKind, Read};
 
     let path1 = path1.as_ref();

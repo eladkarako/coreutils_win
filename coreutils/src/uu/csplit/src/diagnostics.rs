@@ -174,7 +174,7 @@ fn index_of_pattern(
 
 #[cfg(test)]
 mod tests {
-    use super::{Operands, VALUE_OPTIONS, index_of_pattern};
+    use super::{index_of_pattern, Operands, VALUE_OPTIONS};
     use std::ffi::OsString;
     use uucore::diagnostics::Snapshot;
 

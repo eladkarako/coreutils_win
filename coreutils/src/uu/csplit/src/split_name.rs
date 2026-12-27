@@ -5,7 +5,7 @@
 
 // spell-checker:ignore (regex) diuox
 
-use uucore::format::{Format, FormatError, num_format::UnsignedInt};
+use uucore::format::{num_format::UnsignedInt, Format, FormatError};
 
 use crate::csplit_error::CsplitError;
 

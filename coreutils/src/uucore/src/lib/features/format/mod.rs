@@ -49,11 +49,11 @@ pub use argument::{FormatArgument, FormatArguments};
 
 use self::escape::parse_escape_code;
 use self::num_format::Formatter;
-use crate::error::{UError, strip_errno};
-use crate::{NonUtf8OsStrError, translate, translate_text};
+use crate::error::{strip_errno, UError};
+use crate::{translate, translate_text, NonUtf8OsStrError};
 
 pub use spec::{ArgumentLocation, Spec};
-use std::io::{Write, stdout};
+use std::io::{stdout, Write};
 use std::marker::PhantomData;
 use std::ops::{ControlFlow, Range};
 
@@ -525,7 +525,7 @@ impl<F: Formatter<T>, T> Format<F, T> {
 
 #[cfg(test)]
 mod tests {
-    use super::{FormatError, check_precision};
+    use super::{check_precision, FormatError};
 
     #[test]
     fn check_precision_caps_at_i32_max() {

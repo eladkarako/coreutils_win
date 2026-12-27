@@ -751,10 +751,10 @@ fn conversion_mode(
 
 #[cfg(test)]
 mod tests {
-    use crate::Num;
     use crate::parseargs::{
-        Parser, parse_bytes_with_opt_multiplier,
+        parse_bytes_with_opt_multiplier, Parser,
     };
+    use crate::Num;
     use std::matches;
 
     const BIG: &str = "9999999999999999999999999999999999999999999999999999999999999";

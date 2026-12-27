@@ -12,10 +12,10 @@ mod utils;
 use bumpalo::Bump;
 
 use crate::{
-    FileCache, Parser,
-    diagnostics::ParsingError,
-    s, test_parser,
-    tests::utils::{parse, parse_error_span, spanned_snippet},
+    diagnostics::ParsingError, s,
+    test_parser,
+    tests::utils::{parse, parse_error_span, spanned_snippet}, FileCache,
+    Parser,
 };
 
 #[test]

@@ -11,17 +11,17 @@ use clap::{Arg, ArgAction, ArgMatches, Command};
 use std::ffi::OsString;
 use std::fs::File;
 use std::io::{
-    BufRead, BufReader, BufWriter, IsTerminal, Read, Write, stdin,
-    stdout,
+    stdin, stdout, BufRead, BufReader, BufWriter, IsTerminal, Read,
+    Write,
 };
 use std::path::Path;
 use uucore::display::Quotable;
 use uucore::error::{
-    FromIo, UResult, USimpleError, UUsageError, set_exit_code,
-    strip_errno,
+    set_exit_code, strip_errno, FromIo, UResult, USimpleError,
+    UUsageError,
 };
 use uucore::i18n::charmap::{
-    Encoding, locale_encoding, mb_char_len,
+    locale_encoding, mb_char_len, Encoding,
 };
 use uucore::line_ending::LineEnding;
 use uucore::os_str_as_bytes;

@@ -10,18 +10,18 @@ use std::{iter::once, mem::take};
 use ahash::RandomState;
 use indexmap::IndexMap;
 use itertools::Itertools;
-use memchr::{memchr_iter, memchr3_iter};
+use memchr::{memchr3_iter, memchr_iter};
 use minrx::RegexError;
 use parser::{Identifier, Span, SpanExt};
 use smallvec::SmallVec;
 
 use crate::{
-    ExecMode, exactly_one_char,
-    ir::{BuiltInVar, UserNonLocal},
+    exactly_one_char, ir::{BuiltInVar, UserNonLocal},
     vm::{
-        Function, regex,
-        types::{ArrayMap, Value},
+        regex, types::{ArrayMap, Value},
+        Function,
     },
+    ExecMode,
 };
 
 #[derive(Debug)]

@@ -3,7 +3,7 @@
 // For the full copyright and license information, please view the LICENSE
 // file that was distributed with this source code.
 
-use divan::{Bencher, black_box};
+use divan::{black_box, Bencher};
 use std::ffi::OsStr;
 use uu_cut::uumain;
 use uucore::benchmark::{

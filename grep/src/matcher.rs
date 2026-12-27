@@ -10,9 +10,9 @@ use onig::{
     SyntaxOperator,
 };
 use onig_sys::{
-    ONIGERR_EMPTY_RANGE_IN_CHAR_CLASS,
-    OnigEncCtype_ONIGENC_CTYPE_WORD, OnigEncoding,
-    OnigEncodingASCII, OnigEncodingUTF8,
+    OnigEncCtype_ONIGENC_CTYPE_WORD,
+    OnigEncoding, OnigEncodingASCII,
+    OnigEncodingUTF8, ONIGERR_EMPTY_RANGE_IN_CHAR_CLASS,
 };
 use parking_lot::Mutex;
 use std::ptr::{null, null_mut};

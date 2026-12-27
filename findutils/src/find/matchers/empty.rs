@@ -6,7 +6,7 @@
 
 use std::{
     fs::read_dir,
-    io::{self, Write, stderr},
+    io::{self, stderr, Write},
 };
 
 use uucore::error::strip_errno;

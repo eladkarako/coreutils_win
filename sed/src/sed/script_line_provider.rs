@@ -143,9 +143,7 @@ impl ScriptLineProvider {
                 if p.to_string_lossy() == "-" {
                     self.state = State::Active {
                         index: next_index,
-                        reader: Box::new(
-                            io::stdin().lock(),
-                        ),
+                        reader: Box::new(io::stdin().lock()),
                         input_name: "<stdin>".to_string(),
                         line_number: 0,
                     };

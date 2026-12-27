@@ -11,7 +11,7 @@ use std::borrow::Borrow;
 use std::ffi::OsString;
 use std::io::{self, BufReader};
 use std::{
-    fs::{File, remove_file},
+    fs::{remove_file, File},
     io::{BufRead, BufWriter, Write},
 };
 

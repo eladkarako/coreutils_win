@@ -4,7 +4,7 @@
 // file that was distributed with this source code.
 use std::{
     fs::File,
-    io::{Write, stderr},
+    io::{stderr, Write},
 };
 
 use super::{Matcher, MatcherIO, StdoutErrors, WalkEntry};

@@ -10,8 +10,8 @@
 use std::{borrow::Cow, ffi::OsStr};
 
 use crate::native_int_str::{
-    NativeCharInt, NativeIntStr, from_native_int_representation,
-    get_char_from_native_int, get_single_native_int_value,
+    from_native_int_representation, get_char_from_native_int, get_single_native_int_value,
+    NativeCharInt, NativeIntStr,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]

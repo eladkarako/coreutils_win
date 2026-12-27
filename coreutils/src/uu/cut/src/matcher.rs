@@ -6,7 +6,7 @@
 // spell-checker:ignore clen
 
 use memchr::{memchr, memchr2};
-use uucore::i18n::charmap::{Encoding, locale_encoding};
+use uucore::i18n::charmap::{locale_encoding, Encoding};
 
 // Find the next matching byte sequence positions
 // Return (first, last) where haystack[first..last] corresponds to the matched pattern

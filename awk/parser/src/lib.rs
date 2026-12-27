@@ -29,7 +29,7 @@ use std::{
 };
 
 use ahash::RandomState;
-use bumpalo::{Bump, boxed::Box, collections::Vec, vec};
+use bumpalo::{boxed::Box, collections::Vec, vec, Bump};
 use derive_more::Debug;
 use either::Either::{Left, Right};
 use hashbrown::HashMap;
@@ -40,8 +40,8 @@ pub use lexer::{BlobId, IdentId, Span, StaticInterner};
 pub use crate::{
     ast::*,
     diagnostics::{
-        AriadneSpan, Diagnostic, DiagnosticStore, FileCache,
-        ParsingError, cannot_open_source,
+        cannot_open_source, AriadneSpan, Diagnostic, DiagnosticStore,
+        FileCache, ParsingError,
     },
     lex::{Lexer, SpanExt},
 };

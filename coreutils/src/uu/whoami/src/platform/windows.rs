@@ -7,7 +7,7 @@ use std::ffi::OsString;
 use std::io;
 use std::os::windows::ffi::OsStringExt;
 
-use uucore::bindings::{UNLEN, cvt_bool, get_user_name_w};
+use uucore::bindings::{cvt_bool, get_user_name_w, UNLEN};
 
 pub fn get_username() -> io::Result<OsString> {
     const BUF_LEN: u32 = UNLEN + 1;

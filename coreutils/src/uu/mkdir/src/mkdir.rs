@@ -9,7 +9,7 @@ use clap::builder::ValueParser;
 use clap::parser::ValuesRef;
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use std::ffi::OsString;
-use std::io::{Write, stdout};
+use std::io::{stdout, Write};
 use std::path::{Path, PathBuf};
 
 use uucore::error::{FromIo, UResult, USimpleError};

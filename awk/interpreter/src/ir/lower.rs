@@ -7,12 +7,12 @@ mod utils;
 
 use std::{
     fmt::{self, Display},
-    mem::{DropGuard, replace},
+    mem::{replace, DropGuard},
     ops::{Deref, DerefMut},
     vec::Vec as StdVec,
 };
 
-use bumpalo::{Bump, collections::Vec};
+use bumpalo::{collections::Vec, Bump};
 use parser::{
     ArrayPlace, Ast, Atom, BinaryOperator, BinaryPlaceOperator,
     Body, Command, Expr, ExprNode, Function as AstFunction,
@@ -24,16 +24,16 @@ use smallvec::SmallVec;
 
 use crate::LoweringError;
 use crate::{
-    CodeRange,
     ir::{
-        Arg, ConstNonLocal, Instruction, IxWidth, Label, PlaceTy,
-        Reg, RegWidth, UserNonLocal,
         lower::utils::{
-            CallConv, LinearRegRange, RegAlloc, ResolvedPlace,
-            RtType, TypedArg, TypedPlace, may_clobber_vars,
-        },
+            may_clobber_vars, CallConv, LinearRegRange, RegAlloc,
+            ResolvedPlace, RtType, TypedArg, TypedPlace,
+        }, Arg, ConstNonLocal, Instruction, IxWidth, Label,
+        PlaceTy, Reg, RegWidth,
+        UserNonLocal,
     },
-    vm::{Consts, Function, SymbolTable, types::Value},
+    vm::{types::Value, Consts, Function, SymbolTable},
+    CodeRange,
 };
 use parser::AriadneSpan;
 

@@ -7,7 +7,7 @@ use clap::{Arg, ArgAction, Command};
 use std::path::Path;
 use uucore::display::Quotable;
 use uucore::error::{
-    UResult, USimpleError, get_exit_code, set_exit_code,
+    get_exit_code, set_exit_code, UResult, USimpleError,
 };
 use uucore::format_usage;
 use uucore::show_error;
@@ -25,9 +25,9 @@ mod platform {
     use std::fs::OpenOptions;
     use std::path::Path;
     use uucore::bindings::{
-        DRIVE_FIXED, ERROR_NO_MORE_FILES, HANDLE,
-        INVALID_HANDLE_VALUE, MAX_PATH, find_first_volume_w,
-        find_next_volume_w, find_volume_close, get_drive_type_w,
+        find_first_volume_w, find_next_volume_w, find_volume_close,
+        get_drive_type_w, DRIVE_FIXED, ERROR_NO_MORE_FILES,
+        HANDLE, INVALID_HANDLE_VALUE, MAX_PATH,
     };
     use uucore::error::{UResult, USimpleError};
     use uucore::translate;

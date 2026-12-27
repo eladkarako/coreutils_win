@@ -7,7 +7,7 @@
 
 use clap::{Arg, ArgAction, Command};
 use std::io::{IsTerminal, Write};
-use uucore::error::{UResult, set_exit_code, strip_errno};
+use uucore::error::{set_exit_code, strip_errno, UResult};
 use uucore::{format_usage, show_error, translate};
 
 mod options {
@@ -65,8 +65,8 @@ fn file_name(
     use std::mem::MaybeUninit;
     use std::os::windows::io::AsRawHandle;
     use uucore::bindings::{
-        FILE_NAME_INFO_CLASS, MAX_PATH, cvt_bool,
-        get_file_information_by_handle_ex,
+        cvt_bool, get_file_information_by_handle_ex, FILE_NAME_INFO_CLASS,
+        MAX_PATH,
     };
     // Manually define FILE_NAME_INFO so we can more easily construct a stack buffer.
     #[repr(C)]

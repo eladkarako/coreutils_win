@@ -22,28 +22,36 @@ use num_traits::{One, ToPrimitive, Zero};
 
 /// Primes used for quick trial division before any advanced method.
 const SMALL_PRIMES: [u64; 54] = [
-    2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61,
-    67, 71, 73, 79, 83, 89, 97, 101, 103, 107, 109, 113, 127, 131, 137,
-    139, 149, 151, 157, 163, 167, 173, 179, 181, 191, 193, 197, 199, 211,
-    223, 227, 229, 233, 239, 241, 251,
+    2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59,
+    61, 67, 71, 73, 79, 83, 89, 97, 101, 103, 107, 109, 113, 127,
+    131, 137, 139, 149, 151, 157, 163, 167, 173, 179, 181, 191, 193,
+    197, 199, 211, 223, 227, 229, 233, 239, 241, 251,
 ];
 
 /// Witnesses that make Miller-Rabin deterministic for all `u64` values.
-const WITNESS64: [u64; 7] = [
-    2, 325, 9375, 28178, 450775, 9780504, 1795265022,
-];
+const WITNESS64: [u64; 7] =
+    [2, 325, 9375, 28178, 450775, 9780504, 1795265022];
 
 /// Prime bases for Miller-Rabin on values wider than `u64`.
 const MR_BASES: [u64; 32] = [
-    2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61,
-    67, 71, 73, 79, 83, 89, 97, 101, 103, 107, 109, 113, 127, 131,
+    2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59,
+    61, 67, 71, 73, 79, 83, 89, 97, 101, 103, 107, 109, 113, 127,
+    131,
 ];
 
-fn mul_mod_u64(a: u64, b: u64, modulus: u64) -> u64 {
+fn mul_mod_u64(
+    a: u64,
+    b: u64,
+    modulus: u64,
+) -> u64 {
     ((u128::from(a) * u128::from(b)) % u128::from(modulus)) as u64
 }
 
-fn mod_pow_u64(mut base: u64, mut exponent: u64, modulus: u64) -> u64 {
+fn mod_pow_u64(
+    mut base: u64,
+    mut exponent: u64,
+    modulus: u64,
+) -> u64 {
     let mut result = 1u64 % modulus;
     base %= modulus;
     while exponent != 0 {
@@ -58,7 +66,10 @@ fn mod_pow_u64(mut base: u64, mut exponent: u64, modulus: u64) -> u64 {
     result
 }
 
-fn gcd_u64(mut a: u64, mut b: u64) -> u64 {
+fn gcd_u64(
+    mut a: u64,
+    mut b: u64,
+) -> u64 {
     while b != 0 {
         let remainder = a % b;
         a = b;
@@ -126,7 +137,9 @@ struct SplitMix64(u64);
 
 impl SplitMix64 {
     fn next_u64(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        self.0 = self
+            .0
+            .wrapping_add(0x9e37_79b9_7f4a_7c15);
         let mut z = self.0;
         z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
         z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
@@ -141,8 +154,8 @@ fn brent_rho_u64(
     seed: u64,
 ) -> Option<u64> {
     let step = |value: u64| -> u64 {
-        let squared =
-            u128::from(value) * u128::from(value) + u128::from(constant);
+        let squared = u128::from(value) * u128::from(value)
+            + u128::from(constant);
         (squared % u128::from(modulus)) as u64
     };
 
@@ -297,7 +310,10 @@ fn inverse_mod_2_64(x: u64) -> u64 {
     y
 }
 
-fn to_limbs(x: &BigUint, len: usize) -> Vec<u64> {
+fn to_limbs(
+    x: &BigUint,
+    len: usize,
+) -> Vec<u64> {
     let mut limbs: Vec<u64> = x.iter_u64_digits().collect();
     limbs.resize(len, 0);
     limbs
@@ -325,7 +341,11 @@ impl Montgomery {
 
     /// Whether `x`, extended with `high` as its most significant limb, is
     /// `>= n`.
-    fn geq(&self, x: &[u64], high: u64) -> bool {
+    fn geq(
+        &self,
+        x: &[u64],
+        high: u64,
+    ) -> bool {
         if high != 0 {
             return true;
         }
@@ -339,11 +359,15 @@ impl Montgomery {
     }
 
     /// `x -= n`, dropping the borrow out of the most significant limb.
-    fn sub_n(&self, x: &mut [u64]) {
+    fn sub_n(
+        &self,
+        x: &mut [u64],
+    ) {
         let mut borrow = 0u64;
         for (a, b) in x.iter_mut().zip(&self.n) {
             let (difference, borrow1) = a.overflowing_sub(*b);
-            let (difference, borrow2) = difference.overflowing_sub(borrow);
+            let (difference, borrow2) =
+                difference.overflowing_sub(borrow);
             *a = difference;
             borrow = u64::from(borrow1 | borrow2);
         }
@@ -378,9 +402,8 @@ impl Montgomery {
             acc[len] = current as u64;
             acc[len + 1] = (current >> 64) as u64;
 
-            let quotient = u128::from(
-                acc[0].wrapping_mul(self.n0inv),
-            );
+            let quotient =
+                u128::from(acc[0].wrapping_mul(self.n0inv));
             let mut carry = (u128::from(acc[0])
                 + quotient * u128::from(self.n[0]))
                 >> 64;
@@ -393,8 +416,7 @@ impl Montgomery {
             }
             let current = u128::from(acc[len]) + carry;
             acc[len - 1] = current as u64;
-            acc[len] =
-                acc[len + 1] + (current >> 64) as u64;
+            acc[len] = acc[len + 1] + (current >> 64) as u64;
         }
 
         out.copy_from_slice(&acc[..len]);
@@ -405,7 +427,11 @@ impl Montgomery {
 
     /// `x = x + c mod n`, for `c` smaller than `n`.
     #[allow(clippy::cast_possible_truncation)]
-    fn addc(&self, x: &mut [u64], c: u64) {
+    fn addc(
+        &self,
+        x: &mut [u64],
+        c: u64,
+    ) {
         let mut carry = u128::from(c);
         for limb in x.iter_mut() {
             let current = u128::from(*limb) + carry;
@@ -419,11 +445,17 @@ impl Montgomery {
 
     /// `out = lhs + rhs mod n`.
     #[allow(clippy::cast_possible_truncation)]
-    fn add(&self, lhs: &[u64], rhs: &[u64], out: &mut [u64]) {
+    fn add(
+        &self,
+        lhs: &[u64],
+        rhs: &[u64],
+        out: &mut [u64],
+    ) {
         let mut carry = 0u128;
         for (index, out_limb) in out.iter_mut().enumerate() {
-            let current =
-                u128::from(lhs[index]) + u128::from(rhs[index]) + carry;
+            let current = u128::from(lhs[index])
+                + u128::from(rhs[index])
+                + carry;
             *out_limb = current as u64;
             carry = current >> 64;
         }
@@ -434,19 +466,27 @@ impl Montgomery {
 
     /// `out = lhs - rhs mod n`.
     #[allow(clippy::cast_possible_truncation)]
-    fn sub(&self, lhs: &[u64], rhs: &[u64], out: &mut [u64]) {
+    fn sub(
+        &self,
+        lhs: &[u64],
+        rhs: &[u64],
+        out: &mut [u64],
+    ) {
         let mut borrow = 0u64;
         for (index, out_limb) in out.iter_mut().enumerate() {
-            let (difference, borrow1) = lhs[index].overflowing_sub(rhs[index]);
-            let (difference, borrow2) = difference.overflowing_sub(borrow);
+            let (difference, borrow1) =
+                lhs[index].overflowing_sub(rhs[index]);
+            let (difference, borrow2) =
+                difference.overflowing_sub(borrow);
             *out_limb = difference;
             borrow = u64::from(borrow1 | borrow2);
         }
         if borrow != 0 {
             let mut carry = 0u128;
             for (out_limb, n_limb) in out.iter_mut().zip(&self.n) {
-                let current =
-                    u128::from(*out_limb) + u128::from(*n_limb) + carry;
+                let current = u128::from(*out_limb)
+                    + u128::from(*n_limb)
+                    + carry;
                 *out_limb = current as u64;
                 carry = current >> 64;
             }
@@ -580,7 +620,7 @@ fn perfect_power(x: &BigUint) -> Option<(BigUint, u32)> {
 
 /// Factors the odd residual that has already passed trial division.
 fn factor_big_after_small(
-    residual: BigUint,
+    residual: BigUint
 ) -> BTreeMap<BigUint, usize> {
     let mut result = BTreeMap::new();
     let mut todo = vec![(residual, 1usize)];
@@ -647,7 +687,9 @@ pub fn factorize_u128(mut n: u128) -> BTreeMap<u128, usize> {
 
     if let Ok(small) = u64::try_from(n) {
         for (prime, exponent) in factorize_u64(small) {
-            *result.entry(u128::from(prime)).or_insert(0) += exponent;
+            *result
+                .entry(u128::from(prime))
+                .or_insert(0) += exponent;
         }
         return result;
     }
@@ -667,7 +709,9 @@ pub fn factorize_biguint(n: BigUint) -> BTreeMap<BigUint, usize> {
     if let Some(narrow) = n.to_u128() {
         return factorize_u128(narrow)
             .into_iter()
-            .map(|(prime, exponent)| (BigUint::from(prime), exponent))
+            .map(|(prime, exponent)| {
+                (BigUint::from(prime), exponent)
+            })
             .collect();
     }
 
@@ -699,7 +743,9 @@ pub fn factorize_biguint(n: BigUint) -> BTreeMap<BigUint, usize> {
     }
     if let Ok(small) = u64::try_from(&residual) {
         for (prime, exponent) in factorize_u64(small) {
-            *result.entry(BigUint::from(prime)).or_insert(0) += exponent;
+            *result
+                .entry(BigUint::from(prime))
+                .or_insert(0) += exponent;
         }
         return result;
     }
@@ -735,7 +781,9 @@ mod tests {
         assert_eq!(
             factorize_biguint(value),
             BTreeMap::from([(
-                "34359738421".parse::<BigUint>().unwrap(),
+                "34359738421"
+                    .parse::<BigUint>()
+                    .unwrap(),
                 7
             )])
         );

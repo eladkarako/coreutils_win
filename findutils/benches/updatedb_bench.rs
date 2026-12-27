@@ -12,7 +12,7 @@
 use std::path::{Path, PathBuf};
 
 use criterion::{
-    Criterion, black_box, criterion_group, criterion_main,
+    black_box, criterion_group, criterion_main, Criterion,
 };
 use findutils::updatedb::updatedb_main;
 

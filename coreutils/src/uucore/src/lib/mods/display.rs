@@ -36,7 +36,7 @@ pub use os_display::{Quotable, Quoted};
 #[cfg(feature = "quoting-style")]
 use crate::{
     i18n::UEncoding,
-    quoting_style::{QuotingStyle, escape_name},
+    quoting_style::{escape_name, QuotingStyle},
 };
 
 /// Print a path (or `OsStr`-like object) directly to stdout, with a trailing newline,

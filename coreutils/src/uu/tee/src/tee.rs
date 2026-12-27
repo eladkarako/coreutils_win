@@ -10,13 +10,13 @@ use std::fs::OpenOptions;
 use std::io::{self, Error, ErrorKind, Write};
 use std::path::PathBuf;
 use uucore::display::Quotable;
-use uucore::error::{UResult, strip_errno};
+use uucore::error::{strip_errno, UResult};
 use uucore::{show_error, translate};
 
 mod cli;
 
 pub use crate::cli::uu_app;
-use crate::cli::{Options, OutputErrorMode, options};
+use crate::cli::{options, Options, OutputErrorMode};
 
 #[uucore::main]
 pub fn uumain(args: impl uucore::Args) -> UResult<()> {

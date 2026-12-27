@@ -6,7 +6,7 @@ use std::{
     cell::RefCell,
     fmt::Display,
     fs::OpenOptions,
-    io::{BufRead, BufReader, BufWriter, Write, stderr},
+    io::{stderr, BufRead, BufReader, BufWriter, Write},
     path::PathBuf,
     rc::Rc,
     str::FromStr,
@@ -14,13 +14,13 @@ use std::{
 };
 
 use clap::{
-    Arg, ArgAction, ArgMatches, Command,
-    builder::{PossibleValuesParser, TypedValueParser},
-    crate_version, value_parser,
+    builder::{PossibleValuesParser, TypedValueParser}, crate_version, value_parser, Arg,
+    ArgAction,
+    ArgMatches, Command,
 };
-use uucore::error::{UResult, USimpleError, strip_errno};
+use uucore::error::{strip_errno, UResult, USimpleError};
 
-use crate::find::{Dependencies, find_main};
+use crate::find::{find_main, Dependencies};
 
 pub use crate::locate::DEFAULT_DB_PATH;
 

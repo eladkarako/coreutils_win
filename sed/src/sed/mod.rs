@@ -38,7 +38,7 @@ use crate::sed::command::{
 use crate::sed::compiler::compile;
 use crate::sed::processor::process_all_files;
 use crate::sed::script_line_provider::ScriptValue;
-use clap::{Arg, ArgMatches, Command, arg};
+use clap::{arg, Arg, ArgMatches, Command};
 use std::collections::HashMap;
 use std::env;
 use std::ffi::OsString;

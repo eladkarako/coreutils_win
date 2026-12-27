@@ -21,7 +21,7 @@ use std::{
     env::args_os,
     error::Error,
     fs,
-    io::{BufWriter, Write, stdout},
+    io::{stdout, BufWriter, Write},
     mem::take,
 };
 
@@ -34,8 +34,8 @@ use crate::{
     cli::{Args, KeyValue},
     event::AwkRt,
     utils::{
-        AWK_FATAL_CODE, EXIT_FAILURE, ensure_consistent_panic,
-        exit_err,
+        ensure_consistent_panic, exit_err, AWK_FATAL_CODE,
+        EXIT_FAILURE,
     },
 };
 
@@ -112,7 +112,7 @@ fn uu_main() -> Result<(), Box<dyn Error>> {
     // program source for that file (`-f` / `--source` / CLI), not `args.code`.
     if args.debug.is_some() {
         use comfy_table::{
-            ContentArrangement, Table, presets::UTF8_FULL_CONDENSED,
+            presets::UTF8_FULL_CONDENSED, ContentArrangement, Table,
         };
         use parser::AriadneSpan;
 

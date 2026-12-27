@@ -8,7 +8,7 @@
 use crate::args::Settings;
 use crate::chunks::BytesChunkBuffer;
 use crate::open_file;
-use crate::paths::{HeaderPrinter, PathExtTail, stdout_writer};
+use crate::paths::{stdout_writer, HeaderPrinter, PathExtTail};
 use crate::read::ReadAvailable;
 use crate::text;
 use rustc_hash::{FxBuildHasher, FxHashMap};
@@ -230,9 +230,9 @@ impl FileHandling {
     ) -> bool {
         verbose
             && self
-                .last
-                .as_ref()
-                .is_none_or(|last| last.as_path() != path)
+            .last
+            .as_ref()
+            .is_none_or(|last| last.as_path() != path)
     }
 }
 

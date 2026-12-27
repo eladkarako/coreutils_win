@@ -10,9 +10,9 @@ use std::os::windows::prelude::AsRawHandle;
 use std::path::PathBuf;
 
 use uucore::bindings::{
-    ERROR_INVALID_PARAMETER, ERROR_NOT_ENOUGH_MEMORY,
-    ERROR_PATH_NOT_FOUND, FILE_NAME_OPENED, MAX_PATH,
-    get_final_path_name_by_handle_w,
+    get_final_path_name_by_handle_w, ERROR_INVALID_PARAMETER,
+    ERROR_NOT_ENOUGH_MEMORY, ERROR_PATH_NOT_FOUND, FILE_NAME_OPENED,
+    MAX_PATH,
 };
 
 use uucore::translate;

@@ -14,7 +14,7 @@ use memchr::memmem;
 
 use super::ExecMode;
 use crate::{
-    Interpreter, exactly_one_char, first_char, vm::types::Value,
+    exactly_one_char, first_char, vm::types::Value, Interpreter,
 };
 
 #[derive(Debug)]

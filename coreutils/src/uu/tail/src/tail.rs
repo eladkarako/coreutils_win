@@ -30,23 +30,23 @@ mod read;
 pub mod text;
 
 pub use args::uu_app;
-use args::{FilterMode, Settings, Signum, parse_args};
+use args::{parse_args, FilterMode, Settings, Signum};
 use chunks::ReverseChunks;
 use follow::Observer;
 use memchr::{memchr_iter, memrchr_iter};
 use paths::{
-    FileExtTail, HeaderPrinter, Input, InputKind, stdout_writer,
+    stdout_writer, FileExtTail, HeaderPrinter, Input, InputKind,
 };
 use read::ReadAvailable;
 use std::cmp::Ordering;
 use std::fs::File;
 use std::io::{
-    self, BufReader, BufWriter, ErrorKind, Read, Seek, SeekFrom,
-    Write, stdin, stdout,
+    self, stdin, stdout, BufReader, BufWriter, ErrorKind, Read,
+    Seek, SeekFrom, Write,
 };
 use std::path::Path;
 use uucore::display::Quotable;
-use uucore::error::{FromIo, UResult, USimpleError, set_exit_code};
+use uucore::error::{set_exit_code, FromIo, UResult, USimpleError};
 use uucore::fs::FileInformation;
 use uucore::{translate, translate_text};
 

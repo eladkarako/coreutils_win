@@ -7,7 +7,7 @@
 
 use clap::builder::{TypedValueParser, ValueParserFactory};
 use clap::{Arg, ArgAction, ArgMatches, Command};
-use uucore::display::{Quotable, println_verbatim};
+use uucore::display::{println_verbatim, Quotable};
 use uucore::error::{FromIo, UError, UResult, UUsageError};
 use uucore::translate;
 use uucore::{format_usage, os_str_from_bytes};
@@ -16,11 +16,11 @@ use std::env;
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::ErrorKind;
-use std::path::{MAIN_SEPARATOR, Path, PathBuf};
+use std::path::{Path, PathBuf, MAIN_SEPARATOR};
 
 use rand::{
-    RngExt as _, SeedableRng as _,
-    rngs::{self, SmallRng},
+    rngs::{self, SmallRng}, RngExt as _,
+    SeedableRng as _,
 };
 use tempfile::Builder;
 

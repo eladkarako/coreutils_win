@@ -6,23 +6,23 @@
 // spell-checker:ignore (path) eacces inacc rm-r4 unlinkat fstatat rootlink
 
 use clap::builder::{PossibleValue, ValueParser};
-use clap::{Arg, ArgAction, Command, parser::ValueSource};
+use clap::{parser::ValueSource, Arg, ArgAction, Command};
 use indicatif::{ProgressBar, ProgressStyle};
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, Metadata};
-use std::io::{self, IsTerminal, Write, stdin};
+use std::io::{self, stdin, IsTerminal, Write};
 use std::ops::BitOr;
 
-use std::path::MAIN_SEPARATOR;
 use std::path::Path;
+use std::path::MAIN_SEPARATOR;
 use std::sync::atomic::{AtomicBool, Ordering};
 use uucore::display::Quotable;
 use uucore::error::{
-    FromIo, UError, UResult, USimpleError, strip_errno,
+    strip_errno, FromIo, UError, UResult, USimpleError,
 };
 use uucore::parser::shortcut_value_parser::ShortcutValueParser;
 use uucore::quoting_style::{
-    QuotingStyle, locale_aware_escape_name,
+    locale_aware_escape_name, QuotingStyle,
 };
 use uucore::translate;
 use uucore::{

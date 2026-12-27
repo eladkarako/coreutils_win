@@ -19,10 +19,10 @@ use derive_more::{Debug, Deref, DerefMut, Display, From};
 use hashbrown::HashMap;
 use minrx::{Regex, RegexError};
 use parser::{BlobId, StaticInterner};
-use rc_vec::{RcVec, unique_rc::UniqRc};
+use rc_vec::{unique_rc::UniqRc, RcVec};
 use smallvec::SmallVec;
 
-use crate::{ExecMode, vm::regex};
+use crate::{vm::regex, ExecMode};
 
 #[inline(always)]
 const fn likely(b: bool) -> bool {

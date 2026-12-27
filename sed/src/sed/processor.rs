@@ -14,7 +14,7 @@ use crate::sed::command::{
 };
 use crate::sed::delimited_parser::os_string_from_bytes;
 use crate::sed::error_handling::{
-    ScriptLocation, input_runtime_error, semantic_error,
+    input_runtime_error, semantic_error, ScriptLocation,
 };
 use crate::sed::fast_io::{IOChunk, LineReader, OutputBuffer};
 use crate::sed::fast_regex::Regex;
@@ -29,7 +29,7 @@ use std::io::{self, IsTerminal, Read};
 use std::path::PathBuf;
 use std::rc::Rc;
 use uucore::display::Quotable;
-use uucore::error::{FromIo, UResult, set_exit_code};
+use uucore::error::{set_exit_code, FromIo, UResult};
 
 /// Return the specified command variant or panic.
 // Example: let path = extract_variant!(command, Path);

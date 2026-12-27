@@ -15,9 +15,9 @@ use std::io;
 use std::process::Child;
 
 use uucore::process::{
-    Job, configure_process_group, enable_ctrl_forwarding,
-    send_signal_to_console_group, send_signal_to_process,
-    send_signal_to_tree,
+    configure_process_group, enable_ctrl_forwarding, send_signal_to_console_group,
+    send_signal_to_process, send_signal_to_tree,
+    Job,
 };
 
 const SIGNAL_INT: usize = 2;

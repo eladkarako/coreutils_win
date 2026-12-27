@@ -328,7 +328,7 @@ pub fn contain(
 
 #[cfg(test)]
 mod test {
-    use super::{Range, complement};
+    use super::{complement, Range};
     use std::str::FromStr;
 
     fn m(

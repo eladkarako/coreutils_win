@@ -7,10 +7,10 @@
 // spell-checker:ignore nohash strtime clocale inode
 
 use clap::{
-    Arg, ArgAction, Command,
     builder::{
         NonEmptyStringValueParser, PossibleValue, ValueParser,
-    },
+    }, Arg, ArgAction,
+    Command,
 };
 use lscolors::Colorable;
 
@@ -23,7 +23,7 @@ use std::{
     cell::OnceCell,
     ffi::{OsStr, OsString},
     fs::{self, DirEntry, FileType, Metadata, ReadDir},
-    io::{BufWriter, ErrorKind, Stdout, Write, stdout},
+    io::{stdout, BufWriter, ErrorKind, Stdout, Write},
     ops::RangeInclusive,
     path::{Path, PathBuf},
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -31,7 +31,7 @@ use std::{
 
 use uucore::{
     display::Quotable,
-    error::{UError, UResult, set_exit_code, strip_errno},
+    error::{set_exit_code, strip_errno, UError, UResult},
     format_usage,
     fs::FileInformation,
     fsext::metadata_get_time,
@@ -55,7 +55,7 @@ mod display;
 
 pub mod output;
 
-pub use config::{Config, options};
+pub use config::{options, Config};
 
 pub use display::Format;
 

@@ -8,24 +8,24 @@
 
 use std::cmp::Ordering;
 use std::fs::File;
-use std::io::{Read, Write, stderr};
+use std::io::{stderr, Read, Write};
 use std::iter;
 use std::sync::mpsc::{Receiver, SyncSender};
 use std::thread;
 
 use itertools::Itertools;
-use uucore::error::{UResult, strip_errno};
+use uucore::error::{strip_errno, UResult};
 
-use crate::Output;
 use crate::chunks::RecycledChunk;
 use crate::merge::WriteableCompressedTmpFile;
 use crate::merge::WriteablePlainTmpFile;
 use crate::merge::WriteableTmpFile;
 use crate::tmp_dir::{TmpDirWrapper, TmpPath};
+use crate::Output;
 use crate::{
-    GlobalSettings, Line,
-    chunks::{self, Chunk},
-    compare_by, merge, print_sorted, sort_by,
+    chunks::{self, Chunk}, compare_by,
+    merge,
+    print_sorted, sort_by, GlobalSettings, Line,
 };
 
 // Note: update `test_sort::test_start_buffer` if this size is changed

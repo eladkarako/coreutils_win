@@ -6,9 +6,9 @@
 #![allow(clippy::naive_bytecount)]
 
 use rand::{
-    Rng, RngExt as _,
-    distr::{Distribution, Uniform},
-    rng,
+    distr::{Distribution, Uniform}, rng,
+    Rng,
+    RngExt as _,
 };
 
 /// Samples alphanumeric characters `[A-Za-z0-9]` including newline `\n`

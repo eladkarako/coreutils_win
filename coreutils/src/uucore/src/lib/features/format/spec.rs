@@ -10,12 +10,12 @@ use super::num_format::{
     NumberAlignment, PositiveSign, Prefix, UnsignedIntVariant,
 };
 use super::{
-    EscapeSet, ExtendedBigDecimal, FormatChar, FormatError,
-    OctalParsing, check_precision, parse_escape_only,
+    check_precision, parse_escape_only, EscapeSet, ExtendedBigDecimal,
+    FormatChar, FormatError, OctalParsing,
 };
 use crate::format::FormatArguments;
 use crate::os_str_as_bytes;
-use crate::quoting_style::{QuotingStyle, locale_aware_escape_name};
+use crate::quoting_style::{locale_aware_escape_name, QuotingStyle};
 use std::io::Write;
 use std::num::NonZero;
 use std::ops::ControlFlow;

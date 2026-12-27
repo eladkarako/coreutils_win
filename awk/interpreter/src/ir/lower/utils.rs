@@ -12,9 +12,9 @@ use parser::{
 use smallvec::SmallVec;
 
 use crate::{
-    CodeGen, LoweringError,
-    ir::{Arg, ArgTy, BuiltInVar, PlaceTy, Reg, RegWidth},
-    vm::types::Value,
+    ir::{Arg, ArgTy, BuiltInVar, PlaceTy, Reg, RegWidth}, vm::types::Value,
+    CodeGen,
+    LoweringError,
 };
 
 #[derive(Clone, Debug, Default)]
@@ -443,14 +443,12 @@ impl CallConvGen {
             BuiltinFunction::Gensub => {
                 Self(smallvec::from_elem(RtType::Scalar, 4))
             }
-            BuiltinFunction::Patsplit => {
-                Self(SmallVec::from([
-                    RtType::Scalar,
-                    RtType::Array,
-                    RtType::Scalar,
-                    RtType::Array,
-                ]))
-            }
+            BuiltinFunction::Patsplit => Self(SmallVec::from([
+                RtType::Scalar,
+                RtType::Array,
+                RtType::Scalar,
+                RtType::Array,
+            ])),
             BuiltinFunction::Strtonum => {
                 Self(smallvec::from_elem(RtType::Scalar, 1))
             }
@@ -506,13 +504,11 @@ impl CallConvGen {
                 RtType::Array,
                 RtType::Scalar,
             ])),
-            BuiltinFunction::Asorti => {
-                Self(SmallVec::from([
-                    RtType::Array,
-                    RtType::Array,
-                    RtType::Scalar,
-                ]))
-            }
+            BuiltinFunction::Asorti => Self(SmallVec::from([
+                RtType::Array,
+                RtType::Array,
+                RtType::Scalar,
+            ])),
             BuiltinFunction::And => {
                 Self(smallvec::from_elem(RtType::Scalar, argc))
             }

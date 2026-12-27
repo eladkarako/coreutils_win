@@ -19,14 +19,14 @@ use std::{
     env,
     ffi::{OsStr, OsString},
     fs::{self, File},
-    io::{self, Write, stderr},
+    io::{self, stderr, Write},
     iter,
     path::{Path, PathBuf},
     sync::LazyLock,
 };
 
 use clap::{
-    Arg, ArgAction, ArgMatches, Command, builder::ValueParser,
+    builder::ValueParser, Arg, ArgAction, ArgMatches, Command,
 };
 use unicode_width::UnicodeWidthChar;
 use utf8::{BufReadDecoder, BufReadDecoderError};
@@ -41,7 +41,7 @@ use uucore::{
     hardware::{
         HardwareFeature, HasHardwareFeatures as _, SimdPolicy,
     },
-    i18n::charmap::{Encoding, locale_encoding},
+    i18n::charmap::{locale_encoding, Encoding},
     parser::shortcut_value_parser::ShortcutValueParser,
     quoting_style::{self, QuotingStyle},
     show,

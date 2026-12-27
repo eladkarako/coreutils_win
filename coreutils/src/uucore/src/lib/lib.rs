@@ -143,7 +143,7 @@ use std::ffi::{OsStr, OsString};
 use std::io::{BufRead, BufReader};
 
 use std::str::Utf8Chunk;
-use std::sync::{LazyLock, OnceLock, atomic::Ordering};
+use std::sync::{atomic::Ordering, LazyLock, OnceLock};
 use std::{iter, str};
 
 pub fn get_canonical_util_name(util_name: &str) -> &str {

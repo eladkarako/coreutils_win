@@ -6,14 +6,14 @@
 // spell-checker:ignore fstatat openat dirfd
 
 use clap::{
-    Arg, ArgAction, ArgMatches, Command, builder::PossibleValue,
+    builder::PossibleValue, Arg, ArgAction, ArgMatches, Command,
 };
 use glob::{Pattern, PatternError};
 use rustc_hash::FxHashSet;
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, DirEntry, File, Metadata};
-use std::io::{self, BufRead, BufReader, Write, stdout};
+use std::io::{self, stdout, BufRead, BufReader, Write};
 
 use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::AsRawHandle;
@@ -22,29 +22,29 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::SystemTime;
 use uucore::diagnostics::OptionValue;
-use uucore::display::{Quotable, print_verbatim};
+use uucore::display::{print_verbatim, Quotable};
 use uucore::error::{
-    FromIo, UError, UResult, USimpleError, set_exit_code,
+    set_exit_code, FromIo, UError, UResult, USimpleError,
 };
 use uucore::fs::SYMLINK_FOLLOW_LIMIT;
-use uucore::fsext::{MetadataTimeField, metadata_get_time};
+use uucore::fsext::{metadata_get_time, MetadataTimeField};
 use uucore::i18n::decimal::locale_grouping_separator;
-use uucore::i18n::{UEncoding, get_numeric_locale};
+use uucore::i18n::{get_numeric_locale, UEncoding};
 use uucore::line_ending::LineEnding;
 
 use uucore::translate;
 
 use uucore::bindings::{
-    FILE_FLAG_BACKUP_SEMANTICS, FILE_ID_128, FILE_ID_INFO,
-    FILE_ID_INFO_CLASS, FILE_STANDARD_INFO,
-    FILE_STANDARD_INFO_CLASS, get_file_information_by_handle_ex,
+    get_file_information_by_handle_ex, FILE_FLAG_BACKUP_SEMANTICS, FILE_ID_128,
+    FILE_ID_INFO, FILE_ID_INFO_CLASS,
+    FILE_STANDARD_INFO, FILE_STANDARD_INFO_CLASS,
 };
 use uucore::parser::parse_block_size;
 use uucore::parser::parse_glob;
-use uucore::parser::parse_size::{ParseSizeError, parse_size_u64};
+use uucore::parser::parse_size::{parse_size_u64, ParseSizeError};
 use uucore::parser::shortcut_value_parser::ShortcutValueParser;
 use uucore::time::{
-    FormatSystemTimeFallback, format, format_system_time,
+    format, format_system_time, FormatSystemTimeFallback,
 };
 use uucore::{format_usage, show, show_error, show_warning};
 

@@ -6,7 +6,7 @@
 // spell-checker:ignore (ToDO) bigdecimal extendedbigdecimal numberparse hexadecimalfloat biguint
 
 use std::ffi::{OsStr, OsString};
-use std::io::{BufWriter, Write, stdout};
+use std::io::{stdout, BufWriter, Write};
 
 use bigdecimal::num_bigint::BigUint;
 use clap::{Arg, ArgAction, Command};
@@ -16,7 +16,7 @@ use num_traits::Zero;
 use uucore::error::{FromIo, UResult};
 use uucore::extendedbigdecimal::ExtendedBigDecimal;
 use uucore::format::num_format::FloatVariant;
-use uucore::format::{Format, num_format};
+use uucore::format::{num_format, Format};
 use uucore::{fast_inc::fast_inc, format_usage};
 
 mod diagnostics;

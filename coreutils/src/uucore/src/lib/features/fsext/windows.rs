@@ -93,15 +93,15 @@ mod sys {
     use std::{io, ptr};
 
     use crate::bindings::{
-        DRIVE_REMOTE, ERROR_MORE_DATA, ERROR_NO_MORE_FILES, HANDLE,
-        INVALID_HANDLE_VALUE, MAX_PATH, NO_ERROR,
-        SEM_FAILCRITICALERRORS, cvt_bool, find_first_volume_w,
-        find_next_volume_w, find_volume_close,
-        get_disk_free_space_ex_w, get_disk_free_space_w,
-        get_drive_type_w, get_logical_drives,
-        get_volume_information_w,
-        get_volume_path_names_for_volume_name_w,
+        cvt_bool, find_first_volume_w, find_next_volume_w, find_volume_close,
+        get_disk_free_space_ex_w, get_disk_free_space_w, get_drive_type_w,
+        get_logical_drives, get_volume_information_w, get_volume_path_names_for_volume_name_w,
         set_thread_error_mode, w_net_get_connection_w,
+        DRIVE_REMOTE, ERROR_MORE_DATA,
+        ERROR_NO_MORE_FILES, HANDLE,
+        INVALID_HANDLE_VALUE,
+        MAX_PATH,
+        NO_ERROR, SEM_FAILCRITICALERRORS,
     };
     use crate::wide::{FromWide, ToWide};
 

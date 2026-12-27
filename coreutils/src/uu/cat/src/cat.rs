@@ -11,13 +11,13 @@ use crate::platform::is_safe_overwrite;
 use clap::{Arg, ArgAction, Command};
 use memchr::memchr2;
 use std::ffi::OsString;
-use std::fs::{File, metadata};
+use std::fs::{metadata, File};
 use std::io::{self, BufWriter, ErrorKind, IsTerminal, Read, Write};
 use std::sync::mpsc;
 use std::thread;
 
 use uucore::display::Quotable;
-use uucore::error::{UResult, strip_errno};
+use uucore::error::{strip_errno, UResult};
 use uucore::translate;
 use uucore::{fast_inc::fast_inc_one, format_usage};
 
@@ -836,7 +836,7 @@ fn handle_broken_pipe(error: &io::Error) {
 
 #[cfg(test)]
 mod tests {
-    use std::io::{BufWriter, stdout};
+    use std::io::{stdout, BufWriter};
 
     #[test]
     fn test_write_tab_to_end_with_newline() {

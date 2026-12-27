@@ -13,8 +13,8 @@ use num_bigint::BigUint;
 use std::collections::VecDeque;
 
 pub use crate::features::codec::{
-    BASE2LSBF, BASE2MSBF, BASE32, BASE32HEX, BASE64, BASE64URL,
-    Encoding, HEXUPPER, HEXUPPER_PERMISSIVE,
+    Encoding, BASE2LSBF, BASE2MSBF, BASE32, BASE32HEX, BASE64,
+    BASE64URL, HEXUPPER, HEXUPPER_PERMISSIVE,
 };
 
 /// Base64 packing on top of the shared table-driven codec.

@@ -9,13 +9,13 @@ use clap::{Arg, ArgAction, Command};
 use std::ffi::OsString;
 use std::fs::File;
 use std::io::{
-    BufRead, BufReader, BufWriter, Stdin, Stdout, Write, stdin,
-    stdout,
+    stdin, stdout, BufRead, BufReader, BufWriter, Stdin, Stdout,
+    Write,
 };
 use std::num::IntErrorKind;
 use uucore::char_width::char_info_at;
 use uucore::display::Quotable;
-use uucore::error::{FromIo, UError, UResult, set_exit_code};
+use uucore::error::{set_exit_code, FromIo, UError, UResult};
 use uucore::io::InputReader;
 use uucore::translate;
 use uucore::{format_usage, show};
@@ -889,7 +889,7 @@ fn unexpand(options: &Options) -> UResult<()> {
 #[cfg(test)]
 mod tests {
     use crate::{
-        ParseError, is_digit_or_comma, parse_tab_num, parse_tabstops,
+        is_digit_or_comma, parse_tab_num, parse_tabstops, ParseError,
     };
 
     #[test]

@@ -6,7 +6,7 @@
 
 use std::error::Error;
 use std::fs::{self, Metadata};
-use std::io::{Write, stderr};
+use std::io::{stderr, Write};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::{

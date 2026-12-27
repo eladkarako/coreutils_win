@@ -15,27 +15,27 @@ mod platform;
 
 mod strategy;
 
+use crate::cli::options;
 use crate::cli::ARG_INPUT;
 use crate::cli::ARG_PREFIX;
-use crate::cli::options;
 
 pub use crate::cli::uu_app;
 use crate::filenames::{FilenameIterator, Suffix, SuffixError};
 use crate::platform::Writer;
 use crate::strategy::{NumberType, Strategy, StrategyError};
-use clap::{ArgMatches, parser::ValueSource};
+use clap::{parser::ValueSource, ArgMatches};
 use std::ffi::{OsStr, OsString};
-use std::fs::{File, metadata};
+use std::fs::{metadata, File};
 use std::io;
 use std::io::{
-    BufRead, BufReader, ErrorKind, Read, Seek, SeekFrom, Write,
-    stdin,
+    stdin, BufRead, BufReader, ErrorKind, Read, Seek, SeekFrom,
+    Write,
 };
 use std::path::Path;
 use uucore::display::Quotable;
 use uucore::error::{
-    FromIo, UResult, USimpleError, UUsageError, set_exit_code,
-    strip_errno,
+    set_exit_code, strip_errno, FromIo, UResult, USimpleError,
+    UUsageError,
 };
 use uucore::parser::parse_size::parse_size_u64;
 use uucore::translate;
@@ -373,29 +373,30 @@ impl Settings {
         // defaults to '\n' - newline character
         // If the same separator (the same value) was used multiple times - `split` should NOT fail
         // If the separator was used multiple times but with different values (not all values are the same) - `split` should fail
-        let separator =
-            match matches.get_many::<String>(options::SEPARATOR) {
-                Some(mut sep_values) => {
-                    let first = sep_values.next().unwrap(); // it is safe to just unwrap here since Clap should not return empty ValuesRef<'_,String> in the option from get_many() call
-                    if !sep_values.all(|s| s == first) {
+        let separator = match matches
+            .get_many::<String>(options::SEPARATOR)
+        {
+            Some(mut sep_values) => {
+                let first = sep_values.next().unwrap(); // it is safe to just unwrap here since Clap should not return empty ValuesRef<'_,String> in the option from get_many() call
+                if !sep_values.all(|s| s == first) {
+                    return Err(
+                        SettingsError::MultipleSeparatorCharacters,
+                    );
+                }
+                match first.as_str() {
+                    "\\0" => b'\0',
+                    s if s.len() == 1 => s.as_bytes()[0],
+                    s => {
                         return Err(
-                            SettingsError::MultipleSeparatorCharacters,
+                            SettingsError::MultiCharacterSeparator(
+                                s.to_string(),
+                            ),
                         );
                     }
-                    match first.as_str() {
-                        "\\0" => b'\0',
-                        s if s.len() == 1 => s.as_bytes()[0],
-                        s => {
-                            return Err(
-                                SettingsError::MultiCharacterSeparator(
-                                    s.to_string(),
-                                ),
-                            );
-                        }
-                    }
                 }
-                None => b'\n',
-            };
+            }
+            None => b'\n',
+        };
 
         let io_blksize: Option<u64> = if let Some(s) =
             matches.get_one::<String>(options::IO_BLKSIZE)

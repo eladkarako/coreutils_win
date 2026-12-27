@@ -10,7 +10,7 @@ use std::{
 
 use crate::{
     native_int_str::{
-        NativeCharInt, NativeIntStr, to_native_int_representation,
+        to_native_int_representation, NativeCharInt, NativeIntStr,
     },
     string_parser::{Chunk, Error, StringParser},
 };

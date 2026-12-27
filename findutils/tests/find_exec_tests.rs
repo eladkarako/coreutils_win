@@ -14,8 +14,9 @@ use std::fs::File;
 use std::io::Read;
 use tempfile::Builder;
 
+
 use common::test_helpers::{
-    FakeDependencies, fix_up_slashes, path_to_testing_commandline,
+    fix_up_slashes, path_to_testing_commandline, FakeDependencies,
 };
 use findutils::find::find_main;
 

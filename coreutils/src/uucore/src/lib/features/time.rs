@@ -7,9 +7,9 @@
 
 //! Set of functions related to time handling
 
-use jiff::ZonedDateTime;
-use jiff::fmt::StdIoWrite;
 use jiff::fmt::strtime::{BrokenDownTime, Config};
+use jiff::fmt::StdIoWrite;
+use jiff::ZonedDateTime;
 use std::io::Write;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -99,7 +99,7 @@ pub fn format_system_time<W: Write>(
 #[cfg(test)]
 mod tests {
     use crate::time::{
-        FormatSystemTimeFallback, format_system_time,
+        format_system_time, FormatSystemTimeFallback,
     };
     use std::time::{Duration, UNIX_EPOCH};
 

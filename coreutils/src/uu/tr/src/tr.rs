@@ -11,18 +11,18 @@ mod simd;
 
 mod unicode_table;
 
-use clap::{Arg, ArgAction, Command, value_parser};
+use clap::{value_parser, Arg, ArgAction, Command};
 use operation::{
-    DeleteOperation, Sequence, SqueezeOperation, SymbolTranslator,
-    TranslateOperation, flush_output, translate_input,
+    flush_output, translate_input, DeleteOperation, Sequence,
+    SqueezeOperation, SymbolTranslator, TranslateOperation,
 };
 use simd::process_input;
 use std::ffi::OsString;
 use std::io::Write;
-use std::io::{Error, ErrorKind, Read, stdout};
+use std::io::{stdout, Error, ErrorKind, Read};
 use uucore::display::Quotable;
 use uucore::error::{
-    UError, UResult, USimpleError, UUsageError, strip_errno,
+    strip_errno, UError, UResult, USimpleError, UUsageError,
 };
 use uucore::translate;
 use uucore::{format_usage, os_str_as_bytes, show};

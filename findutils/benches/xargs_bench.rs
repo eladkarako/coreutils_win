@@ -13,7 +13,7 @@
 use std::path::PathBuf;
 
 use criterion::{
-    Criterion, black_box, criterion_group, criterion_main,
+    black_box, criterion_group, criterion_main, Criterion,
 };
 use findutils::xargs::xargs_main;
 

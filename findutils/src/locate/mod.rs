@@ -7,14 +7,14 @@ use std::{
     env,
     ffi::{CStr, CString},
     fs::{self, File},
-    io::{self, BufRead, BufReader, Read, Write, stderr},
+    io::{self, stderr, BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
     str::FromStr,
 };
 
 use clap::{
-    self, Arg, ArgAction, ArgMatches, Command, Id, crate_version,
-    value_parser,
+    self, crate_version, value_parser, Arg, ArgAction, ArgMatches, Command,
+    Id,
 };
 use itertools::Itertools;
 use onig::{Regex, RegexOptions, Syntax};
@@ -889,7 +889,7 @@ mod tests {
     use std::io::{self, Write};
     use std::path::Path;
 
-    use super::{DbReader, Statistics, is_db_too_old, path_exists};
+    use super::{is_db_too_old, path_exists, DbReader, Statistics};
 
     /// Sets the modification time of `path` with the standard library API.
     fn set_mtime(

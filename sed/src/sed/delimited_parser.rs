@@ -9,7 +9,7 @@
 // file that was distributed with this source code.
 
 use crate::sed::command::{
-    CharacterMode, ParsedTransliteration, RE_DUP_MAX, RegexMode,
+    CharacterMode, ParsedTransliteration, RegexMode, RE_DUP_MAX,
 };
 use crate::sed::error_handling::compilation_error;
 use crate::sed::script_char_provider::ScriptCharProvider;

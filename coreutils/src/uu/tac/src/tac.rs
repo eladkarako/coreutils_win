@@ -12,7 +12,7 @@ use memchr::memmem;
 use memmap2::Mmap;
 use std::ffi::{OsStr, OsString};
 use std::io::{
-    BufWriter, Read, Seek, SeekFrom, Write, stdin, stdout,
+    stdin, stdout, BufWriter, Read, Seek, SeekFrom, Write,
 };
 use std::{fs::File, path::Path};
 

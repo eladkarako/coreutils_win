@@ -6,15 +6,15 @@
 use std::{fmt::Debug, vec::Vec as StdVec};
 
 use ahash::RandomState;
-use bumpalo::{Bump, boxed::Box, collections::Vec};
+use bumpalo::{boxed::Box, collections::Vec, Bump};
 use derive_more::Display;
 use either::Either;
 use hashbrown::HashMap;
 use lexer::{BlobId, IdentId, Span, Token};
 
 use crate::{
-    AriadneSpan, DiagnosticStore, Parser, ParsingError, Result,
-    lex::TokenExt,
+    lex::TokenExt, AriadneSpan, DiagnosticStore, Parser, ParsingError,
+    Result,
 };
 
 /// The AST for an AWK program. It is divided in the different kinds of rules

@@ -9,7 +9,7 @@ use clap::{Arg, ArgAction, Command};
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::{
-    BufRead, BufReader, BufWriter, Read, Write, stdin, stdout,
+    stdin, stdout, BufRead, BufReader, BufWriter, Read, Write,
 };
 use std::num::IntErrorKind;
 use std::path::Path;

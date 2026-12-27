@@ -27,7 +27,7 @@ use std::ffi::{OsStr, OsString};
 use std::io::{IsTerminal as _, Read};
 use std::path::Path;
 use uucore::error::{
-    ExitCode, UError, UResult, USimpleError, strip_errno,
+    strip_errno, ExitCode, UError, UResult, USimpleError,
 };
 use uucore::show_warning;
 

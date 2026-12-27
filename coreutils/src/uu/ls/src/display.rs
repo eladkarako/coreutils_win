@@ -25,7 +25,7 @@ use ansi_width::ansi_width;
 use glob::MatchOptions;
 
 use term_grid::{
-    DEFAULT_SEPARATOR_SIZE, Direction, Filling, Grid, GridOptions,
+    Direction, Filling, Grid, GridOptions, DEFAULT_SEPARATOR_SIZE,
 };
 
 use uucore::{
@@ -37,17 +37,17 @@ use uucore::{
     line_ending::LineEnding,
     os_str_as_bytes_lossy, os_string_from_vec,
     quoting_style::{
-        QuotingStyle, locale_aware_escape_dir_name,
-        locale_aware_escape_name,
+        locale_aware_escape_dir_name, locale_aware_escape_name,
+        QuotingStyle,
     },
     show,
-    time::{FormatSystemTimeFallback, format_system_time},
+    time::{format_system_time, FormatSystemTimeFallback},
 };
 
-use crate::colors::{StyleManager, color_name};
+use crate::colors::{color_name, StyleManager};
 use crate::config::Files;
 use crate::dired::{self, DiredOutput, NameSpan};
-use crate::{Config, ListState, LsError, PathData, get_block_size};
+use crate::{get_block_size, Config, ListState, LsError, PathData};
 use lscolors::Indicator;
 
 // Fields that can be removed or added to the long format
@@ -809,46 +809,45 @@ fn display_item_name(
                                 false,
                             );
 
-                            let target_display =
-                                if let Some(style_manager) =
-                                    style_manager
+                            let target_display = if let Some(
+                                style_manager,
+                            ) = style_manager
+                            {
+                                let md = match target_data.metadata()
                                 {
-                                    let md = match target_data
-                                        .metadata()
-                                    {
-                                        Some(md) => {
-                                            Some(Cow::Borrowed(md))
-                                        }
-                                        None => target_data
-                                            .p_buf
-                                            .symlink_metadata()
-                                            .ok()
-                                            .map(Cow::Owned),
-                                    };
-                                    // Check if the target actually needs coloring
-                                    if style_manager
-                                        .colors
-                                        .style_for_path_with_metadata(
-                                            &target_data.p_buf,
-                                            md.as_deref(),
-                                        )
-                                        .is_some()
-                                    {
-                                        // Only apply coloring if there's actually a style
-                                        color_name(
-                                            escaped_target,
-                                            &target_data,
-                                            style_manager,
-                                            None,
-                                            is_wrap(name.len()),
-                                        )
-                                    } else {
-                                        // For regular files with no coloring, just use plain text
-                                        escaped_target
+                                    Some(md) => {
+                                        Some(Cow::Borrowed(md))
                                     }
-                                } else {
-                                    escaped_target
+                                    None => target_data
+                                        .p_buf
+                                        .symlink_metadata()
+                                        .ok()
+                                        .map(Cow::Owned),
                                 };
+                                // Check if the target actually needs coloring
+                                if style_manager
+                                    .colors
+                                    .style_for_path_with_metadata(
+                                        &target_data.p_buf,
+                                        md.as_deref(),
+                                    )
+                                    .is_some()
+                                {
+                                    // Only apply coloring if there's actually a style
+                                    color_name(
+                                        escaped_target,
+                                        &target_data,
+                                        style_manager,
+                                        None,
+                                        is_wrap(name.len()),
+                                    )
+                                } else {
+                                    // For regular files with no coloring, just use plain text
+                                    escaped_target
+                                }
+                            } else {
+                                escaped_target
+                            };
                             name.push(target_display);
                             // Add appropriate indicator based on indicator_style
                             if let Some(c) = indicator_char(

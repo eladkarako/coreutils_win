@@ -784,7 +784,7 @@ impl Display for ClapErrorWrapper {
 
 #[cfg(test)]
 mod tests {
-    use super::{USimpleError, UUsageError, quiet_if_reported};
+    use super::{quiet_if_reported, USimpleError, UUsageError};
 
     /// A quieted error keeps its code but says nothing: the report already did.
     #[test]

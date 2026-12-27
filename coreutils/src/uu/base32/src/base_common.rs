@@ -12,12 +12,12 @@ use std::io::{self, BufRead, BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use uucore::display::Quotable;
 use uucore::encoding::{
-    BASE2LSBF, BASE2MSBF, BASE32, BASE32HEX, Base32Wrapper,
-    Base58Wrapper, Base64Wrapper, EncodingWrapper, Format,
-    HEXUPPER_PERMISSIVE, SupportsFastDecodeAndEncode, Z85Wrapper,
+    Base32Wrapper, Base58Wrapper, Base64Wrapper, EncodingWrapper, Format,
+    SupportsFastDecodeAndEncode, Z85Wrapper, BASE2LSBF, BASE2MSBF,
+    BASE32, BASE32HEX, HEXUPPER_PERMISSIVE,
 };
 use uucore::error::{
-    FromIo, UResult, USimpleError, UUsageError, strip_errno,
+    strip_errno, FromIo, UResult, USimpleError, UUsageError,
 };
 use uucore::format_usage;
 use uucore::translate;

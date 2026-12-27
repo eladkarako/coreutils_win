@@ -7,8 +7,8 @@ use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use tempfile::TempDir;
-use uu_tar::CompressionMode;
 use uu_tar::operations;
+use uu_tar::CompressionMode;
 
 fn main() {
     divan::main();

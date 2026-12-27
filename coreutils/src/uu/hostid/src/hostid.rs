@@ -7,7 +7,7 @@
 
 use clap::Command;
 use core::ffi::c_long;
-use std::io::{Write, stdout};
+use std::io::{stdout, Write};
 use uucore::{error::UResult, format_usage, translate};
 
 // Windows has no libc::gethostid, so derive the identifier ourselves.

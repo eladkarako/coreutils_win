@@ -6,8 +6,8 @@
 use std::cell::Cell;
 
 use uucore::bindings::{
-    FALSE, HANDLE, PROCESS_SYNCHRONIZE, WAIT_FAILED, WAIT_OBJECT_0,
-    close_handle, open_process, wait_for_single_object,
+    close_handle, open_process, wait_for_single_object, FALSE, HANDLE,
+    PROCESS_SYNCHRONIZE, WAIT_FAILED, WAIT_OBJECT_0,
 };
 
 pub type Pid = u32;

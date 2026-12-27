@@ -14,14 +14,14 @@ use std::borrow::Cow;
 use ariadne::{Color, Label, ReportBuilder};
 
 pub use ir::{
-    Instruction,
     lower::{Bytecode, CodeGen},
+    Instruction,
 };
 use minrx::RegexError;
 use parser::{AriadneSpan, Diagnostic, DiagnosticStore, Span};
 
 pub use vm::{
-    CodeRange, CtrlSig, ExecMode, Interpreter, Signal, Task, io,
+    io, CodeRange, CtrlSig, ExecMode, Interpreter, Signal, Task,
 };
 
 /// Compile-time name-space errors found while lowering (not parse syntax).

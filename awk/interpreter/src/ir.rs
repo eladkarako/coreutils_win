@@ -533,7 +533,7 @@ impl Instruction {
     }
 
     fn to_bytes(self) -> u128 {
-        use std::mem::{MaybeUninit, transmute};
+        use std::mem::{transmute, MaybeUninit};
 
         // miri does not support inline asm. Intentionally if-gated so it's
         // still compiled anyway.

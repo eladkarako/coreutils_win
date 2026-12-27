@@ -481,8 +481,8 @@ mod tests {
 
     use std::io::{Seek, SeekFrom};
 
-    use tempfile::NamedTempFile;
     use tempfile::tempfile;
+    use tempfile::NamedTempFile;
 
     #[test]
     fn test_owned_line_output() -> io::Result<()> {

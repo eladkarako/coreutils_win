@@ -8,7 +8,7 @@
  */
 
 use std::fs;
-use std::io::{self, ErrorKind, Write, stderr};
+use std::io::{self, stderr, ErrorKind, Write};
 
 use super::{Matcher, MatcherIO, WalkEntry};
 
@@ -76,7 +76,7 @@ impl Matcher for DeleteMatcher {
 
 #[cfg(test)]
 mod tests {
-    use std::fs::{File, create_dir};
+    use std::fs::{create_dir, File};
     use tempfile::Builder;
 
     use super::*;

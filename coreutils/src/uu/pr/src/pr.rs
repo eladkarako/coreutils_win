@@ -9,9 +9,9 @@ use clap::{Arg, ArgAction, ArgMatches, Command};
 use itertools::Itertools;
 use regex::Regex;
 use std::ffi::{OsStr, OsString};
-use std::fs::{File, metadata};
+use std::fs::{metadata, File};
 use std::io::{
-    self, BufRead, BufReader, Read, Write, stderr, stdin, stdout,
+    self, stderr, stdin, stdout, BufRead, BufReader, Read, Write,
 };
 use std::num::IntErrorKind;
 use std::path::PathBuf;
@@ -20,10 +20,10 @@ use std::string::FromUtf8Error;
 use std::time::SystemTime;
 
 use uucore::display::Quotable;
-use uucore::error::{UResult, set_exit_code, strip_errno};
+use uucore::error::{set_exit_code, strip_errno, UResult};
 use uucore::format_usage;
 use uucore::time::{
-    FormatSystemTimeFallback, format, format_system_time,
+    format, format_system_time, FormatSystemTimeFallback,
 };
 use uucore::{show_error, translate};
 

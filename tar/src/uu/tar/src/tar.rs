@@ -10,7 +10,7 @@ pub mod errors;
 pub mod operations;
 
 use crate::errors::TarError;
-use clap::{ArgAction, ArgMatches, Command, arg, crate_version};
+use clap::{arg, crate_version, ArgAction, ArgMatches, Command};
 use std::fs::{self, File};
 use std::io::{self, IsTerminal, Read};
 use std::path::{Path, PathBuf};

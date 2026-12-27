@@ -8,7 +8,7 @@ use std::cell::{OnceCell, RefCell};
 use std::ffi::OsString;
 use std::fs::File;
 use std::io::{
-    self, BufRead, BufReader, Read, Stdin, Write, stdin, stdout,
+    self, stdin, stdout, BufRead, BufReader, Read, Stdin, Write,
 };
 use std::iter::Cycle;
 use std::path::Path;

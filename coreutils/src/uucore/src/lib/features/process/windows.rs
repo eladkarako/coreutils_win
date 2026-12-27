@@ -25,13 +25,13 @@
 use std::io;
 use std::os::windows::io::{AsHandle, BorrowedHandle, OwnedHandle};
 use std::process::{Child, Command};
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use self::bindings::{
-    BOOL, CREATE_NEW_PROCESS_GROUP, CTRL_BREAK_EVENT, CTRL_C_EVENT,
-    CTRL_CLOSE_EVENT, ERROR_ACCESS_DENIED, INFINITE,
+    BOOL, CREATE_NEW_PROCESS_GROUP, CTRL_BREAK_EVENT, CTRL_CLOSE_EVENT,
+    CTRL_C_EVENT, ERROR_ACCESS_DENIED, INFINITE,
     PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
 };
 
@@ -52,27 +52,27 @@ pub mod sys {
     };
 
     use super::bindings::{
-        BOOL, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
-        ERROR_INVALID_PARAMETER, ERROR_MORE_DATA, FALSE, HANDLE,
-        JOB_OBJECT_BASIC_PROCESS_ID_LIST,
-        JOBOBJECT_BASIC_PROCESS_ID_LIST, LUID, LUID_AND_ATTRIBUTES,
-        PHANDLER_ROUTINE, SE_DEBUG_NAME, SE_PRIVILEGE_ENABLED,
-        TIMER_ALL_ACCESS, TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES,
-        TRUE, WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT,
         adjust_token_privileges, assign_process_to_job_object,
-        create_event_w, create_job_object_w,
-        create_waitable_timer_ex_w,
-        generate_console_ctrl_event as raw_generate_console_ctrl_event,
+        create_event_w, create_job_object_w, create_waitable_timer_ex_w, generate_console_ctrl_event as raw_generate_console_ctrl_event,
         get_current_process,
-        is_process_in_job as raw_is_process_in_job,
-        lookup_privilege_value_w, open_process as raw_open_process,
-        open_process_token, query_information_job_object,
-        reset_event as raw_reset_event,
-        set_console_ctrl_handler as raw_set_console_ctrl_handler,
-        set_event as raw_set_event, set_waitable_timer,
-        terminate_job_object as raw_terminate_job_object,
-        terminate_process as raw_terminate_process,
-        wait_for_multiple_objects, wait_for_single_object,
+        is_process_in_job as raw_is_process_in_job, lookup_privilege_value_w, open_process as raw_open_process,
+        open_process_token, query_information_job_object, reset_event as raw_reset_event,
+        set_console_ctrl_handler as raw_set_console_ctrl_handler, set_event as raw_set_event, set_waitable_timer,
+        terminate_job_object as raw_terminate_job_object, terminate_process as raw_terminate_process, wait_for_multiple_objects, wait_for_single_object,
+        BOOL, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+        ERROR_INVALID_PARAMETER, ERROR_MORE_DATA,
+        FALSE,
+        HANDLE,
+        JOBOBJECT_BASIC_PROCESS_ID_LIST,
+        JOB_OBJECT_BASIC_PROCESS_ID_LIST,
+        LUID, LUID_AND_ATTRIBUTES,
+        PHANDLER_ROUTINE, SE_DEBUG_NAME,
+        SE_PRIVILEGE_ENABLED,
+        TIMER_ALL_ACCESS,
+        TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES,
+        TRUE,
+        WAIT_FAILED,
+        WAIT_OBJECT_0, WAIT_TIMEOUT,
     };
 
     /// The outcome of a successful bounded wait.

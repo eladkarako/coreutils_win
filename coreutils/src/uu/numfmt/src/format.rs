@@ -20,8 +20,8 @@ use crate::options::{
     InvalidModes, NumfmtOptions, RoundMethod, TransformOptions,
 };
 use crate::units::{
-    DisplayableSuffix, RawSuffix, Result, Suffix, Unit,
-    iec_bases_f64, si_bases_f64,
+    iec_bases_f64, si_bases_f64, DisplayableSuffix, RawSuffix, Result,
+    Suffix, Unit,
 };
 
 /// What can go wrong while writing a formatted line: either the line itself is

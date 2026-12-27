@@ -11,9 +11,9 @@ use bumpalo::Bump;
 use parser::{FileCache, Parser};
 
 use crate::{
-    Bytecode, CodeGen, ExecMode, Interpreter, InterpreterError,
-    Signal, Task,
-    vm::io::{IoRequest, IoResponse},
+    vm::io::{IoRequest, IoResponse}, Bytecode, CodeGen, ExecMode, Interpreter,
+    InterpreterError, Signal,
+    Task,
 };
 
 fn with_vm(

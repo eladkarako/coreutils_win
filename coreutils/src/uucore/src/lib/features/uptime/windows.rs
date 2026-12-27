@@ -17,9 +17,9 @@ use std::ptr;
 use std::time::Duration;
 
 use crate::bindings::{
-    WTS_CURRENT_SERVER_HANDLE, WTS_SESSION_INFOW, WTS_USER_NAME,
     get_tick_count_64, wts_enumerate_sessions_w, wts_free_memory,
-    wts_query_session_information_w,
+    wts_query_session_information_w, WTS_CURRENT_SERVER_HANDLE, WTS_SESSION_INFOW,
+    WTS_USER_NAME,
 };
 
 /// Get the system uptime

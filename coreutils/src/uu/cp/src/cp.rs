@@ -18,7 +18,7 @@ use std::{fmt, io};
 use uucore::translate;
 
 use clap::{
-    Arg, ArgAction, ArgMatches, Command, builder::ValueParser,
+    builder::ValueParser, Arg, ArgAction, ArgMatches, Command,
 };
 use filetime::FileTime;
 use indicatif::{ProgressBar, ProgressStyle};
@@ -27,13 +27,13 @@ use platform::copy_on_write;
 use uucore::backup_control::backup_would_destroy_source;
 use uucore::display::Quotable;
 use uucore::error::{
-    UError, UResult, UUsageError, set_exit_code, strip_errno,
+    set_exit_code, strip_errno, UError, UResult, UUsageError,
 };
 use uucore::fs::{
-    FileInformation, MissingHandling, ResolveMode,
     are_hardlinks_to_same_file, canonicalize, is_symlink_loop,
-    normalize_path, path_ends_with_terminator,
-    paths_refer_to_same_file, replace_link,
+    normalize_path, path_ends_with_terminator, paths_refer_to_same_file,
+    replace_link, FileInformation,
+    MissingHandling, ResolveMode,
 };
 use uucore::{backup_control, update_control};
 // These are exposed for projects (e.g. nushell) that want to create an `Options` value, which
@@ -3027,7 +3027,7 @@ fn disk_usage_directory(p: &Path) -> io::Result<u64> {
 #[cfg(test)]
 mod tests {
     use crate::{
-        Attributes, Preserve, aligned_ancestors, localize_to_target,
+        aligned_ancestors, localize_to_target, Attributes, Preserve,
     };
     use std::path::Path;
 
