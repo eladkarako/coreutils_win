@@ -15,7 +15,6 @@ readme.workspace = true
 
 [lib]
 path = "src/false.rs"
-test = false
 doctest = false
 
 [dependencies]

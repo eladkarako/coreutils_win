@@ -14,7 +14,6 @@ readme.workspace = true
 
 [lib]
 path = "src/sum.rs"
-test = false
 doctest = false
 
 [dependencies]

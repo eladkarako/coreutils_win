@@ -14,7 +14,6 @@ readme.workspace = true
 
 [lib]
 path = "src/dirname.rs"
-test = false
 doctest = false
 
 [dependencies]
