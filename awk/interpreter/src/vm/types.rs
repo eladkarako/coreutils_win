@@ -897,8 +897,7 @@ impl PartialOrd for AwkValue<'_> {
             (_, &Self::Bool(AwkBool(b)))
             if let Some(s) = self.as_str() =>
                 {
-                    s.as_ref()
-                     .partial_cmp(if b { b"1" } else { b"0" })
+                    s.partial_cmp(if b { &b"1"[..] } else { &b"0"[..] })
                 }
             (Self::Untyped | Self::Unassigned, _)
             if let Some(s) = other.as_str() =>
@@ -908,7 +907,7 @@ impl PartialOrd for AwkValue<'_> {
             (_, Self::Untyped | Self::Unassigned)
             if let Some(s) = self.as_str() =>
                 {
-                    s.as_ref().partial_cmp(b"")
+                    s.partial_cmp(&b""[..])
                 }
             (Self::Array(_), _) | (_, Self::Array(_)) => {
                 panic!("Attempted to use array in scalar context!")
@@ -1074,7 +1073,7 @@ impl VecAdaptor<u8> for RcVec<u8> {
     }
 }
 
-impl<const N: usize> VecAdaptor<u8> for SmallVec<[u8; N]> {
+impl<const N: usize> VecAdaptor<u8> for SmallVec<u8, N> {
     #[inline(always)]
     fn push(
         &mut self,
@@ -1088,7 +1087,7 @@ impl<const N: usize> VecAdaptor<u8> for SmallVec<[u8; N]> {
         &mut self,
         slice: &[u8],
     ) {
-        self.extend_from_slice(slice);
+        Extend::extend(self, slice.iter().copied());
     }
 }
 

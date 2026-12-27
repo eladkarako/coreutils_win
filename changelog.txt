@@ -21,23 +21,34 @@ factor: replace the num-prime dependency with an in-tree factorization module
 awk: replace the git indexmap-allocator-api dependency with crates.io
   indexmap 2.15; SymbolTable now uses indexmap's default allocator instead of
   threading the bump arena into the map constructor.
-Clippy/check gate: fixed warnings surfaced by the current toolchain
-  (BufReader around stdin, redundant lazy/closures, FromStr conversions,
-  unnecessary as_slice and missing imports in feature-gated test modules).
+awk: migrate the interpreter to smallvec 2.0.0. That release replaces the
+  old feature set (union, const_generics, const_new, write) with generic const
+  parameters, so SmallVec<[T; N]> becomes SmallVec<T, N>, new_const() becomes
+  the const new(), from_slice() uses SmallVec::from(), repeated elements use
+  smallvec::from_elem and the VecAdaptor uses Extend::extend.
+Dependencies: refreshed with cargo upgrade --incompatible allow without
+  pinning or downgrading any crate. Notable updates are mimalloc 3.7.3,
+  libmimalloc-sys 3.7.3, smallvec 2.0.0, libc 0.2.192, notify 9.0.1,
+  fancy-regex 0.22.0, proc-macro2 1.0.112, rand_chacha 0.10.1,
+  thiserror 2.0.24 and zstd 0.14.6.
+Clippy/check gate: fixed the smallvec 2 feature resolution failure reported by
+  __03_test__01_clippy.log and the resulting interpreter API changes, then
+  fixed warnings surfaced by the current toolchain (BufReader around stdin,
+  redundant lazy/closures, FromStr conversions, unnecessary as_slice and
+  missing imports in feature-gated test modules).
 The simplified batch shortcuts remain the supported entry points:
-  __01_clean.cmd, __02_update_upgrade.cmd, __03_build.cmd and
-  __04_repack_binaries.cmd. __03_build.cmd now selects the MSVC environment
-  with vcvarsall for each target before building.
+  __01_clean.cmd, __02_update_upgrade.cmd, __03_test.cmd, __04_build.cmd and
+  __05_repack_binaries.cmd. __03_test.cmd runs clippy, check and the release
+  binary tests for x86_64-pc-windows-msvc; __04_build.cmd selects the amd64
+  MSVC environment with vcvarsall and builds x86_64-pc-windows-msvc (the i686
+  and aarch64 build lines remain commented out). (d53df2c, fbecb7a, 33f09a7)
 
 Allocator
 ---------
-adopt mimalloc 0.1.52 as the global allocator for every Windows executable
-  (mimalloc v3 built into each binary through libmimalloc-sys). uucore installs
-  MiMalloc once for coreutils, findutils, grep, sed and tar; awk, diff and cmp
-  define the same global allocator in their binary entry points.
-
-26.12.17
-+ simplified shortcut scripts (d53df2c)
+use mimalloc 3.7.3 as the global allocator for every Windows executable
+  (mimalloc v3 built into each binary through libmimalloc-sys 3.7.3). uucore
+  installs MiMalloc once for coreutils, findutils, grep, sed and tar; awk,
+  diff and cmp define the same global allocator in their binary entry points.
 
 
 26.12.9

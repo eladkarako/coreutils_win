@@ -1313,7 +1313,7 @@ impl<'a> Interpreter<'a> {
         if range.is_empty() {
             buf.extend_from_slice(self.record.raw());
         } else {
-            let mut ofs = SmallVec::<[u8; 16]>::new_const();
+            let mut ofs = SmallVec::<u8, 16>::new();
             self.symbols.ofs.write_string(&mut ofs);
 
             let mut range = range.iter();

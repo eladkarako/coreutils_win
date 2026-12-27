@@ -769,7 +769,7 @@ impl Record {
             fields.truncate(at + 1);
         }
 
-        let mut ofs = SmallVec::<[u8; 16]>::new_const();
+        let mut ofs = SmallVec::<u8, 16>::new();
         symbols.ofs.write_string(&mut ofs);
         let val_size = new.map_or_default(Value::string_size_hint);
         let mut buf = Vec::with_capacity(

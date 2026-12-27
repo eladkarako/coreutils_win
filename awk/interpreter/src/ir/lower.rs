@@ -57,9 +57,9 @@ pub struct CodeGen<'a> {
     pub(crate) symbols: SymbolTable<'a>,
     pub(crate) regs: RegAlloc,
     current_metadata: MetaId,
-    break_exits: Option<SmallVec<[Label; 4]>>,
+    break_exits: Option<SmallVec<Label, 4>>,
     continue_label: Option<Label>,
-    local_args: SmallVec<[UserNonLocal; 4]>,
+    local_args: SmallVec<UserNonLocal, 4>,
     /// First name-space error found while lowering (function vs variable).
     lowering_error: Option<(MetaId, LoweringError)>,
 }
@@ -521,7 +521,7 @@ impl<'a> CodeGen<'a> {
 
         let default_pos =
             default.map_or(branches.len(), |(_, pos)| *pos);
-        let mut pending_branches = SmallVec::<[_; 8]>::new();
+        let mut pending_branches = SmallVec::<_, 8>::new();
         for (i, (atom, _)) in branches.iter().enumerate() {
             pending_branches.push(
                 self.emit_switch_case_match(*scr, *cmp, atom, i),
@@ -530,7 +530,7 @@ impl<'a> CodeGen<'a> {
         let no_match_jump =
             self.emit(Instruction::Jump { to: Label(0) });
 
-        let mut case_labels = SmallVec::<[_; 8]>::new();
+        let mut case_labels = SmallVec::<_, 8>::new();
         case_labels.resize(branches.len(), Label(0));
         let mut default_label = None;
 

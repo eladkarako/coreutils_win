@@ -34,7 +34,7 @@ Based on the Montgomery Pollard rho design in num-prime (MIT OR Apache-2.0),
 itself modelled on KACTL's content/number-theory/Factor.h (CC0-1.0).
 
 ---------------------------------------------------------------------------
-mimalloc 0.1.52 / libmimalloc-sys 0.1.49 (global allocator)
+mimalloc 3.7.3 / libmimalloc-sys 3.7.3 (global allocator)
 ---------------------------------------------------------------------------
 
 mimalloc Rust wrapper:

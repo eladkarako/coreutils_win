@@ -50,13 +50,15 @@ cargo check -p uu_ls --bins
 
 The shortcut scripts are small, self-contained batch files: `__01_clean.cmd`
 removes build output, `__02_update_upgrade.cmd` refreshes the toolchain and
-dependencies, `__03_build.cmd` runs the quality gate and release builds, and
-`__04_repack_binaries.cmd` packs the resulting executables. `__03_build.cmd`
-sets the US-English locale, enforces
-`cargo clippy --workspace --all-targets -- -D warnings` and
-`cargo check --workspace --all-targets`, then builds the release binaries for
-all three targets (`x86_64`, `i686` and `aarch64`) with their MSVC
-environment. Every stage stops on the first error.
+dependencies, `__03_test.cmd` runs the clippy/check gate and release tests,
+`__04_build.cmd` builds the x86_64 release binaries, and
+`__05_repack_binaries.cmd` packs the resulting executables. `__03_test.cmd`
+sets the US-English locale and enforces
+`cargo clippy --workspace --target x86_64-pc-windows-msvc -- -D warnings` and
+`cargo check --workspace --target x86_64-pc-windows-msvc`, then runs
+`cargo test --release --workspace --bins`. `__04_build.cmd` selects the amd64
+MSVC environment with `vcvarsall` and builds `x86_64-pc-windows-msvc`; the
+`i686` and `aarch64` build lines remain present but commented out.
 
 </details>
 
@@ -141,7 +143,7 @@ manifest.
 | `resources/` | Application icon and Windows manifest |
 | `winres_build.rs`, `uu_winres_build.rs` | Shared Windows resource embedding |
 | `.cargo/config.toml` | Windows target, static CRT, linker and static-library settings |
-| `__01_clean.cmd`, `__02_update_upgrade.cmd`, `__03_build.cmd`, `__04_repack_binaries.cmd` | Simplified local shortcut scripts: clean, toolchain/dependency update, gated release build for the three targets, and zip packing |
+| `__01_clean.cmd`, `__02_update_upgrade.cmd`, `__03_test.cmd`, `__04_build.cmd`, `__05_repack_binaries.cmd` | Simplified local shortcut scripts: clean, toolchain/dependency update, clippy/check and release tests, gated x86_64 release build, and zip packing |
 
 Non-code clutter was removed: every per-project `README`, `LICENSE`,
 `.gitignore`, pre-commit, codecov, markdownlint, codespell, editorconfig,
@@ -185,10 +187,11 @@ renovate, deny, clippy, rustfmt and dist configuration file, plus the
 
 - **Static C runtime.** `+crt-static` for the MSVC targets; no Visual C++
   redistributable is required.
-- **Allocator.** `mimalloc` 0.1.52 (mimalloc v3, compiled statically into every
-  executable) is the global allocator. `uucore` installs `MiMalloc` once for
-  coreutils, findutils, grep, sed and tar; `awk`, `diff` and `cmp` install the
-  same global allocator in their binary entry points.
+- **Allocator.** `mimalloc` 3.7.3 (mimalloc v3, compiled statically into every
+  executable through `libmimalloc-sys` 3.7.3) is the global allocator. `uucore`
+  installs `MiMalloc` once for coreutils, findutils, grep, sed and tar; `awk`,
+  `diff` and `cmp` install the same global allocator in their binary entry
+  points.
 - **Self-contained interface strings.** US-English Fluent resources are
   embedded; there is no runtime locale-file lookup, no environment-driven
   language switch and no non-English resource. A name without its own embedded
