@@ -1,13 +1,13 @@
 # coreutils_win
 
-A Windows-only merged Rust workspace built from the uutils projects:
-[coreutils](https://github.com/uutils/coreutils),
-[awk](https://github.com/uutils/awk),
-[diffutils](https://github.com/uutils/diffutils),
-[findutils](https://github.com/uutils/findutils),
-[grep](https://github.com/uutils/grep),
-[sed](https://github.com/uutils/sed) and
-[tar](https://github.com/uutils/tar).
+A Windows-only merged Rust workspace built from the `uutils` projects:
+- [coreutils](https://github.com/uutils/coreutils)
+- [awk](https://github.com/uutils/awk)
+- [diffutils](https://github.com/uutils/diffutils)
+- [findutils](https://github.com/uutils/findutils)
+- [grep](https://github.com/uutils/grep)
+- [sed](https://github.com/uutils/sed)
+- [tar](https://github.com/uutils/tar)
 
 One build produces one standalone `.exe` per utility, with a static C runtime,
 no runtime locale files and a single shared version number.
