@@ -49,6 +49,7 @@ tempfile = { workspace = true, optional = true }
 digest = { workspace = true, optional = true }
 hex = { workspace = true, optional = true }
 memchr = { workspace = true, optional = true }
+mimalloc = { workspace = true }
 md-5 = { workspace = true, optional = true }
 sha1 = { workspace = true, optional = true }
 sha2 = { workspace = true, optional = true }

@@ -25,6 +25,7 @@ path = "src/bin/cmp.rs"
 diff = "0.1.13"
 itoa = "1.0.19"
 jiff = "1.1.1"
+mimalloc = { workspace = true }
 regex = "1.13.2"
 same-file = "1.0.6"
 unicode-width = "0.2.3"

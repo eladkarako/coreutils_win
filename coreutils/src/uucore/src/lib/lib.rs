@@ -16,6 +16,12 @@ compile_error!(
     "uucore only supports Windows targets; build for *-pc-windows-msvc"
 );
 
+// Every binary that links uucore (coreutils, findutils, grep, sed and tar)
+// gets mimalloc as its global allocator. awk and diffutils do not depend on
+// uucore and define the same MiMalloc global in their own crate roots.
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 // #![deny(missing_docs)] //TODO: enable this
 
 //## internal modules

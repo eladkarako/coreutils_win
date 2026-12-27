@@ -185,6 +185,10 @@ renovate, deny, clippy, rustfmt and dist configuration file, plus the
 
 - **Static C runtime.** `+crt-static` for the MSVC targets; no Visual C++
   redistributable is required.
+- **Allocator.** `mimalloc` 0.1.52 (mimalloc v3, compiled statically into every
+  executable) is the global allocator. `uucore` installs `MiMalloc` once for
+  coreutils, findutils, grep, sed and tar; `awk`, `diff` and `cmp` install the
+  same global allocator in their binary entry points.
 - **Self-contained interface strings.** US-English Fluent resources are
   embedded; there is no runtime locale-file lookup, no environment-driven
   language switch and no non-English resource. A name without its own embedded

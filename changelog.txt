@@ -29,6 +29,13 @@ The simplified batch shortcuts remain the supported entry points:
   __04_repack_binaries.cmd. __03_build.cmd now selects the MSVC environment
   with vcvarsall for each target before building.
 
+Allocator
+---------
+adopt mimalloc 0.1.52 as the global allocator for every Windows executable
+  (mimalloc v3 built into each binary through libmimalloc-sys). uucore installs
+  MiMalloc once for coreutils, findutils, grep, sed and tar; awk, diff and cmp
+  define the same global allocator in their binary entry points.
+
 26.12.17
 + simplified shortcut scripts (d53df2c)
 

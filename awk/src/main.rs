@@ -27,6 +27,7 @@ use std::{
 
 use bumpalo::Bump;
 use interpreter::{CodeGen, ExecMode, Interpreter};
+use mimalloc::MiMalloc;
 use parser::{Diagnostic, FileCache, IncludeError, Parser};
 
 use crate::{
@@ -37,6 +38,9 @@ use crate::{
         exit_err,
     },
 };
+
+#[global_allocator]
+static GLOBAL: MiMalloc = MiMalloc;
 
 fn main() {
     if let Err(e) = ensure_consistent_panic(uu_main) {

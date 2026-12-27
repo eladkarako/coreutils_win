@@ -78,6 +78,7 @@ lscolors = { version = "0.21.0", default-features = false, features = [
 ] }
 memchr = "2.8.4"
 memmap2 = "0.9.12"
+mimalloc = "0.1.52"
 nom = "8.0.0"
 notify = "9.0.0"
 num-bigint = "0.5.1"
